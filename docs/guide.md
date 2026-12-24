@@ -18,7 +18,8 @@ English | [简体中文](guide.zh-CN.md)
   them. To see every server side by side, see [Every server at once](#every-server-at-once).
 - **Live view:** who's connected, on which VPN, from which country and port, since when and how
   fast, with a log and a notification for each connect (and each disconnect, if you turn those on in
-  [Settings](#settings)). In a wide Mac window the log is a column at the right of the devices; in a narrower
+  [Settings](#settings)). It shows OpenVPN and WireGuard. Devices on Reality and the add-ons aren't in it: their data is
+  in **Usage**, and those on Reality are in the 24-hour report. In a wide Mac window the log is a column at the right of the devices; in a narrower
   one it is the **Activity** tab.
 - **Traffic:** speed over time, data per device and protocol, and the server's traffic per day.
   - The data circle shows **Today**, **Month** or **Live**. A slice named **Other** appears when the server's
@@ -134,7 +135,7 @@ check looks at how the device is set up now; it can't tell what a browser with a
   client can try the second when the first doesn't answer. Older profiles keep working.
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
   Telegram or a webhook, also while your Mac, iPhone and iPad are off: a VPN that failed or works again, a
-  restart, a new IP, memory or disk over 90%, devices that reached a limit or their last day, a device that moved from
+  restart, a new IP, memory or disk over 90%, devices at 80% and 100% of a limit, or at their last day, a device that moved from
   one VPN to another (the first may be blocked where it is), and subscriptions that
   stopped or whose certificate isn't renewed. Off until you set it up.
   A server that hangs or loses its network can't say so itself, so a server can **watch** another (a checkbox
@@ -383,8 +384,8 @@ without sending anything. Apps that read Clash profiles also get Chinese sites g
   With dynamic DNS on it has the name instead, with a certificate for the name, and stays. Turning dynamic DNS
   on or off changes every address once (the old ones stop working when the new certificate is there).
 - **One-time setup link** (on the Mac with the address, on the iPhone on the device's page): a page with the
-  device's profiles, QR codes and which app to install, in English or Chinese. It can be opened once, within 1 hour
-  to 7 days, and stays for 15 minutes after that. Opening it takes a press, so a chat app's preview doesn't use it
+  device's profiles, QR codes and which app to install, in English or Chinese. It can be opened within 1 hour
+  to 7 days, and works for 15 minutes after that, for anyone who has the link: send it to one person, not to a group. Opening it takes a press, so a chat app's preview doesn't use it
   up. **Take Back** ends it. The page finds out what it was opened on and puts the guide for that system first. It
   says so when it was opened inside WeChat, QQ, DingTalk, Line, Facebook, Instagram or Telegram, whose browsers
   can't hand a profile to the VPN app. **Add it to Hiddify** puts the subscription into Hiddify in one press,
@@ -620,8 +621,8 @@ don't allow it, above all in mainland China regions.
 
 ### Create Cloud Server
 
-**Create Cloud Server…** (**Tools**) makes a new Ubuntu 24.04 server at Lightsail, Hetzner, DigitalOcean or Vultr,
-with a new SSH key. It shows you the region, the plan and its price first, and creates nothing until you say yes.
+**Create Cloud Server…** (**Tools**) makes a new Ubuntu 24.04 server at Lightsail, Hetzner, DigitalOcean, Vultr,
+Tencent Cloud or Alibaba Cloud, with a new SSH key. It shows you the region, the plan and its price first, and creates nothing until you say yes.
 A plan with 512 MB of memory is enough for the VPNs: Lightsail and DigitalOcean have one in every region listed,
 Vultr only in New Jersey.
 The server is bare: then use **Add Server…** and **Set Up…** as usual. It won't make a second server of the same
@@ -1207,7 +1208,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   open connection missed when they restart. A VPN from your own script isn't counted. The limit's window names
   those on the server that aren't. When Xray restarts (a device
   added or removed, a pause), up to a minute on Reality isn't counted. A pause (by hand, at a limit or after a last
-  day) also takes the device out of Reality and the add-on VPNs, which restarts them for a moment. A
+  day) also takes the device out of Reality and the add-on VPNs, which restarts them. Everyone on Reality is then without it for
+  about 6 seconds, and their open downloads break off: Xray looks at its cover site first. So does adding or removing a device. A
   VPN from your own script isn't covered; remove the device to cut that off. Devices on Reality can't reach
   ports 29810 to 29899 on any host: the counter talks to sing-box there.
 - **Speed caps** cover WireGuard and OpenVPN only. **AmneziaWG** isn't capped or filtered by AdGuard Home;

@@ -66,6 +66,47 @@ class Notify(unittest.TestCase):
         self.put("usage/paused.tsv", "tv\tdaily\t2026-01-01\n")
         self.assertEqual(self.check(), []); self.assertEqual(self.check(), [])
 
+    def usage(self, day, limits, plimits="", people="", **used):
+        """vpn-usage's report, as the server's own would be: used is what each device had today and this month."""
+        self.put("usage/limits.tsv", limits); self.put("usage/plimits.tsv", plimits)
+        tab = lambda kind, t: "".join("%s\t%s\n" % (kind, l) for l in t.splitlines())
+        self.put("report", "USAGEAT\t1\t%s\n" % day + "".join("USAGE\t%s\t%d\t0\t%d\t0\n" % (n, a, b) for n, (a, b) in used.items())
+                 + tab("LIMIT", limits) + tab("PLIMIT", plimits) + tab("PERSON", people))
+        self.put("vpn-usage", '#!/bin/sh\ncat "%s/report"\n' % self.d); os.chmod(self.d + "/vpn-usage", 0o755)
+        self.m.VPN_USAGE = self.d + "/vpn-usage"
+
+    def test_a_limit_that_only_alerts(self):
+        """80% and 100%, once each a day, though no app is open and nothing is paused."""
+        lim = "tv\t100\t0\talert\n"
+        self.check()
+        self.usage("2026-01-20", lim, tv=(79, 79)); self.assertEqual(self.check(), [])
+        self.usage("2026-01-20", lim, tv=(84, 84)); self.assertEqual(self.check(), ["tv has used 84% of its daily limit."]); self.assertEqual(self.check(), [])
+        self.usage("2026-01-20", lim, tv=(130, 130)); self.assertEqual(self.check(), ["tv reached its daily limit. It isn't paused: this limit only alerts."]); self.assertEqual(self.check(), [])
+        self.usage("2026-01-21", lim, tv=(0, 130)); self.assertEqual(self.check(), [])
+        self.usage("2026-01-21", lim, tv=(200, 330)); self.assertEqual(self.check(), ["tv reached its daily limit. It isn't paused: this limit only alerts."])        # (not 80% too)
+        self.usage("2026-01-21", "tv\t230\t0\talert\n", tv=(200, 330)); self.assertEqual(self.check(), ["tv has used 86% of its daily limit."])        # (another limit)
+
+    def test_a_limit_that_pauses(self):
+        lim = "tv\t0\t100\tpause\n"
+        self.check()
+        self.usage("2026-01-20", lim, tv=(1, 80)); self.assertEqual(self.check(), ["tv has used 80% of its monthly limit."])
+        self.usage("2026-01-20", lim, tv=(30, 110)); self.put("usage/paused.tsv", "tv\tmonthly\t2026-01-20\n")
+        self.assertEqual(self.check(), ["tv reached its monthly limit and is paused until the 1st."]); self.assertEqual(self.check(), [])
+        self.usage("2026-01-21", lim, tv=(0, 110)); self.assertEqual(self.check(), [])        # (another day of the same month)
+
+    def test_a_persons_limit(self):
+        self.check()
+        self.usage("2026-01-20", "", "Alex\t100\t0\talert\n", "tv\tAlex\nphone\tAlex\nmac\tSam\n", tv=(50, 50), phone=(35, 35), mac=(500, 500))
+        self.assertEqual(self.check(), ["Alex has used 85% of its daily limit."])
+
+    def test_a_limit_from_before(self):
+        """What was so when alerts were set up, or when the tools were updated, isn't news; a report that can't be read changes nothing."""
+        self.usage("2026-01-20", "tv\t100\t0\talert\n", tv=(90, 90)); self.assertEqual(self.check(), [])
+        with open(self.d + "/state.json") as f: s = json.load(f)
+        del s["limits"]; self.put("state.json", json.dumps(s)); self.assertEqual(self.check(), [])
+        self.put("report", ""); self.assertEqual(self.check(), [])
+        self.usage("2026-01-20", "tv\t100\t0\talert\n", tv=(95, 95)); self.assertEqual(self.check(), [])
+
     def test_the_overage_guard(self):
         self.check()
         self.put("usage/paused.tsv", "tv\toverage\t2026-01-20\nphone\toverage\t2026-01-20\nmac\toverage\t2026-01-20\n"); self.put("usage/guard-done.tsv", "tv\t2026-01\nphone\t2026-01\n")

@@ -13,8 +13,8 @@
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To reach your files, printers and cameras at home from your other devices, if this Mac is the one that connects your home.</string>
-	<key>CFBundleShortVersionString</key><string>1.18.0</string>
-	<key>CFBundleVersion</key><string>46</string>
+	<key>CFBundleShortVersionString</key><string>1.18.1</string>
+	<key>CFBundleVersion</key><string>47</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>NSHighResolutionCapable</key><true/>

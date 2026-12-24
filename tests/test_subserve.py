@@ -777,6 +777,10 @@ class Render(unittest.TestCase):
         self.assertEqual(links, [self.REALITY.replace("#x", "#T%20Reality"), self.XHTTP.replace("#x", "#T%20Reality%20XHTTP")])
         self.assertEqual([n["name"] for n in nodes], ["T Reality"])
 
+    def test_reality_in_clash(self):
+        """Without this option Clash Meta can't get through to Reality at all (tests/server/test_certs.sh tries it for real)."""
+        self.assertIs(self.rendered(self.REALITY)[1][0]["reality-opts"]["support-x25519mlkem768"], True)
+
     def test_port_hopping(self):
         links, nodes = self.rendered(self.HY2 + "&mport=20000-20199#x")
         self.assertIn("mport=20000-20199", links[0])

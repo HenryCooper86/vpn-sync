@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.18.1 (25 December 2026)
+
+- **Reality in the Clash apps** (Clash Verge, FlClash, Stash and others that follow a subscription): it never connected,
+  so they only got through on the add-ons. Now it does. The server tools need the update; the apps then take the new
+  profile by themselves.
+- **Server alerts** also come at 80% of a daily or monthly limit, and at 100% of one that only alerts. Before, only the Mac
+  app said so, while it was open.
+
 ## 1.18.0 (24 December 2026)
 
 - **Reach Home**: open what is at home while you're away: shared folders, a printer, a camera. A Raspberry Pi, a Mac or
