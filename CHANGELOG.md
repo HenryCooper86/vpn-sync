@@ -1,5 +1,23 @@
 # Release notes
 
+## 1.18.0 (24 December 2026)
+
+- **Reach Home**: open what is at home while you're away: shared folders, a printer, a camera. A Raspberry Pi, a Mac or
+  a router that stays there calls your server, so no port is opened at home. You choose what is shared and who gets in;
+  each thing has a name, such as `nas.home`. In **Tools** on the Mac, under **Server care** in the other apps, and
+  `vpn-sync at-home <server>`.
+- **Choose Sites**, in a device's menu: everything through the VPN, all but some sites, or only some. By group (sites in
+  China, streaming, AI apps, social media) or by name. For the Clash apps that follow the device's subscription.
+  `vpn-sync sub <server> sites <device>`.
+- **Stronger Disguise**, for networks that recognise AmneziaWG too: its version 2, beside the standard one, so you move
+  devices one at a time. It needs AmneziaVPN 4.8.12.9 or later and a new profile. `vpn-sync disguise <server>`.
+- **Two Servers in a Row**, in a device's menu: in through one of your servers, out through another. The first knows the
+  device and not the sites, the second the sites and not the device. Over WireGuard, with a new profile.
+  `vpn-sync two-servers <server>`.
+
+All four are off until you turn them on, and need the server tools of 1.18.0: the apps offer the update, and
+`vpn-sync update <server> tools` does it from the command line.
+
 ## 1.17.0 (23 December 2026)
 
 - **Privacy & Protection**, for each server, in every app: four switches, and how many of them are on. **Keep devices
