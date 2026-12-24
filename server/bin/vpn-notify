@@ -17,7 +17,7 @@
   vpn-notify check           (every minute, with vpn-usage) sends what's new
 
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
-address, memory or disk over 90%, devices paused at a limit or by the overage guard, expired, or about to, an Xray
+address, memory or disk over 90%, devices (or a person's together) at 80% and 100% of a limit, paused by the overage guard, expired, or about to, an Xray
 or sing-box with a hole that can't wait, subscriptions whose
 certificate isn't renewed, a home that isn't connected any more (and when it is again), a device that stopped using one VPN for another (that VPN may be blocked where it is now), a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
 a server it watches that didn't answer 3 checks in a row. Nothing about where devices connect from. What can't be
@@ -29,12 +29,14 @@ CONF = os.environ.get("VPN_NOTIFY_CONF", "/etc/vpn-sync/notify.json")
 BEAT = os.environ.get("VPN_NOTIFY_HEARTBEAT", "/etc/vpn-sync/heartbeat.json")
 STATE = os.environ.get("VPN_NOTIFY_STATE", "/var/lib/vpn-sync/notify-state.json")
 USAGE = os.environ.get("VPN_NOTIFY_USAGE", "/var/lib/vpn-sync/usage")
+VPN_USAGE = os.environ.get("VPN_NOTIFY_VPN_USAGE", "/usr/local/sbin/vpn-usage")
 UPKEEP = os.environ.get("UPKEEP", "/var/lib/vpn-sync/upkeep.tsv")
 ADDONS = os.environ.get("ADDON_DIR", "/etc/vpn-sync/addons")
 SUB = os.environ.get("SUB_DIR", "/etc/vpn-sync/sub")
 DDNS = os.environ.get("DDNS_CONF", "/etc/vpn-sync/ddns.conf")
 DDNS_STATE = os.environ.get("DDNS_STATE", "/var/lib/vpn-sync/ddns.state")
 TELEGRAM = os.environ.get("VPN_NOTIFY_TELEGRAM", "https://api.telegram.org")
+NEAR = 80                           # percent of a limit: tell, once for its day or month
 HIGH, LOW = 90, 85                  # percent: tell at one, and only again after being under the other
 SOON = 3                            # days before a device's last day
 CERT = 36 * 3600                    # a certificate that ends this soon: it's renewed 3 days before, and tried every 6 hours
@@ -57,6 +59,10 @@ TEXT = {
     "disk": ("The disk is {0}% full.", "磁盘已用 {0}%。"),
     "daily": ("{0} reached its daily limit and is paused until midnight.", "{0} 已达到每日上限，暂停至午夜。"),
     "monthly": ("{0} reached its monthly limit and is paused until the 1st.", "{0} 已达到每月上限，暂停至下月 1 日。"),
+    "neardaily": ("{0} has used {1}% of its daily limit.", "{0} 已使用每日上限的 {1}%。"),
+    "nearmonthly": ("{0} has used {1}% of its monthly limit.", "{0} 已使用每月上限的 {1}%。"),
+    "overdaily": ("{0} reached its daily limit. It isn't paused: this limit only alerts.", "{0} 已达到每日上限。这个上限只提醒，不会暂停。"),
+    "overmonthly": ("{0} reached its monthly limit. It isn't paused: this limit only alerts.", "{0} 已达到每月上限。这个上限只提醒，不会暂停。"),
     "overage": ("The overage guard paused {0} device(s) until the next month: nearly all of the provider's data allowance is used.", "超量保护已将 {0} 台设备暂停至下个月：服务商的流量额度即将用完。"),
     "urgent": ("{0} {1} has a security hole that can't wait. Update it in VPN Sync (Upkeep), and install the system's security updates.", "{0} {1} 有需要立即处理的安全漏洞。请在 VPN Sync 的“维护”中更新，并安装系统的安全更新。"),
     "expired": ("{0} expired and is paused.", "{0} 已到期并暂停。"),
@@ -293,6 +299,31 @@ def rows(name):
     return [l.split("\t") for l in read(os.path.join(USAGE, name)).splitlines() if "\t" in l]
 
 
+def limits():
+    """{"device daily": [the day, its limit, how much of it is used in %, whether it pauses]}, "@person monthly" for a person's
+    devices together; None when vpn-usage can't say. Asked only while there is a limit."""
+    if not rows("limits.tsv") and not rows("plimits.tsv"):
+        return {}
+    day, used, who, lim = "", {}, {}, []
+    for f in (l.split("\t") for l in run([VPN_USAGE, "report"]).splitlines()):
+        try:
+            if f[0] == "USAGEAT": day = f[2]
+            elif f[0] == "USAGE": used[f[1]] = (int(f[2]) + int(f[3]), int(f[4]) + int(f[5]))
+            elif f[0] == "PERSON": who[f[1]] = f[2]
+            elif f[0] in ("LIMIT", "PLIMIT"): lim.append((f[0] == "PLIMIT", f[1], int(f[2]), int(f[3]), f[4] == "pause"))
+        except (IndexError, ValueError):
+            continue
+    if not day:
+        return None
+    out = {}
+    for person, n, daily, monthly, pauses in lim:
+        mine = [u for d, u in used.items() if (who.get(d) if person else d) == n]
+        for i, (what, most, since) in enumerate((("daily", daily, day), ("monthly", monthly, day[:7]))):
+            if most > 0:
+                out["%s%s %s" % ("@" if person else "", n, what)] = [since, most, 100 * sum(u[i] for u in mine) // most, pauses]
+    return out
+
+
 def home():
     """on or lost, for a home that's set up and was connected at least once (vpn-home), else None. A tunnel that's used
     or kept alive shakes hands every 2 to 3 minutes."""
@@ -368,6 +399,19 @@ def look(s):
     if over and not first:
         new.append(("overage", [len(over)]))
     s["paused"] = paused
+    # 80% and 100% of a limit, once each for its day or month (again when the limit is changed). One that pauses says so itself,
+    # above. The first time it looks, also after an update from a version that didn't, what's so already isn't news
+    now, told = limits(), s.get("limits")
+    if now is not None:
+        s["limits"] = {}
+        for k, (since, most, pct, pauses) in sorted(now.items()):
+            level = 100 if pct >= 100 else NEAR if pct >= NEAR else 0
+            was = (told or {}).get(k, [])
+            had = was[2] if was[:2] == [since, most] else 0
+            s["limits"][k] = [since, most, max(level, had)]
+            if told is not None and level > had and not (level == 100 and pauses):
+                n, what = k.lstrip("@").rsplit(" ", 1)
+                new.append(("over" + what, [n]) if level == 100 else ("near" + what, [n, pct]))
     # (also one that's so the first time it looks: it's the one thing that mustn't wait for news)
     told = s.get("urgent", {})
     now = {r[1]: r[3] for r in (l.split("\t") for l in read(UPKEEP).splitlines()) if len(r) >= 7 and r[0] == "UPDATE" and r[6] == "urgent"}
