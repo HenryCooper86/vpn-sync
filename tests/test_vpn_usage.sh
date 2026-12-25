@@ -30,6 +30,9 @@ fi
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 export VPN_SYNC_LIB=/repo/server/lib VPN_SYNC_CONF=/none WG_CONF=/t/wg0.conf OVPN_PKI=/t/pki PATH=/t/bin:$PATH
+# in a time zone where it's just past noon: no midnight, and no new hour, can fall between two counts
+m=$(($(date +%s) / 60 % 1440 - 720)); TZ=$(printf 'NOON%s%02d:%02d' "$([[ $m -lt 0 ]] && echo - || echo +)" $((${m#-} / 60)) $((${m#-} % 60))); export TZ
+ok "it's noon" "$(date +%H)" 12
 SINCE=$(($(date +%s) - 600)); U=/repo/server/bin/vpn-usage; D=/var/lib/vpn-sync/usage
 exits() { local a=0 b=0; $U report >/dev/null 2>&1 || a=$?; $U show >/dev/null 2>&1 || b=$?; echo "report $a, show $b"; }          # (their exit statuses)
 mkdir -p /t/bin /t/pki /run/openvpn-server /etc/openvpn/server
