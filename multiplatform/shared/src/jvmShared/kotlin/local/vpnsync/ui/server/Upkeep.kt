@@ -64,7 +64,7 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
 
     fun run(text: String, work: suspend () -> String) {
         busy.value = text
-        store.scope.launch {
+        store.launchChange {
             try { store.show(work()) } finally { busy.value = null }
         }
     }
@@ -162,7 +162,7 @@ internal fun SecondPortRow(store: Store, server: String, extras: ServerExtras, b
 
     fun set(p: Int?) {
         busy.value = if (p == null) tr("Turning off the second SSH port…") else tr("Turning on the second SSH port…")
-        store.scope.launch {
+        store.launchChange {
             try { store.show(extras.setSSHPort(p, server, store)) } finally { busy.value = null }
         }
     }

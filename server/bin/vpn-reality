@@ -304,6 +304,8 @@ take_out() { # [PORTS for fw_close]
 	rm -rf "${REALITY_DIR:?}" "${LINKS_DIR:?}/reality-xhttp"
 }
 
+# (a stopped Xray stays stopped when a device is paused or added, and reads its settings when it starts)
+again() { [[ "$(systemctl is-active xray.service 2>/dev/null)" == inactive ]] || restart; }
 restart() {
 	local x; x=$(reality_key xhttp)
 	systemctl reset-failed xray.service 2>/dev/null || true      # several restarts in a row aren't a crash loop
@@ -404,7 +406,7 @@ add|remove|suspend|unsuspend)
 	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
 	case "$op" in suspend|unsuspend) take_lock 20 ;; *) take_lock ;; esac      # (vpn-usage has its own lock while it waits)
 	before=$(cat "$CONF" "$REALITY_HELD" 2>/dev/null || true)
-	change_users restart "$CONF" "$REALITY_HELD" xray "$NEW_USER" "$op" "$@" || die "couldn't $op $*"
+	change_users again "$CONF" "$REALITY_HELD" xray "$NEW_USER" "$op" "$@" || die "couldn't $op $*"
 	case "$op" in
 		add) write_profiles "$(profile_host)" "$@"; sub_refresh ;;
 		remove) for n in "$@"; do drop_profile "$n"; done; sub_refresh ;;

@@ -86,6 +86,25 @@ fresh; status 1000 1000 $'END\n'; $U collect; a=$(used tv); status 5000 5000 "";
 ok "a half-written status file loses nothing" "$(used tv)" "$((a + 10000))"
 
 fresh; $U limit phone --tz Asia/Tokyo --daily 1KB --action pause >/dev/null; ok "--tz first is kept" "$(cat $D/tz)" Asia/Tokyo
+# a zone by the name this system has for it: newer ones leave the old names out, older ones don't know the new ones
+fresh; $U limit phone --daily 5GB --tz Asia/Calcutta >/dev/null; ok "India's old name" "$(grep -cxE 'Asia/(Calcutta|Kolkata)' $D/tz),$(TZ=$(cat $D/tz) date +%z)" 1,+0530
+mkdir -p /t/zones/Europe; touch /t/zones/Europe/Kiev; VPNSYNC_ZONES=/t/zones $U limit phone --daily 5GB --tz Europe/Kyiv >/dev/null; ok "a new name on an old system" "$(cat $D/tz)" Europe/Kiev
+fresh; out=$($U limit phone --daily 5GB --tz Mars/Base 2>&1); ok "one nobody knows is said" "$(grep -c "doesn't know the time zone 'Mars/Base'" <<< "$out"),$(ls $D | grep -c '^tz$')" 1,0
+mkdir -p /t/zones/Asia; touch /t/zones/Asia/Kolkata; echo Asia/Calcutta > $D/tz; VPNSYNC_ZONES=/t/zones $U collect; ok "one that a backup brought from another system" "$(cat $D/tz)" Asia/Kolkata
+# a full disk (nothing can be written to a file): what's there stays
+same() { [[ "$(cat "$1")" == "$(cat "$2")" ]] && echo same; }
+full() { (trap "" XFSZ; ulimit -f 0; "$@") >/dev/null 2>&1 || true; }
+fresh; wg 100 50; $U collect; $U limit phone --daily 5GB >/dev/null; $U label phone "Mum's" >/dev/null; for f in last limits labels; do cp $D/$f.tsv /t/$f.was; done; cp $D/day-$(date +%F).tsv /t/day.was
+wg 300 150; full $U collect; full $U label phone other; full $U limit phone --daily 1GB
+ok "a full disk leaves every file" "$(for f in last limits labels; do same $D/$f.tsv /t/$f.was; done | paste -sd,),$(same $D/day-$(date +%F).tsv /t/day.was)" same,same,same,same
+$U collect; ok "and with room again the data of that time is counted" "$(used phone)" 450
+# paused, and another device is connected with the address it had
+fresh; $U pause tv >/dev/null; printf 'tv,10.8.0.2,\n' > /etc/openvpn/server/ipp.txt
+printf 'CLIENT_LIST,laptop,1.2.3.4:5,10.8.0.2,,0,0,x,%s,UNDEF,0,0\nEND\n' "$SINCE" > /run/openvpn-server/status-server.log
+$U collect; ok "an address that's another device's now isn't blocked" "$(iptables -S VPNSYNC-BLOCK | grep -c 10.8.0.2)" 0
+status 0 0 $'END\n'; iptables -F VPNSYNC-BLOCK; $U enforce; ok "blocked as the server starts" "$?,$(iptables -S VPNSYNC-BLOCK | grep -c 10.8.0.2)" 0,2
+printf 'tv,10.8.0.2,fddd:1::2\n' > /etc/openvpn/server/ipp.txt; $U resume tv >/dev/null
+
 fresh; $U limit phone --daily 1000 --monthly 3000 --action pause >/dev/null; wg 4000 0; $U collect; ok "daily limit pauses" "$(paused phone)" daily
 $U resume phone >/dev/null; $U collect; ok "then the monthly one" "$(paused phone)" monthly
 $U resume phone >/dev/null; $U collect; $U collect; ok "resumed from both stays on" "$(paused phone)" ""

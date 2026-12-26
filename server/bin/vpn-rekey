@@ -70,7 +70,7 @@ fi
 added=0
 for wait in 0 5 15; do
 	[[ $wait -eq 0 ]] || { exists && break; sleep "$wait"; }
-	if "$SBIN/vpn-add-client" "$name" >> "$out" 2>&1 < /dev/null 9>&-; then added=1; break; fi
+	if VPNSYNC_REKEY=1 "$SBIN/vpn-add-client" "$name" >> "$out" 2>&1 < /dev/null 9>&-; then added=1; break; fi
 done
 if [[ $added -eq 0 ]]; then
 	tell "$name is off every VPN (its old profile no longer works), and adding it again failed:"

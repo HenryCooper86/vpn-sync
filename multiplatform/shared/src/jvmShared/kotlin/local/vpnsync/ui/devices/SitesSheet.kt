@@ -138,7 +138,7 @@ internal class SitesModel(val sheets: Sheets, val store: Store, val server: Stri
         val s = sites ?: return
         if (!canSave) return
         saving = true; failed = null; adding = false
-        store.launchWork {
+        store.launchChange {
             try {
                 store.sites(server, device, s)
                 done()
@@ -147,7 +147,7 @@ internal class SitesModel(val sheets: Sheets, val store: Store, val server: Stri
                 if (answerLost(e)) {
                     store.waitForTools(server, 60)
                     val now = try { store.sites(server, device) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
-                    if (now != null && now.same(s)) { done(); return@launchWork }
+                    if (now != null && now.same(s)) { done(); return@launchChange }
                 }
                 failed = said(e)
                 // (left meanwhile: said all the same)

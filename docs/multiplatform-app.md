@@ -43,8 +43,10 @@ The iPhone app's set, screen for screen:
 - **Settings:** servers (import, add, remove), app lock, warning level, language (system, English, 中文), speeds in
   MB/s or Mbit/s, remove a provider's key or token.
 
-Not in this app, as on the iPhone: add-ons, changing ports, restoring a backup, cloud accounts (the Mac app and the
-`vpn-sync` command do these). Setting up a new server is in this app (see below). Siri and Shortcuts are the iPhone's
+Not in this app, as on the iPhone: creating and deleting cloud servers, snapshots, static IPs, stopping idle servers,
+add-ons and port hopping, changing ports, the IPv6 switch, turning subscriptions on, restoring and scheduling backups,
+removing old guest passes by itself, servers that watch each other, renaming and uninstalling a server (the Mac app and
+the `vpn-sync` command do these). Linux has no app lock. Setting up a new server is in this app (see below). Siri and Shortcuts are the iPhone's
 own; nothing stands in for them here. No background notifications in the first version.
 
 ## Getting servers in

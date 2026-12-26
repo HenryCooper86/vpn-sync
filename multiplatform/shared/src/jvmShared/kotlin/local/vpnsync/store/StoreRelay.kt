@@ -21,9 +21,6 @@ private suspend fun Store.relay(server: String, command: String, args: List<Stri
     return if (command == "status") TwoServers.localNames(out, servers, ddnsNames) else out
 }
 
-/** Connects, so that what fails here is known never to have been sent. */
-suspend fun Store.reach(server: String) { if (!demo) connection(server) }
-
 /** vpn-relay status on a way in. Nothing: tools from before there was this. [lost]: it couldn't be asked, also a second time. */
 private class WayIn(val out: String? = null, val lost: Boolean = false)
 

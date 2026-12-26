@@ -91,8 +91,7 @@ extension Model {
     }
 
     /// New keys for a device on every VPN; then shows its new QR code, like after adding one.
-    func rekey(_ name: String) async {
-        let s = server
+    func rekey(_ name: String, on s: String) async {
         let (code, out) = await cli(["rekey", s, name], label: String(localized: "Replacing \(name)'s keys…"))
         guard code == 0 else {
             if code != -2 { setFailed(code, ([String(localized: "Replace Keys failed: \(toolError(s, out))")] + TwoServers.also(out, s)).joined(separator: "\n")) }

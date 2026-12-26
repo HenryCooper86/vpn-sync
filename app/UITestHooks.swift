@@ -67,7 +67,7 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "audit": m.privacyTab = .security; m.showPrivacy = true
         case "provision": m.showProvision = true
         case "multilinks": m.showMultiLinks = true
-        case "rekey": m.confirmRekey = ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name
+        case "rekey": m.confirmRekey = (ProcessInfo.processInfo.environment["VPNSYNC_PREVIEW_DEVICE"] ?? m.devices.first?.name).map { DevicesTarget(server: m.server, names: [$0]) }
         case "backups", "restore":      // with VPNSYNC_SETTINGS_TAB=backups
             NotificationCenter.default.post(name: .vpnSyncOpenSettings, object: nil)
         case "addons": m.addonsTarget = PortsTarget(server: m.server)
@@ -215,6 +215,14 @@ func openSheetPreviewIfRequested(_ m: Model) {
                         w.setFrame(f, display: true)
                     }
                     fputs("PRESSED\twide\n", stderr); await settle(); continue
+                }
+                // "syncing:Tokyo": that server's background sync goes on for 20 seconds from now; "server:Frankfurt": that server is chosen
+                // as the menu bar's panel chooses it, also while a question or a sheet is open
+                if step.hasPrefix("syncing:") || step.hasPrefix("server:") {
+                    let s = step.components(separatedBy: ":")[1]
+                    if step.hasPrefix("server:") { m.selectServer(s) }
+                    else { m.recovering.insert(s); Task { try? await Task.sleep(nanoseconds: 20_000_000_000); m.recovering.remove(s) } }
+                    fputs("PRESSED\t\(step)\n", stderr); await settle(); continue
                 }
                 // the app lock (tests/test_app_lock.py): "lock" as Lock VPN Sync Now does it, "sleep" and "switch" as the Mac going to sleep
                 // and another user being switched to tell it (told to this app only), "reopen" as a click on the Dock's icon, "openfile" as

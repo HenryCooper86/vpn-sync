@@ -79,7 +79,7 @@ fun DevicesTab(store: Store, name: String, live: ServerLive) {
 
     fun remove(names: List<String>) {
         busy = if (names.size == 1) tr("Removing %@…", names[0]) else tr("Removing %lld devices…", names.size)
-        store.launchWork {
+        store.launchChange {
             try { if (live.remove(names)) { selecting = false; selection = emptySet() } } finally { busy = null }
         }
     }
@@ -213,10 +213,10 @@ private fun DeviceListRow(
                 onClick = { menu = false; openDevice(sheets, store, server, d.name, live) })
             if (paused == null) {
                 DropdownMenuItem(text = { Text(tr("Pause Internet")) }, leadingIcon = { LucideIcon("pause", size = 18.dp) },
-                    onClick = { menu = false; store.launchWork { live.setPaused(d.name, true) } })
+                    onClick = { menu = false; store.launchChange { live.setPaused(d.name, true) } })
             } else if (paused.reason != "expired") {
                 DropdownMenuItem(text = { Text(tr("Resume Internet")) }, leadingIcon = { LucideIcon("play", size = 18.dp) },
-                    onClick = { menu = false; store.launchWork { live.setPaused(d.name, false) } })
+                    onClick = { menu = false; store.launchChange { live.setPaused(d.name, false) } })
             }
             DropdownMenuItem(text = { Text(tr("Choose Sites…")) }, leadingIcon = { LucideIcon("globe", size = 18.dp) },
                 onClick = { menu = false; openSites(sheets, store, server, d.name, live) })

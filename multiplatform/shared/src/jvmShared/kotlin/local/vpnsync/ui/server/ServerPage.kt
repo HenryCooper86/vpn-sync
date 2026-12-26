@@ -296,7 +296,7 @@ internal class ServerActions(private val store: Store, private val name: String,
 
     private fun updateProfiles() {
         busy.value = tr("Updating profiles…")
-        store.scope.launch {
+        store.launchChange {
             try {
                 live.updateProfiles()
                 store.show(tr("Profiles updated."))
@@ -335,7 +335,7 @@ internal class ServerActions(private val store: Store, private val name: String,
             "stop" -> tr("Stopping %@…", a.vpnLabel)
             else -> tr("Restarting %@…", a.vpnLabel)
         }
-        store.scope.launch {
+        store.launchChange {
             try {
                 if (a.action == "reboot") {
                     store.tool(name, "/usr/local/sbin/vpn-service reboot", timeout = 30)

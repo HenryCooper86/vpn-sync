@@ -41,6 +41,17 @@ class ServerDisguiseTest {
     @Test fun whichProfile() {
         check("stronger", ServerDisguise.isStronger("[Interface]\nS1 = 1\nS2 = 2\nS3 = 3\n"), true)
         check("standard", ServerDisguise.isStronger("[Interface]\nS1 = 1\nS2 = 2\n"), false)
+        val two = "[Interface]\nS1 = 1\nS2 = 2\nS3 = 3\n"
+        check("which version", listOf(two, two + "HeaderProtectionKey = x\n", "[Interface]\nS1 = 1\n").map { ServerDisguise.isOld(it) }, listOf(true, false, false))
+    }
+
+    @Test fun aNewerOneIsOut() {
+        val on = "DEVICE\tpixel\tstronger\t0\t0\t0\n"; val off = "DEVICE\tpixel\tstandard\t0\t0\t0\n"
+        fun read(s: String) = ServerDisguise.parse(s)!!.let { Triple(it.port, it.old, it.renewable) }
+        check("version 2", read("STRONG\t51831\told\n$on"), Triple(51831, true, true))
+        check("nobody on it", read("STRONG\t51831\told\n$off"), Triple(51831, true, false))
+        check("version 3.1", read("STRONG\t51831\n$on"), Triple(51831, false, false))
+        check("none", read("STRONG\toff\n$off"), Triple(null, false, false))
     }
 
     @Test fun homeAndRelayPorts() {
@@ -59,6 +70,8 @@ class ServerDisguiseTest {
         run("not '$a'"); check("back", on(), listOf(b))
         run("not '$b'"); check("nobody", ServerDisguise.parse(run("status").text)!!.port, null)
         run("use '$a'"); check("again", on(), listOf(a))
+        check("not an old one", ServerDisguise.parse(run("renew").text)!!.old, false)
+        check("nor its profile", DemoAnswers.profiles(a, "Tokyo").map { ServerDisguise.isOld(it.text) }, listOf(false))
         check("its profile", DemoAnswers.profiles(a, "Tokyo").map { ServerDisguise.isStronger(it.text) }, listOf(true))
         check("another's", DemoAnswers.profiles(b, "Tokyo").map { ServerDisguise.isStronger(it.text) }, listOf(false))
         DemoAnswers.disguiseMissing = true

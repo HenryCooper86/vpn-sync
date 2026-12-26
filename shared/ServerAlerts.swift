@@ -79,6 +79,13 @@ enum AlertsSetup {
         return try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])
     }
 
+    /// Whether settings whose answer was lost are known to be saved. The server says the kind only, never the address: with
+    /// the kind it had before, or one that wasn't read, nobody knows.
+    static func saved(_ kind: Kind, before: ServerAlerts?, now: ServerAlerts?) -> Bool {
+        guard let before, let now else { return false }
+        return before.kind != kind.rawValue && now.kind == kind.rawValue
+    }
+
     /// `vpn-notify heartbeat set`'s input: {"url"}. nil: not an https address.
     static func heartbeat(_ address: String) -> Data? {
         let a = line(address)

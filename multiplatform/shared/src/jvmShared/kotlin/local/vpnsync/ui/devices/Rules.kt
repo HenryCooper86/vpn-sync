@@ -125,7 +125,7 @@ internal class RuleModel(
         val a = arguments ?: return
         if (working) return
         working = true; error = null
-        store.launchWork {
+        store.launchChange {
             try {
                 store.newTool(server, "vpn-usage", rule.name, "${shellQuoted(device)} $a")
                 live.refreshUsage()

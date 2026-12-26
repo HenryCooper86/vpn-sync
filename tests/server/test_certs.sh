@@ -2,8 +2,8 @@
 # The certificate Hysteria2 and TUIC are known by, for real: a server with systemd and the newest sing-box, and
 # as the apps Clash Meta (mihomo) with the profile a subscription would hand it, and Hysteria's own program with
 # the link as it is. Each gets through to a web server only the server reaches; when the server shows another
-# certificate, neither goes on, though an app that skips the check would. And Clash Meta through Reality, with the
-# newest Xray.
+# certificate, neither goes on, though an app that skips the check would. And Clash Meta and sing-box through Reality,
+# with the newest Xray.
 #   tests/server/test_certs.sh     (needs docker, GitHub and www.microsoft.com)
 # Everything it makes is called vpnsync-certs-* and removed again.
 set -uo pipefail
@@ -91,5 +91,15 @@ ok "no certificate to read: a link without one, not a wrong one" "$(link tuic | 
 # ---- Reality: Clash Meta says it knows the newer key exchange, or Xray takes it for a stranger
 s 'vpn-reality install --port 8443' > "$tmp/o" 2>&1 || { tail -3 "$tmp/o"; ok "Reality installs" no yes; }
 clash reality; ok "Reality: Clash Meta gets through" "$(got 1082)" 100
+# and sing-box itself, which is inside Hiddify, Streisand and others, with what the link says
+docker cp -q "$T-srv:$(s 'readlink -f "$(command -v sing-box)"')" "$tmp/sing-box" && docker cp -q "$tmp/sing-box" $T-cli:/usr/local/bin/sing-box
+python3 - "$(link reality)" > "$tmp/sb.json" <<'P'
+import json, sys, urllib.parse as u
+l = u.urlsplit(sys.argv[1].split()[0]); q = dict(u.parse_qsl(l.query))
+print(json.dumps({"inbounds": [{"type": "mixed", "listen": "127.0.0.1", "listen_port": 1084}], "outbounds": [{"type": "vless", "server": l.hostname, "server_port": l.port, "uuid": l.username, "flow": q.get("flow", ""),
+    "tls": {"enabled": True, "server_name": q["sni"], "utls": {"enabled": True, "fingerprint": q["fp"]}, "reality": {"enabled": True, "public_key": q["pbk"], "short_id": q["sid"]}}}]}))
+P
+docker cp -q "$tmp/sb.json" $T-cli:/sb.json; docker exec -d $T-cli sh -c 'sing-box run -c /sb.json > /sb.log 2>&1'; sleep 3
+ok "Reality: sing-box gets through" "$(got 1084)" 100
 clash reality older; echo "     (as profiles were up to 1.18.0: $(got 1082 6) of 100 bytes)"          # (not a check: a later Clash Meta or Xray may do without)
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

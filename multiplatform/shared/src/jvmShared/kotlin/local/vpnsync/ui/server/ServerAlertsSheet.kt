@@ -49,7 +49,7 @@ internal class AlertsModel(val sheets: Sheets, val store: Store, val server: Str
     private fun run(what: suspend () -> Unit) {
         if (working) return
         working = true; message = null
-        store.launchCareWork { try { what() } finally { working = false } }
+        store.launchChange { try { what() } finally { working = false } }
     }
 
     fun save() = run {

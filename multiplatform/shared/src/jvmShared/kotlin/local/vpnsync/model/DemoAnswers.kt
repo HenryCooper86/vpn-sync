@@ -32,6 +32,8 @@ object DemoAnswers {
     private fun stronger(server: String): List<String> = disguises[server] ?: DemoData.server(server)?.devices?.take(2)?.map { it.name }.orEmpty()
     /** The made-up servers have no AmneziaWG (for pictures and tests). */
     var disguiseMissing = false
+    /** Their stronger disguise is of version 2, until it's renewed (for pictures and tests). */
+    var disguiseOld = false
 
     /** Two Servers in a Row: each device's way in and out, and whether it has connected that way. */
     private val relays = mutableMapOf<String, Triple<String, String, Boolean>>()
@@ -73,7 +75,7 @@ object DemoAnswers {
         invites.clear(); said.clear(); updated.clear(); secured.clear(); coverSite.clear(); demoFlip = false
         hardened.clear(); alerts.clear(); ddns.clear(); guards.clear(); privacy.clear(); home.clear()
         sites.clear(); sitesStart = ""
-        disguises.clear(); disguiseMissing = false
+        disguises.clear(); disguiseMissing = false; disguiseOld = false
         relaysStart()
     }
 
@@ -133,7 +135,8 @@ object DemoAnswers {
                 on = on.filter { it !in these } + (if (strong[1] == "use") these else emptyList())
                 disguises[name] = on
             }
-            lines = DemoData.disguise(name, on, now)
+            if (strong.getOrNull(1) == "renew") disguiseOld = false
+            lines = DemoData.disguise(name, on, now).map { if (disguiseOld && it.startsWith("STRONG\t") && on.isNotEmpty()) "$it\told" else it }
         }
         else if (command.contains("vpn-audit")) {
             if (command.contains("--harden")) hardened += name
@@ -323,6 +326,6 @@ object DemoAnswers {
             .replace("[Peer]", "Jc = 5\nJmin = 50\nJmax = 120\nS1 = 71\nS2 = 33\nH1 = 1148210391\nH2 = 730229114\nH3 = 1893221077\nH4 = 402117663\n\n[Peer]")
         // (the stronger disguise has a few settings more)
         return listOf(DemoData.ProfileText("Links/amneziawg/$device.conf",
-            if (device in stronger(server)) text.replace("H1 = ", "S3 = 24\nS4 = 12\nH1 = ") else text))
+            if (device in stronger(server)) text.replace("H1 = ", "S3 = 24\nS4 = 12\nHeaderProtectionKey = c2FtcGxlLWhlYWRlci1wcm90ZWN0aW9uLWtleS0wMDE=\nH1 = ") else text))
     }
 }

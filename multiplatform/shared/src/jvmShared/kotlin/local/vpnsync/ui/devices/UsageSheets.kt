@@ -104,7 +104,7 @@ internal class LimitModel(val sheets: Sheets, val store: Store, val server: Stri
         val mo = bytes(monthlyOn, monthlyValue, monthlyUnit) ?: return
         if (working) return
         working = true; error = null
-        store.launchWork {
+        store.launchChange {
             try {
                 store.newTool(server, "vpn-usage", target.command("limit"), "${target.arg} --daily $d --monthly $mo --action ${if (pauses) "pause" else "alert"}${timeZoneArg()}")
                 live.refreshUsage()
@@ -194,7 +194,7 @@ internal class LastDayModel(val sheets: Sheets, val store: Store, val server: St
     fun save(d: String?) {
         if (working) return
         working = true; error = null
-        store.launchWork {
+        store.launchChange {
             try {
                 store.newTool(server, "vpn-usage", target.command("expire"), "${target.arg} ${d ?: "never"}${if (d == null) "" else timeZoneArg()}")
                 live.refreshUsage()

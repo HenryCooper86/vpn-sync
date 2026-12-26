@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import local.vpnsync.Strings
 import local.vpnsync.model.GuestPass
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.Profiles
 import local.vpnsync.model.ServerDay
 import local.vpnsync.model.SSHError
@@ -33,6 +34,7 @@ import local.vpnsync.model.Subscription
 import local.vpnsync.model.abbreviatedDateTime
 import local.vpnsync.model.answerLost
 import local.vpnsync.model.localizedStandardCompare
+import local.vpnsync.model.notDone
 import local.vpnsync.model.reason
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.model.tooOld
@@ -41,7 +43,6 @@ import local.vpnsync.model.trimSpaces
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
 import local.vpnsync.store.followRelayed
-import local.vpnsync.store.reach
 import local.vpnsync.store.fetch
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -131,7 +132,7 @@ internal fun SubscriptionSection(store: Store, sub: DeviceSubscription, server: 
                         tr("Make a new address for %@?", device),
                         tr("The old address stops working at once. Apps that use it need the new one; what they already loaded keeps working."),
                         tr("Make New Address"),
-                    ) { store.launchWork { sub.rotate(device, server, store) } }
+                    ) { store.launchChange { sub.rotate(device, server, store) } }
                 }
             }
         }
@@ -249,7 +250,7 @@ internal fun SetupLinkSection(store: Store, setup: DeviceSetupLink, sub: DeviceS
                         tr("Take back %@'s setup link?", title),
                         tr("The link stops working at once. Profiles that were already downloaded keep working."),
                         tr("Take It Back"),
-                    ) { store.launchWork { setup.takeBack(device, server, store) } }
+                    ) { store.launchChange { setup.takeBack(device, server, store) } }
                 }
             }
         }
@@ -257,7 +258,7 @@ internal fun SetupLinkSection(store: Store, setup: DeviceSetupLink, sub: DeviceS
             row { MenuPicker(tr("Can be opened for"), listOf(1, 6, 24, 72, 168).map { it to span(it) }, hours) { hours = it } }
             row {
                 ActionRow(if (o == null) tr("Make Setup Link") else tr("Make a New One"), "wand.and.stars", enabled = !setup.working) {
-                    store.launchWork { setup.make(device, hours, server, store) }
+                    store.launchChange { setup.make(device, hours, server, store) }
                 }
             }
         }
@@ -316,7 +317,7 @@ internal class GuestPassModel(val sheets: Sheets, val store: Store, val server: 
     fun start() {
         if (working) return
         working = true            // from the tap on: a second tap doesn't make a second device
-        store.launchWork { create() }
+        store.launchChange { create() }
     }
 
     private suspend fun create() {
@@ -391,7 +392,7 @@ internal class GuestPassModel(val sheets: Sheets, val store: Store, val server: 
     fun removeIt() {
         val dev = created ?: return
         working = true
-        store.launchWork { try { if (live.remove(listOf(dev))) sheets.close(resultSheet) } finally { working = false } }
+        store.launchChange { try { if (live.remove(listOf(dev))) sheets.close(resultSheet) } finally { working = false } }
     }
 
     var created by mutableStateOf<String?>(null)
@@ -441,7 +442,7 @@ internal suspend fun Store.setGuestRules(
                 // (older servers don't know the mark, nor the cleanup that goes by it)
                 if (r == GuestRule.Mark && e.message == toolsTooOld(server)) continue
                 failed += r; why = why ?: said(e)
-                unreachable = e is SSHError.Closed
+                unreachable = e is NotSent || e is SSHError.Closed
             }
         }
         left = failed
@@ -494,7 +495,7 @@ private fun GuestPassResult(m: GuestPassModel) {
                 m.missing.forEach { row { NoteRow(it.missing) } }
                 m.error?.let { row { NoteRow(it) } }
                 if (m.working) row { ProgressRow(m.stepText) }
-                row { ActionRow(tr("Set Again"), "arrow.clockwise", enabled = !m.working) { m.store.launchWork { m.finish(dev, m.missing) } } }
+                row { ActionRow(tr("Set Again"), "arrow.clockwise", enabled = !m.working) { m.store.launchChange { m.finish(dev, m.missing) } } }
                 row { ActionRow(tr("Remove %@", dev), "trash", destructive = true, enabled = !m.working) { m.removeIt() } }
             }
         }
@@ -604,17 +605,14 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
     fun start() {
         if (working) return
         working = true
-        store.launchWork { execute() }
+        store.launchChange { execute() }
     }
 
     private suspend fun execute() {
         error = null
-        var sent = false
         var rekeyed = false
         try {
             stepText = tr("Revoking old keys…")
-            store.reach(server)
-            sent = true
             store.newTool(server, "vpn-rekey", shellQuoted(device), "", timeout = 140)
             rekeyed = true
             val left = store.followRelayed(server, listOf(device), rekey = true)
@@ -630,8 +628,8 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
             throw e
         } catch (e: Exception) {
             // (the keys may have been made all the same: where it comes out of another server is said)
-            val left = if (sent && !rekeyed) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
-            error = listOfNotNull(said(e), left).joinToString(" ")
+            val left = if (e !is NotSent && !rekeyed) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
+            error = listOfNotNull(notDone(e), left).joinToString(" ")
         } finally {
             working = false
         }

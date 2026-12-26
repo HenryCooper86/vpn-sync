@@ -139,6 +139,10 @@ PY
 # files readable by the service (nobody and its group) and nobody else
 sb_perms() { local d; d=$(sb_dir "$1"); chgrp -R "$(nobody_group)" "$d"; chmod 750 "$d"; chmod 640 "$d"/*; }
 
+sb_again() { # sb_again ID PROTO PORT: the same for one that runs or failed. One that was stopped stays so, and reads it when it starts
+	[[ "$(systemctl is-active "vpnsync-$1.service" 2>/dev/null)" != inactive ]] || { "$SB_BIN" check -c "$(sb_dir "$1")/config.json"; return; }
+	sb_restart "$@"
+}
 sb_restart() { # sb_restart ID PROTO PORT
 	"$SB_BIN" check -c "$(sb_dir "$1")/config.json" || { echo "sing-box says the config is wrong" >&2; return 1; }
 	systemctl enable "vpnsync-$1.service" >/dev/null 2>&1
@@ -205,7 +209,7 @@ sb_main() {
 		users)
 			local op="$1" n port; shift
 			port=$(sb_ports)          # "udp 8444", or "tcp 8388 udp 8388"
-			change_users "sb_restart $ID ${port%% *} ${port##* }" "$(sb_dir "$ID")/config.json" "$(sb_held "$ID")" singbox "$SB_NEW_USER" "$op" "$@" || return 1
+			change_users "sb_again $ID ${port%% *} ${port##* }" "$(sb_dir "$ID")/config.json" "$(sb_held "$ID")" singbox "$SB_NEW_USER" "$op" "$@" || return 1
 			case "$op" in
 				add) sb_links "$ID" "$@" ;;
 				remove) for n in "$@"; do sb_drop "$ID" "$n"; done ;;

@@ -277,11 +277,11 @@ strong() {
 	ok "the connection it has goes on" "$(reach 2)" 1
 	ok "a port, a unit, a subnet of its own" "$(s "vpn-addon list | cut -f4,7; systemctl is-active vpnsync-amneziawg2; ip -4 -o addr show awg1 | grep -c 10.66.2.1/24" | paste -sd, -)" "$(printf 'active\tudp 51821 udp 51831,active,1')"
 	ok "in the list of ports" "$(s 'vpn-status 2>/dev/null' | grep -c '^PORT.amneziawg.udp.518[23]1$')" 2
-	ok "its profile is the new one, the tablet's isn't" "$(s "grep -cE '^(S3|S4) = [0-9]+$|^H[1-4] = [0-9]+-[0-9]+$|:51831$' $L/phone.conf $L/tablet.conf" | cut -d: -f2 | paste -sd, -)" 7,0
+	ok "its profile is the new one, the tablet's isn't" "$(s "grep -cE '^(S3|S4) = [0-9]+$|^HeaderProtectionKey = .{44}$|^RandomTrailers = on$|:51831$' $L/phone.conf $L/tablet.conf" | cut -d: -f2 | paste -sd, -)" 5,0
 	ok "settings within their limits" "$(s "python3 - $A/amneziawg/config2.json" <<'P'
 import json, sys
-s = json.load(open(sys.argv[1]))["settings"]; h = sorted([int(x) for x in s["H%d" % i].split("-")] for i in (1, 2, 3, 4))
-print(15 <= s["S3"] <= 150 and 8 <= s["S4"] <= 32 and h[0][0] > 4 and h[3][1] <= 2**31 - 1 and all(a < b for a, b in h) and all(h[i][1] < h[i + 1][0] for i in range(3)))
+s = json.load(open(sys.argv[1]))["settings"]
+print(12 <= s["S1"] <= 32 and s["S1"] == s["S2"] == s["S3"] == s["S4"] and [s["H%d" % i] for i in (1, 2, 3, 4)] == [1, 2, 3, 4] and len(s["HeaderProtectionKey"]) == 44)
 P
 )" True
 	ok "only root reads it" "$(s "stat -c %a $A/amneziawg/config2.json $A/amneziawg/awg1.conf $L/phone.conf | paste -sd, -; vpn-audit 2>/dev/null | grep -c 'config2.*\(open\|read\)'" | paste -sd, -)" 600,600,600,0
@@ -298,6 +298,31 @@ P
 	[[ $d != alma ]] || { s 'firewall-cmd -q --reload'; ok "firewalld reloaded" "$(reach)" 1; }
 	docker restart -t 20 $T-srv >/dev/null; boot
 	s 'for _ in $(seq 20); do systemctl is-active -q vpnsync-amneziawg2 && exit; sleep 1; done'; tunnel phone; ok "after the server restarts" "$(reach)" 1
+
+	# ---- one made with version 2 (VPN Sync 1.18): goes on as it is until it's renewed
+	k=$(s "cat $L/phone.conf"); s 'vpn-addon strong renew >/dev/null'
+	ok "of today's version: nothing to renew" "$(s 'vpn-addon strong status | head -1'),$([[ "$(s "cat $L/phone.conf")" == "$k" ]] && echo same)" "$(printf 'STRONG\t51831,same')"
+	s "systemctl stop vpnsync-amneziawg2; python3 - $A/amneziawg" <<'P'
+import json, re, sys
+p = sys.argv[1]; c = json.load(open(p + "/config2.json")); s = c["settings"]
+for k in ("HeaderProtectionKey", "RandomTrailers"): s.pop(k)
+s.update(S1=20, S2=90, S3=24, S4=12, H1="100-200", H2="300-400", H3="500-600", H4="700-800")
+json.dump(c, open(p + "/config2.json", "w"))
+head, peers = open(p + "/awg1.conf").read().split("\n[Peer]", 1)
+head = re.sub(r"(?m)^(S\d|H\d|HeaderProtectionKey|RandomTrailers|J\w+) = .*(\n|\Z)", "", head).rstrip("\n") + "\n" + "".join("%s = %s\n" % kv for kv in s.items())
+open(p + "/awg1.conf", "w").write(head + "\n[Peer]" + peers)
+P
+	s 'systemctl start vpnsync-amneziawg2; vpn-addon profiles'; tunnel phone
+	ok "version 2: works, and is said to be old" "$(reach),$(s 'vpn-addon strong status | head -1')" "$(printf '1,STRONG\t51831\told')"
+	k=$(s "cat $A/amneziawg/config2.json $A/amneziawg/awg1.conf $L/phone.conf | sha256sum")
+	s 'w=$(command -v awg); mv $w $w.x; printf "#!/bin/sh\n[ \"\$1\" = setconf ] && grep -q ^HeaderP \"\$3\" && exit 1\nexec $w.x \"\$@\"\n" > $w; chmod +x $w; vpn-addon strong renew > /run/o 2>&1; echo $? > /run/rc; mv $w.x $w'
+	ok "a server too old for 3.1: as it was, says why" "$(s 'cat /run/rc; grep -c "too old for version 3.1" /run/o' | paste -sd, -),$([[ "$(s "cat $A/amneziawg/config2.json $A/amneziawg/awg1.conf $L/phone.conf | sha256sum")" == "$k" ]] && echo same)" 1,1,same
+	tunnel phone; ok "and the device still gets through" "$(reach)" 1
+	k=$(s "grep -E '^(PrivateKey|Address|Endpoint)' $L/phone.conf")
+	s 'vpn-addon strong renew >/dev/null'; ok "renewed: the same keys, address and port" "$?,$([[ "$(s "grep -E '^(PrivateKey|Address|Endpoint)' $L/phone.conf")" == "$k" ]] && echo same),$(s 'vpn-addon strong status | head -1')" "$(printf '0,same,STRONG\t51831')"
+	ok "its new profile is still to be sent" "$(s 'vpn-addon strong status' | awk -F'\t' '$2=="phone" { print $3, ($5 + 0), ($6 > 1700000000) }')" "stronger 0 1"
+	ok "the version 2 profile is out" "$(reach 4)" 0
+	tunnel phone; ok "the new one gets through" "$(reach)" 1
 
 	# ---- it's one device: paused on both, removed from both
 	s 'vpn-addon users suspend phone >/dev/null'; ok "paused: out, and the old profile too" "$(reach 4),$(s 'awg show awg0 peers | wc -l; awg show awg1 peers | wc -l' | paste -sd, -)" 0,1,0

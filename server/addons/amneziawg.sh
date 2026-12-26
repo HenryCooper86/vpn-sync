@@ -3,7 +3,7 @@
 # device, for the AmneziaWG and AmneziaVPN apps. It runs beside WireGuard, on an interface of its own.
 #   meta | install [udp PORT] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info
 #   up, down          what its unit does: the interface, its address, forwarding and NAT
-#   strong status | use NAME... | not NAME... | again | off      the stronger disguise (below), for the devices that use it
+#   strong status | use NAME... | not NAME... | renew | again | off      the stronger disguise (below), for the devices that use it
 #
 # The engine is the kernel module when it's there, else amneziawg-go when that's in PATH (with awg), else the
 # module from AmneziaWG's own package archive, built by DKMS (Ubuntu 22.04 and later).
@@ -13,8 +13,10 @@
 # the same on both sides, and a client that doesn't know one refuses the whole profile. I1-I5 and version 3's
 # timings belong to one side only, so someone with a newer client can add them to a profile by hand.
 #
-# The stronger disguise is version 2: random bytes in every packet (S3, S4), and types that are never the same
-# number twice (ranges for H). It's a second interface, awg1, with a port, a subnet and keys of its own, there only
+# The stronger disguise is version 3.1: the packets' headers are encrypted (HeaderProtectionKey, which takes its nonce
+# from the S1-S4 random bytes: 12 at least, and all alike since lengths vary) and every packet ends in a random number of
+# bytes (RandomTrailers), so neither a number nor a length repeats. Amnezia says that versions 1 and 2 have been
+# recognised and blocked since the summer of 2026. It's a second interface, awg1, with a port, a subnet and keys of its own, there only
 # while a device uses it. Such a device's profile is for awg1; its place on awg0 stays, so the profile it has works
 # until the new one is on it.
 #
@@ -266,13 +268,8 @@ def settings():
         p["S2"] = rand(15, 150)
         if p["S1"] + 56 != p["S2"]: break
     if strong:
-        # (S4 is on every packet: a little is enough, and full-size packets still fit)
-        p["S3"], p["S4"] = rand(15, 150), rand(8, 32)
-        # one range in each quarter of the numbers there are, so that none touches another; above WireGuard's own 1-4
-        quarter, spans = 2147483647 // 4, []
-        for i in range(4):
-            width = rand(20000000, 200000000); a = rand(i * quarter + 5, (i + 1) * quarter - width - 1); spans.append("%d-%d" % (a, a + width))
-        for i, v in enumerate(sorted(spans, key=lambda _: secrets.randbelow(1 << 30))): p["H%d" % (i + 1)] = v
+        # (S4 is on every packet: a little is enough, and full-size packets still fit. H stays WireGuard's own: it's encrypted)
+        p.update(dict.fromkeys(("S1", "S2", "S3", "S4"), rand(12, 32)), H1=1, H2=2, H3=3, H4=4, HeaderProtectionKey=key(), RandomTrailers="on")
         return p
     h = set()
     while len(h) < 4: h.add(rand(5, 2147483647))
@@ -301,6 +298,9 @@ if op == "profiles":
     sys.exit()
 
 names = list(dict.fromkeys(args)) if op != "new" else []
+if op == "renew":          # (new settings, the same keys and addresses; everyone's profile is to be sent again)
+    c["settings"] = settings(); settings_text = "".join("%s = %s\n" % kv for kv in c["settings"].items())
+    for u in c["users"] + list(held.values()): u["since"] = int(time.time())
 was, held_was = list(c["users"]), dict(held)
 users = list(was)
 have = {u["name"] for u in users}
@@ -331,18 +331,18 @@ elif op == "unsuspend":
         if u and n not in have: users.append(u)
 c["users"] = users
 def save_conf():
-    if op != "new" and users == was: return
+    if op not in ("new", "renew") and users == was: return
     save(conf, json.dumps(c, indent=2))
     # what awg reads; the address is for "up"
     save(wg, "# Address = %s/24\n[Interface]\nPrivateKey = %s\nListenPort = %d\n%s" % (next(net.hosts()), c["private"], c["port"], settings_text)
          + "".join("\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s/32\n" % (u["public"], u["psk"], u["ip"]) for u in users))
 def save_held():
-    if held == held_was: return
+    if held == held_was and (op != "renew" or not held): return
     if not held: return os.unlink(held_path)
     save(held_path, json.dumps(held, indent=2))
 # in this order a user is never in neither
 for s in ([save_held, save_conf] if op == "suspend" else [save_conf, save_held]): s()
-if users != was: print("changed")
+if users != was or op == "renew": print("changed")
 PY
 }
 awg_port() { awk -F' = ' '$1=="ListenPort" { print $2; exit }' "$WG"; }
@@ -357,8 +357,8 @@ awg_apply() {
 # change_peers OP NAME...: and everything is put back when the interface doesn't take it
 change_peers() (
 	trap '' INT TERM HUP PIPE          # (nobody is left half suspended)
-	bk=$(mktemp -d); rc=0
-	for f in "$CONF" "$WG" "$HELD"; do [[ ! -f "$f" ]] || cp -p "$f" "$bk/"; done
+	bk=$(mktemp -d) || exit 1; rc=0
+	for f in "$CONF" "$WG" "$HELD"; do [[ ! -f "$f" ]] || cp -p "$f" "$bk/" || { rm -rf "${bk:?}"; echo "couldn't keep a copy of AmneziaWG's settings (is the disk full?); nothing was changed" >&2; exit 1; }; done
 	if ! out=$(awg_state "$@"); then rc=1
 	elif [[ "$out" == changed ]] && ! awg_apply; then
 		for f in "$CONF" "$WG" "$HELD"; do if [[ -f "$bk/${f##*/}" ]]; then cp -p "$bk/${f##*/}" "$f"; else rm -f "$f"; fi; done
@@ -566,6 +566,25 @@ sys.exit(sys.argv[1] not in {u["name"] for u in json.load(open(sys.argv[2]))["us
 	side 1; write_profiles "${want[@]}" || exit 1
 	trap - EXIT INT TERM HUP PIPE
 )
+# made before version 3.1 was: its settings don't have what that has
+strong_old() { strong_on && ! grep -q '"HeaderProtectionKey"' "$D/config2.json"; }
+# strong_renew: version 3.1's settings for one of version 2. Its devices are out until they have their new profile;
+# the standard one goes on working for them meanwhile. When it doesn't start with them, all is put back
+strong_renew() (
+	strong_old || exit 0
+	# (without a whole copy nothing is touched: on a full disk the keys would be put back from half of one)
+	side 2; bk=$(mktemp -d) || exit 1
+	for f in "$CONF" "$WG" "$HELD" "$D/seen"; do [[ ! -f "$f" ]] || cp -p "$f" "$bk/" || { rm -rf "${bk:?}"; echo "couldn't keep a copy of the disguise's settings (is the disk full?); nothing was changed" >&2; exit 1; }; done
+	undo() { trap '' INT TERM HUP PIPE; trap - EXIT; set +e; for f in "$CONF" "$WG" "$HELD" "$D/seen"; do [[ ! -f "$bk/${f##*/}" ]] || cmp -s "$bk/${f##*/}" "$f" || { cp -p "$bk/${f##*/}" "$f.new" && mv "$f.new" "$f"; }; done
+		side 2; awg_start >/dev/null 2>&1; side 1; write_profiles >/dev/null 2>&1; rm -rf "${bk:?}"; }
+	trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
+	awg_state renew >/dev/null || exit 1
+	awg_start >/dev/null 2>&1 || { echo "this server's AmneziaWG is too old for version 3.1 (its packages, or amneziawg-go and awg, need an update); the disguise is as it was" >&2; exit 1; }
+	# (when they were last there was with the settings that are gone)
+	[[ ! -f "$D/seen" ]] || { grep -v '^2	' "$D/seen" > "$D/seen.new" || true; mv "$D/seen.new" "$D/seen"; }
+	side 1; write_profiles || exit 1
+	trap - EXIT INT TERM HUP PIPE; rm -rf "${bk:?}"
+)
 strong_not() {
 	side 2; strong_on || return 0
 	change_peers remove "$@" || return 1
@@ -634,12 +653,15 @@ try:
     for l in open(d + "/seen"):
         side, name, at = l.rstrip("\n").split("\t"); seen[side, name] = at
 except (OSError, ValueError): pass
-print("STRONG\t%s" % (read(d + "/config2.json").get("port") or "off"))
+c2 = read(d + "/config2.json")
+# (a third field, "old": made with version 2's settings, "strong renew" gives it 3.1's)
+print("STRONG\t%s%s" % (c2.get("port") or "off", "\told" if c2 and "HeaderProtectionKey" not in c2.get("settings", {}) else ""))
 for n in sorted(one):
     print("DEVICE\t%s\t%s\t%s\t%s\t%s" % (n, "stronger" if n in two else "standard", seen.get(("1", n), 0), seen.get(("2", n), 0), two.get(n, {}).get("since", 0)))
 P
 			;;
 		use|not) [[ $# -gt 0 ]] || exit 64; "strong_$op" "$@" || exit 1 ;;
+		renew) strong_renew || exit 1 ;;
 		# after a restore: from its files, or without it when it can't be here
 		again)
 			strong_on || exit 0
@@ -656,5 +678,5 @@ info)
 	;;
 up) side "${2:-1}"; awg_up ;;
 down) side "${2:-1}"; awg_down ;;
-*) echo "usage: $0 meta | install [udp PORT] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info | strong status|use|not|again|off" >&2; exit 64 ;;
+*) echo "usage: $0 meta | install [udp PORT] | uninstall | users add|remove|suspend|unsuspend NAME... | profiles | info | strong status|use|not|renew|again|off" >&2; exit 64 ;;
 esac

@@ -198,8 +198,9 @@ fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () ->
 @Composable
 private fun ToastView(sheets: Sheets) {
     sheets.toast?.let { t ->
-        // long enough to read, as on the iPhone; × closes it sooner
-        LaunchedEffect(t) { delay(maxOf(3500L, t.length * 1000L / 18)); if (sheets.toast == t) sheets.toast = null }
+        // long enough to read, as on the iPhone; × closes it sooner. Under the lock it waits
+        val covered = LocalCovered.current
+        LaunchedEffect(t, covered) { if (covered) return@LaunchedEffect; delay(maxOf(3500L, t.length * 1000L / 18)); if (sheets.toast == t) sheets.toast = null }
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
             Snackbar(Modifier.widthIn(max = 520.dp).pointerInput(Unit) { detectTapGestures { } }, dismissAction = {
                 IconButton({ sheets.toast = null }) { LucideIcon("x", 16.dp, label = tr("Close")) }

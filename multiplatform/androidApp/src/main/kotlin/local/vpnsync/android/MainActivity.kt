@@ -86,8 +86,9 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         if (isChangingConfigurations) return                // (it turns or changes theme)
         if (!platform().bridge.waiting) { AppStore.get().wentToBackground(); return }
-        // The app's own picker, save screen or unlock prompt is in front: the connections close now, and if the
-        // person hasn't come back in a minute (they went Home from the picker), it's in the background as any time.
+        // The app's own picker, save screen or unlock prompt is in front: the connections close now (or with the end of a
+        // change that runs, as in the background: Store.changing), and if the person hasn't come back in a minute (they
+        // went Home from the picker), it's in the background as any time.
         AppStore.get().behindSystemScreen()
         handler.postDelayed(leftFromSystemScreen, SYSTEM_SCREEN_MS)
     }

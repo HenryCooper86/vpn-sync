@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import local.vpnsync.store.Store
 import local.vpnsync.tr
@@ -20,9 +23,14 @@ internal fun openSendProfile(sheets: Sheets, store: Store, server: String, devic
 private fun SendProfileContent(store: Store, server: String, device: String, title: String) {
     val sub = remember { DeviceSubscription() }
     val setup = remember { DeviceSetupLink() }
-    LaunchedEffect(Unit) {
+    // (opened by a change that ended while the app was left: asked once it's open again)
+    val away = store.inBackground || store.locked
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(away) {
+        if (away || asked) return@LaunchedEffect
         sub.load(device, server, store)
         if (sub.state?.on == true) setup.load(device, server, store)
+        asked = true
     }
     Column(Modifier.fillMaxWidth()) {
         // why there is no link: subscriptions are off, or the server didn't answer

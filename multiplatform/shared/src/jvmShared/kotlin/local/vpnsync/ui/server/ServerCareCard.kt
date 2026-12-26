@@ -183,7 +183,7 @@ internal class AuditModel(val sheets: Sheets, val store: Store, val server: Stri
 
     private fun fix() {
         fixing = true; error = null
-        store.launchCareWork {
+        store.launchChange {
             try { error = care.audit(server, store, harden = true) } finally { fixing = false }
         }
     }
@@ -250,7 +250,7 @@ internal class DDNSModel(val sheets: Sheets, val store: Store, val server: Strin
         error = null
         val n = name
         val t = token
-        store.launchCareWork {
+        store.launchChange {
             try {
                 error = care.setDDNS(p, n, t, server, store) { live?.check() }
                 token = ""

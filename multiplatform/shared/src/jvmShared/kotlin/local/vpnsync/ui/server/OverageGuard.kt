@@ -26,7 +26,6 @@ import local.vpnsync.model.ServerGuard
 import local.vpnsync.model.sentences
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
-import local.vpnsync.store.launchCareWork
 import local.vpnsync.store.setGuard
 import local.vpnsync.tr
 import local.vpnsync.ui.LocalSheets
@@ -53,7 +52,7 @@ internal fun GuardRow(store: Store, server: String, live: ServerLive?) {
             if (changing) Spinner(16.dp)
             Switch(g.on, { on ->
                 if (on) openGuard(sheets, store, server, live)
-                else { error = null; store.launchCareWork { error = store.setGuard(server, null) } }
+                else { error = null; store.launchChange { error = store.setGuard(server, null) } }
             }, enabled = !changing, modifier = Modifier.testTag("guard-switch"))
         }
         Text(tr("The server does this by itself, also while this device is off. Devices you keep are never paused; the others resume when the next month starts."), fontSize = 12.sp, color = secondaryColor)
@@ -90,7 +89,7 @@ internal class GuardModel(val sheets: Sheets, val store: Store, val server: Stri
         if (!canApply) return
         working = true; error = null
         val k = kept
-        store.launchCareWork {
+        store.launchChange {
             try {
                 val e = store.setGuard(server, k)
                 if (e != null) error = e else sheets.close()

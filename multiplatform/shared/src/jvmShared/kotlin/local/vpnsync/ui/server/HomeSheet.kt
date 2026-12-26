@@ -126,14 +126,14 @@ internal class HomeModel(val sheets: Sheets, val store: Store, val server: Strin
     fun begin() {
         val w = way
         val n = network.trim()
-        store.launchCareWork { care.setUpHome(w, n, server, store)?.let { code = it } }
+        store.launchChange { care.setUpHome(w, n, server, store)?.let { code = it } }
     }
 
     private fun change(
         what: String, words: List<String>?, timeout: Int = 90,
         at: (ServerHome) -> ServerHome = { it }, done: (ServerHome) -> Boolean = { false },
     ) {
-        store.launchCareWork {
+        store.launchChange {
             care.changeHome(what, words, server, store, timeout, at, done)
             if (care.home?.state == ServerHome.State.off) code = null
         }

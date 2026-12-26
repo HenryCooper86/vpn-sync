@@ -299,7 +299,8 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   checks when you open a server. Hysteria2 and TUIC can't be checked this way.
 - **VLESS + Reality:** looks like a visit to an ordinary HTTPS site, which makes it hard to block. Xray is
   downloaded from its release and checked against its checksum. Use it with V2Box, Streisand,
-  FoXray or Shadowrocket. **Change Ports…** also has the site it looks like, and XHTTP: a second link for every device,
+  FoXray or Shadowrocket, and keep that app up to date: since version 26.9.8 Xray takes only the newer key exchange
+  (X25519MLKEM768), so an app with sing-box older than 1.14.5 inside gets no answer. **Change Ports…** also has the site it looks like, and XHTTP: a second link for every device,
   over HTTP requests instead of one long connection, for networks that cut the first (TCP 8448). Not every app knows
   XHTTP; a Clash profile leaves it out. **Find a Better Site…** (next to the site) tries about twenty big sites from
   the server and lists them, quickest first: a good one answers with TLS 1.3, HTTP/2, a valid certificate and an X25519
@@ -317,10 +318,13 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   (TCP 8447) to the internet. It takes keys only and runs apart from the server's own SSH, which isn't touched.
 
 - **Stronger Disguise** (**Tools → Stronger Disguise…** on the Mac; **Server care** in the other apps; or `vpn-sync
-  disguise <server>`): for networks that recognise AmneziaWG too. It uses AmneziaWG's version 2, in which the length and the
-  look of every packet vary, and it runs beside the standard one, so you move devices one at a time. A device needs its
-  new profile and AmneziaVPN 4.8.12.9 or later; the profile it has works until it connects with the new one. The app shows
-  which devices have connected with it. It needs the AmneziaWG add-on.
+  disguise <server>`): for networks that recognise AmneziaWG too. It uses AmneziaWG 3.1, which encrypts the
+  packets' headers and varies their length, and it runs beside the standard one, so you move devices one at a time. A
+  device needs its new profile, and AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later; the profile it has works until it
+  connects with the new one. The app shows which devices have connected with it. It needs the AmneziaWG add-on.
+  Networks learn: by the makers of AmneziaWG, some block its versions 1.5 and 2 since 2026. A server that still uses
+  version 2 says so, and **Renew the Disguise** (`vpn-sync disguise <server> renew`) gives it 3.1; its devices then need
+  a new profile once more, and their standard one works meanwhile.
 
 ## Add-ons
 

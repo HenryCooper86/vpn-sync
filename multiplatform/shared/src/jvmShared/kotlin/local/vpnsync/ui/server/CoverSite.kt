@@ -37,7 +37,6 @@ import local.vpnsync.ui.devices.FormError
 import local.vpnsync.ui.devices.FormSection
 import local.vpnsync.ui.devices.ProgressRow
 import local.vpnsync.ui.devices.RowPadding
-import local.vpnsync.ui.devices.launchWork
 import local.vpnsync.ui.palette
 
 /** What the sheet shows and does. Keeps no state outside itself: the server is asked each time the sheet opens. */
@@ -79,7 +78,7 @@ internal class CoverSiteModel(val sheets: Sheets, val store: Store, val server: 
 
     private fun use(host: String) {
         working = true; error = null
-        store.launchWork {
+        store.launchChange {
             try {
                 try {
                     store.newTool(server, "vpn-reality", "set", "--sni ${shellQuoted(host)}", timeout = 120)
@@ -90,8 +89,8 @@ internal class CoverSiteModel(val sheets: Sheets, val store: Store, val server: 
                     if (!answerLost(e)) throw e
                     store.waitForTools(server, 60)
                     load()
-                    if (current != host) { error = said(e); return@launchWork }
-                    return@launchWork
+                    if (current != host) { error = said(e); return@launchChange }
+                    return@launchChange
                 }
                 // changed: "Now" moves at once, so a reading that fails after this doesn't look like the change failed
                 found = found?.let { f -> f.copy(current = host) }

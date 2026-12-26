@@ -157,7 +157,7 @@ struct HomeSheet: View {
         .padding(.horizontal, 16).frame(height: 56)
     }
 
-    private var devices: [String] { m.devices.map(\.name) }
+    private var devices: [String] { m.server == server ? m.devices.map(\.name) : (m.usageByServer[server]?.usage.keys.sorted() ?? []) }
     /// (and who is let in already: they can be taken away, also without a device now)
     private var people: [String] { Array(Set((m.usageByServer[server]?.person ?? [:]).values).union((home?.who ?? []).filter { $0.hasPrefix("@") }.map { String($0.dropFirst()) })).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
 

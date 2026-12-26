@@ -7,18 +7,19 @@ enum PrivacyTab: String { case privacy, security }
 struct PrivacySheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
+    let server: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Privacy & Protection").font(.system(size: 20, weight: .bold, design: .rounded))
-                    Text(verbatim: m.server).font(.callout).foregroundStyle(.secondary)
+                    Text(verbatim: server).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 PillTabs(items: [(PrivacyTab.privacy, String(localized: "Privacy")), (.security, String(localized: "Security"))], selection: $m.privacyTab)
             }
-            if m.privacyTab == .privacy { PrivacyPane(server: m.server) } else { SecurityPane() }
+            if m.privacyTab == .privacy { PrivacyPane(server: server) } else { SecurityPane(server: server) }
         }
         .padding(24)
         .frame(width: 560)

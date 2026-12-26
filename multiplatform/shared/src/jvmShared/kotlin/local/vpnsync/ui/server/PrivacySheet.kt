@@ -61,7 +61,7 @@ internal class PrivacyModel(val sheets: Sheets, val store: Store, val server: St
     fun load() { store.launchCareWork { care.loadPrivacy(server, store) } }
 
     fun set(k: ServerPrivacy.Key, on: Boolean, choice: String? = null, samePerson: Boolean? = null) {
-        store.launchCareWork { care.setPrivacy(k, on, server, store, choice, samePerson) }
+        store.launchChange { care.setPrivacy(k, on, server, store, choice, samePerson) }
     }
 
     /** The server's tools are too old: they're updated from here, in this sheet's place. */

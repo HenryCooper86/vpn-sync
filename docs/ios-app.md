@@ -68,7 +68,10 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
   remove the Lightsail key or a provider's token.
 
 Not in the app: background notifications (iOS gives no background time for a live SSH stream),
-setting up new servers (`server install`), changing ports, adding servers by hand. With the
+setting up new servers (`server install`), adding servers by hand, exporting them, and what is only on the Mac: creating
+and deleting cloud servers, snapshots, static IPs, stopping idle servers, add-ons and port hopping, changing ports, the
+IPv6 switch, turning subscriptions on, restoring and scheduling backups, removing old guest passes by itself, servers that
+watch each other, renaming and uninstalling a server. With the
 Lightsail key the phone finds a stopped-and-started server's new IP itself; without it, a check
 or a Mac sync updates it. (On Hetzner, DigitalOcean and Vultr the address stays across a stop and
 start, so there is nothing to find.)

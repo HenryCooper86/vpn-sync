@@ -67,6 +67,43 @@ class DisguiseCareTest : StoreTest() {
         check("and its port said", care.disguiseSaid?.contains("UDP 51831"), true)
     }
 
+    private val two = "STRONG\t51831\told\nDEVICE\tpixel\tstronger\t0\t1700000000\t1690000000\n"
+    private val three = "STRONG\t51831\nDEVICE\tpixel\tstronger\t0\t0\t1700000000\n"
+
+    @Test fun renewed() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-addon strong status"] = ok(two)
+        connector.answers["vpn-addon strong renew"] = ok(three)
+        care.loadDisguise("Tokyo", s)
+        check("an old one", listOf(care.disguise?.renewable, care.disguise?.pending?.size), listOf(true, 0))
+        care.renewDisguise("Tokyo", s)
+        check("sent", asked("vpn-addon"), listOf("vpn-addon strong status", "vpn-addon strong renew"))
+        check("new, and its device waits for its profile", listOf(care.disguise?.renewable, care.disguise?.pending?.map { it.name }), listOf(false, listOf("pixel")))
+        check("nothing else to say", listOf(care.disguiseBusy, care.disguiseFailed, care.disguiseSaid), listOf(null, null, null))
+    }
+
+    @Test fun aRenewalWhoseAnswerWasLost() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        var now = two
+        connector.respond = { c, _ -> if ("vpn-addon strong status" in c) ok(now) else null }
+        care.loadDisguise("Tokyo", s)
+        connector.before = { if ("vpn-addon strong renew" in it) throw SSHError.Timeout }
+        care.renewDisguise("Tokyo", s)
+        check("not done", listOf(care.disguise?.old, care.disguiseFailed, care.disguiseBusy), listOf(true, "The server didn't answer in time.", null))
+        connector.before = { if ("vpn-addon strong renew" in it) { now = three; throw SSHError.Timeout } }
+        care.renewDisguise("Tokyo", s)
+        check("done all the same", listOf(care.disguise?.old, care.disguiseFailed), listOf(false, null))
+    }
+
+    @Test fun aRefusedRenewal() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-addon strong status"] = ok(two)
+        connector.answers["vpn-addon strong renew"] = ok("", 1, "vpn-addon: AmneziaWG's stronger disguise is as it was\n")
+        care.loadDisguise("Tokyo", s)
+        care.renewDisguise("Tokyo", s)
+        check("why", listOf(care.disguiseFailed, care.disguise?.old), listOf("AmneziaWG's stronger disguise is as it was", true))
+    }
+
     @Test fun saysWhyNot() = storeTest {
         val s = tokyo(); val care = ServerCare()
         connector.answers["vpn-addon strong"] = ok("", 66, "vpn-addon: AmneziaWG isn't installed\n")

@@ -8,7 +8,7 @@ final class DisguiseCare: ObservableObject {
     /// The server couldn't be read; `missing`: it has no AmneziaWG.
     @Published private(set) var note: String?
     @Published private(set) var missing = false
-    /// The device that's changing.
+    /// The device that's changing (empty: all of them, with a renewal).
     @Published private(set) var busy: String?
     @Published var failed: String?
     /// What became of the port in the provider's firewall, after a change that brought or took it.
@@ -41,13 +41,21 @@ final class DisguiseCare: ObservableObject {
     }
 
     func change(_ device: String, stronger: Bool, _ server: String, _ store: Store) {
+        run(DisguiseCommand.change(device, stronger: stronger), device, server, store) { d in d.devices.first { $0.name == device }?.stronger == stronger }
+    }
+
+    /// AmneziaWG 3.1 in place of version 2. Every device on it waits for its new profile afterwards.
+    func renew(_ server: String, _ store: Store) { run(DisguiseCommand.renew, "", server, store) { !$0.old } }
+
+    /// `done`: what the server says once that is done.
+    private func run(_ args: String, _ who: String, _ server: String, _ store: Store, done: @escaping (ServerDisguise) -> Bool) {
         guard busy == nil else { return }
-        busy = device; failed = nil; said = nil; changes += 1
+        busy = who; failed = nil; said = nil; changes += 1
         let was = port
         store.change { [self] in
             var lost = false
             do {
-                let (d, p) = try await ask(DisguiseCommand.change(device, stronger: stronger), server, store)
+                let (d, p) = try await ask(args, server, store)
                 port = p; note = nil
                 withAnimation(.snappy) { disguise = d }
             } catch {
@@ -58,11 +66,10 @@ final class DisguiseCare: ObservableObject {
             }
             if lost, let (d, p) = try? await ask("status", server, store) {
                 port = p; disguise = d
-                if d.devices.first(where: { $0.name == device })?.stronger == stronger { failed = nil }
+                if done(d) { failed = nil }
             }
             said = await store.follow(PortStep.moved(was: was, now: port), vpn: "amneziawg", server)
             busy = nil
         }
     }
-
 }

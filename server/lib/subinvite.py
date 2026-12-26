@@ -507,22 +507,27 @@ AWG = ("AmneziaWG", ("WireGuard made hard to recognise, for networks that block 
      + (("Press “Download the profile” above, and import the file in the app. Turn it on.", "点上面的“下载配置文件”，在应用里导入它，然后打开开关。"),))
     for apple in (True, False, True, False)) + (
     ((("Android TV, Google TV: install “AmneziaWG”, and import the profile from a USB stick.", "Android TV、Google TV：安装 AmneziaWG，从 U 盘导入配置文件。"),)),))
-# its stronger disguise (a profile with S3): older apps refuse it
+# its stronger disguise: older apps refuse it. Version 3.1 has HeaderProtectionKey; one with S3 only is from before that
+AWG3 = (AWG[0], AWG[1], tuple(
+    ((("Install “AmneziaVPN”, version 5.0.1.5 or later, or “AmneziaWG”, version 3.1 or later. Older versions, and the WireGuard app, can't use this profile.", "安装 AmneziaVPN 5.0.1.5 或更高版本，或 AmneziaWG 3.1 或更高版本。旧版本和 WireGuard 应用不能用这个配置文件。"),) + steps[1:])
+    for steps in AWG[2][:4]) + ((("Android TV, Google TV: install “AmneziaVPN”, version 5.0.1.5 or later, and import the profile from a USB stick.", "Android TV、Google TV：安装 AmneziaVPN 5.0.1.5 或更高版本，从 U 盘导入配置文件。"),),))
 AWG2 = (AWG[0], AWG[1], tuple(
     ((("Install “AmneziaVPN”, version 4.8.12.9 or later. Older versions, and the WireGuard app, can't use this profile.", "安装 AmneziaVPN 4.8.12.9 或更高版本。旧版本和 WireGuard 应用不能用这个配置文件。"),) + steps[1:])
     for steps in AWG[2][:4]) + ((("Android TV, Google TV: install “AmneziaVPN”, version 4.8.12.9 or later, and import the profile from a USB stick.", "Android TV、Google TV：安装 AmneziaVPN 4.8.12.9 或更高版本，从 U 盘导入配置文件。"),),))
+# (Xray takes only a newer key exchange since 26.9.8, which sing-box knows since 1.14.5: with an older app Reality is silent)
+NEWEST = ("If you have it already, update it: older versions can't connect to Reality.", "如果已经安装，请先更新：旧版本连不上 Reality。")
 SUB = ("Subscription", ("The one to use in mainland China. The app fetches changes by itself.", "在中国大陆请用这个。应用会自动更新。"), (
-    ((("Install Shadowrocket (paid), or Streisand or V2Box (free), from the App Store.", "在 App Store 安装 Shadowrocket（付费），或者 Streisand、V2Box（免费）。"), REGION,
+    ((("Install Shadowrocket (paid), or Streisand or V2Box (free), from the App Store.", "在 App Store 安装 Shadowrocket（付费），或者 Streisand、V2Box（免费）。"), NEWEST, REGION,
       ("Press “Copy the address” above.", "点上面的“复制地址”。"),
       ("Shadowrocket: +, Type: Subscribe, and paste the address into URL. Streisand and V2Box: +, then import from the clipboard.", "Shadowrocket：点 +，类型选 Subscribe，把地址粘贴到 URL。Streisand 和 V2Box：点 +，从剪贴板导入。"),
       ("Pick a server and connect.", "选一个服务器，连接。"))),
-    ((("Install Hiddify (hiddify.com, or the Play Store) or V2Box.", "安装 Hiddify（hiddify.com 或 Play 商店）或 V2Box。"),
+    ((("Install Hiddify (hiddify.com, or the Play Store) or V2Box.", "安装 Hiddify（hiddify.com 或 Play 商店）或 V2Box。"), NEWEST,
       ("Press “Copy the address” above.", "点上面的“复制地址”。"),
       ("In the app: +, then add from the clipboard. Connect.", "在应用里点 +，从剪贴板添加，然后连接。"))),
-    ((("Install Hiddify (hiddify.com), or Streisand or V2Box from the Mac App Store.", "安装 Hiddify（hiddify.com），或者在 Mac App Store 安装 Streisand、V2Box。"),
+    ((("Install Hiddify (hiddify.com), or Streisand or V2Box from the Mac App Store.", "安装 Hiddify（hiddify.com），或者在 Mac App Store 安装 Streisand、V2Box。"), NEWEST,
       ("Press “Copy the address” above.", "点上面的“复制地址”。"),
       ("In the app: +, then add from the clipboard. Connect.", "在应用里点 +，从剪贴板添加，然后连接。"))),
-    ((("Install Hiddify (hiddify.com).", "安装 Hiddify（hiddify.com）。"),
+    ((("Install Hiddify (hiddify.com).", "安装 Hiddify（hiddify.com）。"), NEWEST,
       ("Press “Copy the address” above.", "点上面的“复制地址”。"),
       ("In Hiddify: New profile, then Add from clipboard. Connect.", "在 Hiddify 里：新建配置，从剪贴板添加，然后连接。"))),
     ((("Apple TV: install Shadowrocket. Android TV, Google TV: install Hiddify.", "Apple TV：安装 Shadowrocket。Android TV、Google TV：安装 Hiddify。"),
@@ -701,7 +706,10 @@ class Page:
                           + self.qr(address[1], "Shadowrocket, Hiddify") + self.steps(SUB[2])))
         for kind, (title, why, guide), app in (("wireguard", WG, "WireGuard"), ("openvpn", OVPN, ""), ("amneziawg", AWG, "AmneziaWG")):
             if kind not in files: continue
-            if kind == "amneziawg" and b"\nS3 = " in base64.b64decode(files[kind][1]): guide, app = AWG2[2], "AmneziaVPN"
+            if kind == "amneziawg":
+                profile = base64.b64decode(files[kind][1])
+                if b"\nHeaderProtectionKey = " in profile: guide, app = AWG3[2], "AmneziaVPN"
+                elif b"\nS3 = " in profile: guide, app = AWG2[2], "AmneziaVPN"
             cards.append((kind, title, why, '<a class="go" href="?file=%s" download>%s</a>' % (kind, esc(self.t("down"))) + self.qr(files[kind][2], app) + self.steps(guide)))
         # the fast one first, as its text says
         cards.sort(key=lambda c: ["wireguard", "sub", "amneziawg", "openvpn"].index(c[0]))

@@ -208,6 +208,12 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("disguise: and on the standard one", s.devices[1].seenStandard, now.addingTimeInterval(-60))
         check("disguise: waiting for its new profile", [s.pending.map(\.name), s.devices.filter(\.waits).map(\.name)], [["laptop"], ["laptop"]])
         check("disguise: nobody uses it", ServerDisguise.parse("STRONG\toff\n")?.devices.count, 0)
+        // made with AmneziaWG 2: the third field, which a newer server or one renewed since doesn't have
+        let old = ["STRONG\t51831\told\nDEVICE\tphone\tstronger\t0\t\(t)\t\(t)\n", "STRONG\t51831\told\nDEVICE\tphone\tstandard\t0\t0\t0\n", "STRONG\t51831\nDEVICE\tphone\tstronger\t0\t0\t0\n",
+                   "STRONG\t51831\t\nDEVICE\tphone\tstronger\t0\t0\t0\n", "STRONG\toff\n"].map { ServerDisguise.parse($0)! }
+        check("disguise: made with version 2", old.map(\.old), [true, true, false, false, false])
+        check("disguise: worth saying while a device uses it", old.map(\.outdated), [true, false, false, false, false])
+        check("disguise: the sample's isn't old, and can be", [DemoData.disguise("Tokyo", stronger: ["alex-iphone"]), DemoData.disguise("Tokyo", stronger: ["alex-iphone"], old: true)].map { ServerDisguise.parse($0.joined(separator: "\n"))!.outdated }, [false, true])
         check("disguise: no STRONG line", ServerDisguise.parse("DEVICE\tphone\tstandard\t0\t0\t0\n") == nil, true)
         check("disguise: no AmneziaWG", [ServerDisguise.missing("vpn-addon: AmneziaWG isn't installed"), ServerDisguise.missing("vpn-addon: which devices?")], [true, false])
 
@@ -2164,6 +2170,12 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         ])
         check("GuestPass.combineLinks prefixes server and dedupes", combined.count, 2)
         check("GuestPass.combineLinks tags Tokyo and USA", [combined[0].contains("Tokyo"), combined[1].contains("USA")], [true, true])
+        // what a guest still lacks: the server's own numbers count, not an answer that didn't come
+        var gu = UsageState(); gu.expiry["guest-1"] = GuestPass.lastDay(days: 7); gu.limits["guest-1"] = UsageLimit(daily: 0, monthly: 10 << 30, pauses: true)
+        check("a guest's rules", [GuestRule.all(capGB: 10), GuestRule.all(capGB: 0)], [[.lastDay, .cap, .mark], [.lastDay, .mark]])
+        check("a guest that has them after all, but for the mark", GuestRule.missing([.lastDay, .cap, .mark], "guest-1", gu, days: 7, capGB: 10), [.mark])
+        check("a guest with others", GuestRule.missing([.lastDay, .cap], "guest-1", gu, days: 3, capGB: 5), [.lastDay, .cap])
+        check("a guest nobody knows about", [GuestRule.missing([.lastDay, .cap], "guest-1", nil, days: 7, capGB: 10), GuestRule.missing([], "guest-1", nil, days: 7, capGB: 10)], [[.lastDay, .cap], []])
         trends()
         let G = 1_073_741_824.0
         check("round lines on a chart of data", [byteTicks(0), byteTicks(350 * G).map { $0 / G }, byteTicks(13.2 * G).map { $0 / G }, byteTicks(1.2 * G).map { $0 / G }, byteTicks(900 * G).map { $0 / G }], [[0], [0, 100, 200, 300], [0, 5, 10], [0, 0.5, 1], [0, 256, 512, 768]])
@@ -2323,6 +2335,10 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
               ["kind": "telegram", "label": "Tokyo", "lang": "zh-Hans", "token": "123456:ABC", "chat": "42"])
         check("the webhook's settings", json(AlertsSetup.settings(.webhook, server: "Tokyo", lang: "en", address: "https://example.com/x", token: "ignored", chat: "ignored")),
               ["kind": "webhook", "label": "Tokyo", "lang": "en", "url": "https://example.com/x"])
+        let kinds = ["", "ntfy", "webhook"].map { ServerAlerts(kind: $0) }
+        check("alerts, the answer lost: saved when the kind is another now", [AlertsSetup.saved(.ntfy, before: kinds[0], now: kinds[1]), AlertsSetup.saved(.webhook, before: kinds[1], now: kinds[2])], [true, true])
+        check("alerts, the answer lost: not known with the same kind, or one that wasn't read", [AlertsSetup.saved(.ntfy, before: kinds[1], now: kinds[1]), AlertsSetup.saved(.ntfy, before: nil, now: kinds[1]),
+              AlertsSetup.saved(.ntfy, before: kinds[0], now: nil), AlertsSetup.saved(.ntfy, before: kinds[2], now: kinds[2])], [false, false, false, false])
         check("not ready: http, nothing, a bot without its chat", [AlertsSetup.settings(.webhook, server: "T", lang: "en", address: "http://x", token: "", chat: "") == nil,
               AlertsSetup.settings(.ntfy, server: "T", lang: "en", address: "", token: "", chat: "") == nil, AlertsSetup.settings(.telegram, server: "T", lang: "en", address: "", token: "1:x", chat: " ") == nil], [true, true, true])
         check("a secret with a quote in it stays one value", json(AlertsSetup.settings(.telegram, server: "T", lang: "en", address: "", token: "a\"b'c", chat: "1"))?["token"], "a\"b'c")
@@ -2368,6 +2384,11 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         let g = ServerGuard.parse("GUARD\ton\t2199023255552\tout\t1400\t2026-12\t1765000000\t2\talex-iphone,pixel-8\n")!
         check("guard status", "\(g.on) \(g.outOnly) \(g.kept.count) \(g.paused)", "true true 2 2")
         check("guard off", ServerGuard.parse("GUARD\toff\n")?.on, false)
+        // a change whose answer was lost, or couldn't be read, is done only when the server has just that
+        let a: Int64 = 2_199_023_255_552
+        check("guard: on as asked for", [g.matches(keep: ["pixel-8", "alex-iphone"], allowance: a), g.matches(keep: ["pixel-8", "a b", "alex-iphone"], allowance: a)], [true, true])
+        check("guard: on, and not as asked for", [g.matches(keep: ["pixel-8"], allowance: a), g.matches(keep: [], allowance: a), g.matches(keep: ["pixel-8", "alex-iphone"], allowance: 5), g.matches(keep: nil, allowance: a)], [false, false, false, false])
+        check("guard: off", [ServerGuard().matches(keep: nil, allowance: a), ServerGuard().matches(keep: [], allowance: a)], [true, false])
         check("an older vpn-usage has no GUARD line", ServerGuard.parse("usage: vpn-usage report") == nil, true)
     }
     // MARK: the Update button's signed release (SignedRelease, docs/updates.md)

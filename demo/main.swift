@@ -312,7 +312,8 @@ case "privacy":
     }
     for l in ["apart\t\(p[0])\t\(p[1])", "dns\t\(p[2])\t\(p[3])", "logs\t\(p[4])\t\(p[5])", "internals\t\(p[6])\t-"] { say("PRIVACY\t\(l)\t-") }
 case "disguise":
-    // AmneziaWG's stronger disguise: two devices use it, one of them without its new profile yet
+    // AmneziaWG's stronger disguise: two devices use it, one of them without its new profile yet (VPNSYNC_DEMO_DISGUISE=old:
+    // with version 2 until it's renewed; =lost: the same, and the renewal's answer is lost)
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
     let kept = securedMark("disguise-" + s)
     var on = ((try? String(contentsOfFile: kept, encoding: .utf8)) ?? DemoData.server(s)!.devices.prefix(2).map(\.name).joined(separator: " ")).split(separator: " ").map(String.init)
@@ -321,7 +322,13 @@ case "disguise":
         if args[2] == "stronger" { on += args.dropFirst(3) }
         try? on.joined(separator: " ").write(toFile: kept, atomically: true, encoding: .utf8); Thread.sleep(forTimeInterval: 0.6)
     }
-    DemoData.disguise(s, stronger: on).forEach { say($0) }
+    let before = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_DISGUISE"], renewed = securedMark("renewed-" + s)
+    if args.count > 2, args[2] == "renew" {
+        FileManager.default.createFile(atPath: renewed, contents: nil); Thread.sleep(forTimeInterval: 0.6)
+        if before == "lost" { say("vpn-sync: lost the connection to \(s), so it isn't known whether that was done; when it answers: vpn-sync disguise \(s)"); exit(1) }
+    }
+    let new = FileManager.default.fileExists(atPath: renewed)
+    DemoData.disguise(s, stronger: on, old: before != nil && !new, renewed: new).forEach { say($0) }
 case "two-servers":
     // two servers in a row: the phone goes in through the first server and out of the second already
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }
@@ -357,7 +364,17 @@ case "at-home":
     for w in p[4].split(separator: "|") where w != "-" { say("HOMEWHO\t\(w)") }
     for (i, l) in ["files\tnas\tfamily-files", "printer\tprinter\t-", "camera\tcamera\tfront-door"].enumerated() { say("HOMEDEV\t\(at[i])\t\(l)\t10.80.77.\(10 + i)\t\(p[i + 1])") }
 case "guest-cleanup":
-    say(server(after: 2) == "status" || server(after: 2) == nil ? "on 7" : "guest auto-cleanup on: \(server(after: 2) ?? "7") days after expiry")
+    // on after 7 days until it's changed, and remembered (VPNSYNC_DEMO_CLEANUP=refused: a change fails; =unread: it can't be read)
+    let kept = securedMark("cleanup-" + (server(after: 1) ?? "")), how = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_CLEANUP"]
+    if let d = server(after: 2), d != "status" {
+        if how == "refused" { say("vpn-sync: couldn't save that on \(server(after: 1) ?? "")"); exit(1) }
+        try? d.write(toFile: kept, atomically: true, encoding: .utf8)
+        say(d == "off" ? "guest auto-cleanup off" : "guest auto-cleanup on: \(d) days after expiry")
+    } else {
+        if how == "unread" { say("vpn-sync: can't reach \(server(after: 1) ?? "")"); exit(1) }
+        let d = (try? String(contentsOfFile: kept, encoding: .utf8)) ?? "7"
+        say(d == "off" ? "off" : "on \(d)")
+    }
 case "backup":
     // what a backup holds, or a backup of a demo server: a small file where it was asked for (the app looks for it there)
     if server(after: 1) == "--show" {

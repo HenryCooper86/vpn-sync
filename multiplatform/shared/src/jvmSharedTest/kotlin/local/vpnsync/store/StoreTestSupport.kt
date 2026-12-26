@@ -57,7 +57,7 @@ class FakeConnection(
         if (closed) throw NotSent(SSHError.Closed)
         runs += command
         if (stdin != null) inputs[command] = stdin
-        connector.takes(command).let { if (it > 0) kotlinx.coroutines.delay(it) }
+        connector.takes(command).let { if (it > 0) { kotlinx.coroutines.delay(it); if (closed) throw SSHError.Closed } }      // (cut off meanwhile: its answer is lost)
         return connector.answer(this, command, stdin)
     }
     override fun lines(command: String, idle: Duration, ask: Duration?): Flow<String> {

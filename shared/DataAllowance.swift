@@ -191,6 +191,12 @@ struct ServerGuard: Equatable {
         return "on --allowance \(allowance) --counts \(outOnly ? "out" : "both")" + (used.map { " --used \($0)" } ?? "") + (k.isEmpty ? "" : " --keep \(k.joined(separator: ","))")
     }
 
+    /// Whether the server's guard is as it was asked for: on with these devices kept (a change that kept others isn't), or off (nil).
+    func matches(keep: [String]?, allowance: Int64) -> Bool {
+        guard let keep else { return !on }
+        return on && Set(kept) == Set(Self.keepable(keep)) && self.allowance == allowance
+    }
+
     /// A reading older than this is behind what the server has counted since.
     static let readingIsOld: TimeInterval = 15 * 60
 

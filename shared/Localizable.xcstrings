@@ -3893,6 +3893,16 @@
         }
       }
     },
+    "A newer disguise is out": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有更新的伪装"
+          }
+        }
+      }
+    },
     "A VPN is on, but the internet doesn't see one of your servers.": {
       "localizations": {
         "zh-Hans": {
@@ -11497,6 +11507,16 @@
         }
       }
     },
+    "It isn't known whether the new settings were saved. Save them again to be sure.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不清楚新设置是否已保存。请再保存一次以确保生效。"
+          }
+        }
+      }
+    },
     "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.": {
       "localizations": {
         "zh-Hans": {
@@ -13598,6 +13618,26 @@
         }
       }
     },
+    "Networks have learned to block the version these devices use. The new one, 3.1, hides more of every packet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一些网络已经学会封锁这些设备所用的版本。新的 3.1 版会隐藏每个数据包的更多特征。"
+          }
+        }
+      }
+    },
+    "Networks have learned to block this one: see Stronger Disguise.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一些网络已经学会封锁它：请看“更强的伪装”。"
+          }
+        }
+      }
+    },
     "Networks used": {
       "localizations": {
         "zh-Hans": {
@@ -14354,6 +14394,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有服务器。打开 VPN Sync 添加一台。"
+          }
+        }
+      }
+    },
+    "No setup link was made: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有生成设置链接：%@"
           }
         }
       }
@@ -18265,6 +18315,26 @@
         }
       }
     },
+    "Renew the Disguise": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新伪装"
+          }
+        }
+      }
+    },
+    "Renew the disguise on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新 %@ 上的伪装？"
+          }
+        }
+      }
+    },
     "Repeat cooldown": {
       "localizations": {
         "zh-Hans": {
@@ -21725,6 +21795,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "TCP 拥塞控制：%@"
+          }
+        }
+      }
+    },
+    "The devices on it need their new profile. Until they have it, their standard one keeps working.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用它的设备需要新的配置文件。在此之前，它们的标准配置文件仍然可用。"
           }
         }
       }
@@ -26626,6 +26706,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vultr 拒绝了这个 API 密钥：密钥不对，或者这台设备的地址不在密钥的访问控制列表中。"
+          }
+        }
+      }
+    },
+    "Waiting for %@ to finish syncing…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待 %@ 完成同步…"
           }
         }
       }

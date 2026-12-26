@@ -120,26 +120,12 @@ struct SetupLinkSection: View {
     }
 }
 
-/// What makes a device a guest's: its last day, its data cap, and the mark that guest cleanup goes by.
-enum GuestRule: CaseIterable {
-    case lastDay, cap, mark
-
-    /// What it means that it's missing.
-    var missing: String {
-        switch self {
-        case .lastDay: String(localized: "It has no last day: its internet doesn't end by itself.")
-        case .cap: String(localized: "It has no data cap.")
-        case .mark: String(localized: "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.")
-        }
-    }
-}
-
 extension Store {
-    /// Sets them on a guest's new device. What fails is tried once more, over a new connection when the first one is
+    /// Sets the rules on a guest's new device. What fails is tried once more, over a new connection when the first one is
     /// gone. Returns what is still missing then, and why.
     func setGuestRules(_ dev: String, on server: String, _ rules: [GuestRule] = GuestRule.allCases, days: Int, capGB: Int,
                        timeout: Int = 30, step: (GuestRule) -> Void = { _ in }) async -> (missing: [GuestRule], why: String?) {
-        var left = rules.filter { $0 != .cap || capGB > 0 }, why: String?
+        var left = rules.filter(GuestRule.all(capGB: capGB).contains), why: String?
         for again in [false, true] where !left.isEmpty {
             if again { await dropIfGone(server) }
             why = nil
@@ -296,7 +282,7 @@ struct GuestPassSheet: View {
                 return
             }
             guard answerLost(error) else {       // one of its VPNs failed: whether to keep it is yours to say
-                missing = GuestRule.allCases.filter { $0 != .cap || capGB > 0 }
+                missing = GuestRule.all(capGB: capGB)
                 self.error = error.localizedDescription
                 createdName = dev
                 return
@@ -314,15 +300,7 @@ struct GuestPassSheet: View {
         }
         await live.refreshDevices()
         await live.refreshUsage()
-        // what the server has now counts, not the answer that didn't come
-        let u = live.usage
-        missing = r.missing.filter {
-            switch $0 {
-            case .lastDay: u?.expiry[dev] != GuestPass.lastDay(days: days)
-            case .cap: u?.limits[dev].map { $0.monthly == Int64(capGB) << 30 && $0.pauses } != true
-            case .mark: true
-            }
-        }
+        missing = GuestRule.missing(r.missing, dev, live.usage, days: days, capGB: capGB)
         error = missing.isEmpty ? nil : r.why
         if !missing.contains(.lastDay), !missing.contains(.cap) {
             stepText = String(localized: "Making setup link…")

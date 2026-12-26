@@ -327,6 +327,8 @@ class Setup(unittest.TestCase):
         # the stronger disguise's profile: an older app refuses it, so the page names the one that knows it
         with open(self.d + "/strong.conf", "w") as f: f.write("[Interface]\nPrivateKey = x\nS1 = 20\nS3 = 33\nS4 = 9\n")
         self.make(items=(("amneziawg", "-", "strong.conf"),), address=""); page = self.ask("POST")[2]; self.assertIn("“AmneziaVPN”, version 4.8.12.9 or later", page); self.assertNotIn("Install “AmneziaWG”", page)
+        with open(self.d + "/strong.conf", "a") as f: f.write("HeaderProtectionKey = x\nRandomTrailers = on\n")
+        self.make(items=(("amneziawg", "-", "strong.conf"),), address=""); page = self.ask("POST")[2]; self.assertIn("“AmneziaVPN”, version 5.0.1.5 or later, or “AmneziaWG”, version 3.1", page); self.assertNotIn("4.8.12.9", page)
 
     def auto(self, mode="away", wifi=("Home", "Office-5G"), seconds="3600", items=(("wireguard", "-", "wg"), ("openvpn", "-", "o"), ("link", "x", "l"))):
         with open(self.d + "/wg", "w") as f: f.write(WG)
