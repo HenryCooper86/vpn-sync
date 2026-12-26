@@ -6420,14 +6420,14 @@ class LostAnswers(CLI_):
         """The Mac app stops a command by its process alone; the sync in it goes on. The next one waits for that."""
         self.server("tokyo"); self.ssh(self.profiles({"phone": "OLD"})); self.assertEqual(self.run_cli("tokyo")[0], 0); began = self.home + "/began"
         old = os.path.join(self.tmp.name, "old.tgz"); shutil.copy(os.path.join(self.tmp.name, "p.tgz"), old)
-        a = self.start("tokyo", path=self.slow("ssh", 'case "$*" in *vpn-export-profiles*) touch "%s"; cat "%s"; sleep 4; exit 0;; esac\nexec "%s/ssh" "$@"\n' % (began, old, FAKE)))
+        a = self.start("tokyo", path=self.slow("ssh", 'case "$*" in *vpn-export-profiles*) touch "%s"; cat "%s"; sleep 9; exit 0;; esac\nexec "%s/ssh" "$@"\n' % (began, old, FAKE)))
         for _ in range(200):
             if os.path.exists(began): break
             time.sleep(.05)
         rc, out = self.run_cli("tokyo", more={"VPNSYNC_SYNC_WAIT": "2"}); self.assertNotEqual(rc, 0); self.assertIn("another sync of tokyo", out)
-        a.kill()
+        a.kill(); a.wait()          # (looked after, as the app does: else its number stays taken)
         self.ssh([["vpn-rekey", 0, "REKEYED=phone\n"]] + self.profiles({"phone": "NEW"}))
-        rc, out = self.run_cli("rekey", "tokyo", "phone"); self.assertEqual(rc, 0, out); a.communicate(timeout=50); time.sleep(1)
+        rc, out = self.run_cli("rekey", "tokyo", "phone"); self.assertEqual(rc, 0, out); a.communicate(timeout=50); time.sleep(3)
         self.assertIn("NEW", self.get(self.home + "/Desktop/tokyo-203.0.113.1/WireGuard/phone.conf")); self.assertFalse(os.path.exists(self.conf + "/tokyo.syncing"))
 
     def test_a_settings_folder_that_cant_be_written(self):

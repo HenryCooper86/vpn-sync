@@ -25,6 +25,7 @@ from looking for what breaks when an answer is lost, a disk is full, or two thin
   server didn't keep the zone before.
 - **Alerts** also come when the data counter of the add-ons fails. WireGuard's QR codes follow a changed port. Two devices
   can't have names that differ only in capitals.
+- **The terminal menus** can turn on the removal of old guest passes; the number of days was ignored.
 
 The server fixes need the server tools of 1.19.0: `vpn-sync update <server> tools`, or **Update** in the apps.
 

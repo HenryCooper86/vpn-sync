@@ -7960,7 +7960,7 @@ audit_cmd() {
 
 guest_cleanup_cmd() {
 	local name="${1:-}" val="${2:-status}"
-	[ -n "$name" ] || die "usage: vpn-sync guest-cleanup SERVER status|off|N"
+	[ -n "$name" ] && [ $# -le 2 ] || die "usage: vpn-sync guest-cleanup SERVER status|off|N"
 	case "$val" in
 		status|off) ;;
 		*) [[ "$val" =~ ^[0-9]{1,3}$ ]] && [ "$val" -ge 1 ] && [ "$val" -le 365 ] || die "usage: vpn-sync guest-cleanup SERVER status|off|1..365" ;;
@@ -11289,7 +11289,9 @@ menu_entry() {
 	M_HEAD="VPN Sync › $SRV › Its entry on this Mac"
 	E "Doctor" "its key, whether it answers, its tools, services, disk, clock, memory" 'doctor "$SRV"'
 	E "Security audit…" "SSH hardening, fail2ban, updates, permissions, key age" 'audit "$SRV"; flags --harden "apply safe hardening fixes"'
-	E "Guest pass auto-cleanup…" "remove expired guest passes automatically after N days" 'guest-cleanup "$SRV"; pick "Keep expired guests?" status off; maybe N "Or days to keep (1-365)"'
+	E "Guest pass auto-cleanup…" "remove expired guest passes automatically after N days" 'guest-cleanup "$SRV"; arg N "Remove them how many days after their last day? 1 to 365"'
+	E "Keep expired guest passes" "until you remove them" 'guest-cleanup "$SRV" off'
+	E "Are they cleaned up?" "expired guest passes, and after how many days" 'guest-cleanup "$SRV" status'
 	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
 	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On which other cloud? none: on none of them" hetzner digitalocean vultr tencent alibaba huawei none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
@@ -11956,8 +11958,11 @@ tui_zh() {
 	'apply safe hardening fixes') REPLY='自动应用安全加固修复' ;;
 	'Guest pass auto-cleanup…') REPLY='访客通行证自动清理…' ;;
 	'remove expired guest passes automatically after N days') REPLY='在到期 N 天后自动删除过期访客通行证' ;;
-	'Keep expired guests?') REPLY='访客清理设置？' ;;
-	'Or days to keep (1-365)') REPLY='或保留天数（1-365）' ;;
+	'Remove them how many days after their last day? 1 to 365') REPLY='最后一天过后多少天删除？1 到 365' ;;
+	'Keep expired guest passes') REPLY='保留过期的访客通行证' ;;
+	'until you remove them') REPLY='直到你自己删除' ;;
+	'Are they cleaned up?') REPLY='会自动清理吗？' ;;
+	'expired guest passes, and after how many days') REPLY='过期的访客通行证，以及多少天后清理' ;;
 	'The address of the server. Empty: it is reached through another server') REPLY='服务器的地址。留空：它经由另一台服务器连接' ;;
 	'The server it is reached through. Empty: none') REPLY='经由哪台服务器连接。留空：没有' ;;
 	'Is a key saved?') REPLY='保存了密钥吗？' ;;
