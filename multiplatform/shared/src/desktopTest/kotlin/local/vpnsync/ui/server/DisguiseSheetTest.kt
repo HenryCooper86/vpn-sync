@@ -219,7 +219,7 @@ class DisguiseSheetTest {
         try {
             val standard = "[Interface]\nPrivateKey = x\nJc = 4\nS1 = 1\nH1 = 5\n"
             assertEquals("Scan with the AmneziaWG app", local.vpnsync.ui.devices.qrHeadline(standard))
-            assertEquals("Scan with AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later", local.vpnsync.ui.devices.qrHeadline(standard + "S3 = 24\n"))
+            assertEquals("Scan with AmneziaVPN 5.0.1.5 / AmneziaWG 3.1 or later", local.vpnsync.ui.devices.qrHeadline(standard + "S3 = 24\n"))
         } finally { Strings.language = was }
     }
 }

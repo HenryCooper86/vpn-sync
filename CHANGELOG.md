@@ -1,5 +1,31 @@
 # Release notes
 
+## 1.19.0 (not released yet)
+
+No new screens: this one makes what is there hold up. It came from comparing VPN Sync with the other tools of its kind and
+from looking for what breaks when an answer is lost, a disk is full, or two things happen at once.
+
+- **Stronger Disguise** uses AmneziaWG 3.1. By the makers of AmneziaWG, networks have learned to block versions 1.5 and 2.
+  A server that has version 2 says so, and **Renew the Disguise** moves it over; its devices need a new profile, and
+  AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later. `vpn-sync disguise <server> renew`.
+- **Reality needs an up-to-date app**: Xray takes only a newer key exchange since September. The setup page and the guide say
+  so now.
+- **Mac:** removing or adding a device is done on the server you confirmed it for, also when you look at another one before a
+  sync has ended. It could reach the other server.
+- **Android, Windows, Linux:** leaving the app no longer cuts a change half way, such as a guest pass without its last day.
+- **Lost connections:** the apps and the command say when it isn't known whether something was done, and look again, in
+  place of calling it done or failed.
+- **Two syncs at once** wait for each other. An older one could put a device's old keys back over its new ones.
+- **A full disk** on the server no longer empties the usage, limits and profiles files, and the server's alerts still go out.
+- **Paused devices** stay without internet while a server restarts; before, they had it for about 20 seconds.
+- **A VPN you stopped** stays stopped when a device is paused or added.
+- **Hours and daily limits** follow your time zone on Ubuntu 24.04 and Debian 13 too when your computer uses an older name
+  for it, such as Asia/Calcutta or Europe/Kiev.
+- **Alerts** also come when the data counter of the add-ons fails. WireGuard's QR codes follow a changed port. Two devices
+  can't have names that differ only in capitals.
+
+The server fixes need the server tools of 1.19.0: `vpn-sync update <server> tools`, or **Update** in the apps.
+
 ## 1.18.1 (25 December 2026)
 
 - **Reality in the Clash apps** (Clash Verge, FlClash, Stash and others that follow a subscription): it never connected,

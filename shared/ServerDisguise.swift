@@ -13,7 +13,7 @@ struct ServerDisguise: Equatable {
         var id: String { name }
     }
     /// The least app version that knows the stronger one.
-    static let app = "AmneziaVPN 5.0.1.5 or AmneziaWG 3.1"
+    static let app = "AmneziaVPN 5.0.1.5 / AmneziaWG 3.1"
 
     var devices: [Device] = []
     /// Made with AmneziaWG 2, which networks have learned to block: renewing gives it 3.1, and its devices new profiles.
