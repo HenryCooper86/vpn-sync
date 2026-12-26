@@ -456,6 +456,22 @@ X
 a=$(state); touch /run/sed-fails; vpn-set-port openvpn 2222 >/dev/null 2>&1; ok "a failure half way" "$?,$([[ "$a" == "$(state)" ]] && echo same)" 4,same; rm /run/sed-fails
 rm /run/listening; vpn-set-port openvpn 2222 2>&1 | head -1 >/dev/null; touch /run/listening; ok "with the caller gone" "$([[ "$a" == "$(state)" ]] && echo same)" same
 vpn-set-port openvpn 2222 >/dev/null 2>&1; ok "and it works" "$?,$(grep -c '^port 2222' $O/server.conf)" 0,1
+# WireGuard's: the QR code that's exported is the one made again, and the stray one older versions left goes
+mine=$(sed -n 's/^# BEGIN_PEER //p' /etc/wireguard/wg0.conf | while read -r n; do [[ ! -f $P/$n.conf ]] || echo "$n"; done)
+for n in $mine; do rm -f "$P/$n-wireguard-qr.png"; touch "$P/$n-qr.png"; done
+cp /usr/local/bin/ss /run/ss.was; bin ss < <(echo '#!/bin/sh'; echo 'case "$*" in *51999*) grep -q "ListenPort = 51999" /etc/wireguard/wg0.conf && echo "UNCONN 0 0 0.0.0.0:51999 0.0.0.0:*" ;; esac; exit 0')
+vpn-set-port wireguard 51999 >/dev/null 2>&1; ok "WireGuard's QR codes follow its port" "$?,$(for n in $mine; do [[ -f $P/$n-wireguard-qr.png && ! -e $P/$n-qr.png ]] && echo ok; done | sort | uniq -c | xargs)" "0,$(wc -w <<< "$mine") ok"; cp /run/ss.was /usr/local/bin/ss
+# OpenVPN's second port taken out of a profile while the disk is full: the profile stays whole
+( set +e; MARK="# vpn-sync: second port"; eval "$(grep '^MARK=' /usr/local/sbin/vpn-openvpn-fallback)"; eval "$(sed -n '/^put_back()/p; /^del_remote()/,/^}/p' /usr/local/sbin/vpn-openvpn-fallback)"
+printf 'remote 203.0.113.9 1194\n%s\nremote 203.0.113.9 443 tcp\nserver-poll-timeout 10\nkey\n' "$MARK" > /run/x.ovpn; chmod 640 /run/x.ovpn; cp /run/x.ovpn /run/x.was
+(trap '' XFSZ; ulimit -f 0; del_remote /run/x.ovpn) 2>/dev/null; echo "$?,$(cmp -s /run/x.ovpn /run/x.was && echo same)"; rm -f /run/x.ovpn.vpnsync-new; del_remote /run/x.ovpn; echo "$?,$(paste -sd' ' /run/x.ovpn),$(stat -c %a /run/x.ovpn)" ) > /run/x.out
+ok "a full disk leaves a profile whole" "$(paste -sd';' /run/x.out)" "2,same;0,remote 203.0.113.9 1194 key,640"
+# a stopped Xray or add-on stays stopped when a device changes; one that failed is started again
+( set +eu; eval "$(sed -n '/^again()/p' /usr/local/sbin/vpn-reality; sed -n '/^sb_again()/,/^}/p' $L/singbox.sh)"; restart() { echo -n started; }; sb_restart() { echo -n started; }; sb_dir() { echo /run; }; SB_BIN=true
+for s in inactive active failed; do eval "systemctl() { echo $s; }"; echo "$s:$(again):$(sb_again tuic udp 1)"; done ) > /run/x.out
+ok "a stopped VPN stays stopped" "$(paste -sd' ' /run/x.out)" "inactive:: active:started:started failed:started:started"
+# a second name that differs only in its capitals would overwrite the first one's files on a Mac
+out=$(vpn-add-client Tablet 2>&1); ok "names that differ only in capitals" "$?,$(ls $P | grep -c Tablet)" 65,0
 # ---- a sing-box from before its mark was kept
 adopt() { ( set +u; . $L/common.sh; . $L/singbox.sh; sb_adopt; [[ -f "$SB_OURS" ]] && echo ours || echo theirs ); }
 D=/etc/vpn-sync/addons; mkdir -p $D; rm -f $D/.sing-box; echo x > /usr/local/bin/sing-box; chmod +x /usr/local/bin/sing-box; echo 'ExecStart=/usr/local/bin/sing-box run -c x' > /etc/systemd/system/vpnsync-hysteria2.service

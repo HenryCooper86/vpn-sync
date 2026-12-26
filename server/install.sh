@@ -71,13 +71,13 @@ fi
 # ---- 1. tools (they need no packages to be put here)
 say "Installing vpn-sync tools"
 install -d -m 755 /usr/local/lib/vpn-sync
-install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" "$here/lib/privacy.py" "$here/lib/home.py" "$here/lib/homebox.sh" /usr/local/lib/vpn-sync/
+install -m 644 "$here/lib/common.sh" "$here/lib/singbox.sh" "$here"/lib/sub*.py "$here/lib/sbcount.py" "$here/lib/privacy.py" "$here/lib/home.py" "$here/lib/homebox.sh" "$here/lib/zones" /usr/local/lib/vpn-sync/
 install -d -m 755 /usr/local/lib/vpn-sync/addons
 install -m 755 "$here"/addons/*.sh /usr/local/lib/vpn-sync/addons/
 install -m 755 "$here"/lib/*.exp /usr/local/lib/vpn-sync/
 install -m 755 "$here"/bin/* /usr/local/sbin/
 install -m 644 "$here"/systemd/vpn-endpoint-sync.service "$here"/systemd/vpn-endpoint-sync.timer \
-	"$here"/systemd/vpn-usage.service "$here"/systemd/vpn-usage.timer \
+	"$here"/systemd/vpn-usage.service "$here"/systemd/vpn-usage.timer "$here"/systemd/vpn-hold.service \
 	"$here"/systemd/vpn-upkeep.service "$here"/systemd/vpn-upkeep.timer /etc/systemd/system/
 
 # ---- 2. memory: a small server gets a swap file before anything heavy (the packages, the VPN installers) runs
@@ -201,13 +201,13 @@ OVPN_DIR=${OVPN_DIR:-/root/vpn-setup}
 WG_DIR=${WG_DIR:-/root/vpn-setup}
 
 # ---- 7. config, permissions, timer
-cat > /etc/vpn-sync.conf <<EOF
+cat > /etc/vpn-sync.conf.new <<EOF
 # written by vpn-sync install.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ)
 OVPN_DIR=$(printf %q "$OVPN_DIR")
 WG_DIR=$(printf %q "$WG_DIR")
 DNS_CHOICE=$DNS_CHOICE
 EOF
-chmod 644 /etc/vpn-sync.conf
+chmod 644 /etc/vpn-sync.conf.new; mv /etc/vpn-sync.conf.new /etc/vpn-sync.conf          # (never half of it, whatever happens)
 for d in "$OVPN_DIR" "$WG_DIR"; do
 	# (not a folder that has others' things in it: an installer found in /opt or someone's home)
 	[[ "$d" =~ ^/(opt|home|home/[^/]+|srv|usr/local)?$ ]] || chmod 700 "$d"
@@ -218,6 +218,7 @@ systemctl daemon-reload
 systemctl enable --now vpn-endpoint-sync.timer >/dev/null 2>&1
 # per-device usage, limits and pauses (counts every minute)
 systemctl enable --now vpn-usage.timer >/dev/null 2>&1
+systemctl enable vpn-hold.service >/dev/null 2>&1
 # newer versions of Xray and sing-box, and security updates (looks once a day, changes nothing)
 systemctl enable --now vpn-upkeep.timer >/dev/null 2>&1
 # traffic totals per day/month for the Traffic view (keeps counting while the app is closed)

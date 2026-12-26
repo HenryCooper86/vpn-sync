@@ -3,6 +3,7 @@
 #
 #   vpn-usage collect                 (run every minute by vpn-usage.timer) add up each device's
 #                                     traffic since the last run, apply limits, enforce pauses
+#   vpn-usage enforce                 only the last part: block what's paused (vpn-hold.service, when the server starts)
 #   vpn-usage show [name]             a readable table: usage today and this month, the limit,
 #                                     how much of it is used, and why a device is paused
 #   vpn-usage report                  USAGE / LIMIT / PAUSED lines (see below)
@@ -147,18 +148,17 @@ allow_add() { has_line "$1"$'\t'"$2" "$(cat "$ALLOW")" || printf '%s\t%s\n' "$1"
 # allow_hours NAME [EPOCH]: has internet until then, whatever its hours say ("" ends that)
 allow_hours() {
 	local tmp; tmp=$(mktemp "$DIR/.tmp.XXXXXX")
-	n="$1" awk -F'\t' '!($1""==ENVIRON["n"]"" && $2=="hours")' "$ALLOW" > "$tmp"
-	[[ -z "${2:-}" ]] || printf '%s\thours\t%s\n' "$1" "$2" >> "$tmp"
-	chmod 600 "$tmp"; mv "$tmp" "$ALLOW"
+	n="$1" awk -F'\t' '!($1""==ENVIRON["n"]"" && $2=="hours")' "$ALLOW" > "$tmp" \
+		&& { [[ -z "${2:-}" ]] || printf '%s\thours\t%s\n' "$1" "$2" >> "$tmp"; } && chmod 600 "$tmp" && mv "$tmp" "$ALLOW" || { rm -f "$tmp"; return 1; }
 }
 
-# set_line FILE NAME LINE: replace NAME's line (first field) with LINE ("" removes it)
+# set_line FILE NAME LINE: replace NAME's line (first field) with LINE ("" removes it). Here and below a file is only
+# replaced by one that was written whole: with "mv" on a line of its own, a full disk would put an empty one in its place
 set_line() {
 	local file="$1" name="$2" line="$3" tmp
 	tmp=$(mktemp "$DIR/.tmp.XXXXXX")
-	n="$name" awk -F'\t' '$1"" != ENVIRON["n"]""' "$file" > "$tmp"
-	[[ -z "$line" ]] || printf '%s\n' "$line" >> "$tmp"
-	chmod 600 "$tmp"; mv "$tmp" "$file"
+	n="$name" awk -F'\t' '$1"" != ENVIRON["n"]""' "$file" > "$tmp" \
+		&& { [[ -z "$line" ]] || printf '%s\n' "$line" >> "$tmp"; } && chmod 600 "$tmp" && mv "$tmp" "$file" || { rm -f "$tmp"; return 1; }
 }
 # get FILE NAME [FIELD]: that field (or the whole line) of NAME's line
 get() { n="$2" awk -F'\t' -v f="${3:-0}" '$1""==ENVIRON["n"]"" { print $f; exit }' "$1"; }
@@ -341,10 +341,10 @@ collect_traffic() {
 		}' "$LAST" <(printf '%s\n' "$cur"))
 	# remember counters for next time
 	# (what's missing only because it couldn't be read keeps what it had)
-	{ printf '%s\n' "$cur" | awk -F'\t' 'NF>=4 {print $1"\t"$3"\t"$4}'
-	  [[ $whole -eq 1 ]] || SKIPPED+=" ovpn"
-	  awk -F'\t' -v skipped="$SKIPPED " 'FILENAME==ARGV[1] {seen[$1]=1; next} index(skipped, " " substr($1, 1, index($1, ":") - 1) " ") && !($1 in seen)' <(printf '%s\n' "$cur") "$LAST"
-	} > "$LAST.new" && mv "$LAST.new" "$LAST"
+	# (not written: nothing is added up either, and the next run counts from the same counters, this minute's data too)
+	[[ $whole -eq 1 ]] || SKIPPED+=" ovpn"
+	{ printf '%s\n' "$cur" | awk -F'\t' 'NF>=4 {print $1"\t"$3"\t"$4}' && awk -F'\t' -v skipped="$SKIPPED " 'FILENAME==ARGV[1] {seen[$1]=1; next} index(skipped, " " substr($1, 1, index($1, ":") - 1) " ") && !($1 in seen)' <(printf '%s\n' "$cur") "$LAST"
+	} > "$LAST.new" && mv "$LAST.new" "$LAST" || { rm -f "$LAST.new"; echo "couldn't write $LAST (is the disk full?); the data is counted later" >&2; return 0; }
 	echo "$now" > "$DIR/lastrun"
 	# (a listener whose file couldn't be read keeps the time of the one that could)
 	{ printf '%s' "$STATUS_AT"; cat "$DIR/ovpn-read" 2>/dev/null || true; } | awk -F'\t' 'NF==2 && !s[$1]++' > "$DIR/ovpn-read.new" && mv "$DIR/ovpn-read.new" "$DIR/ovpn-read"
@@ -502,8 +502,7 @@ put_tagged() {
 	local new tmp; new=$(sed -n "s/^$1	//p" <<< "$2")
 	[[ "$new" != "$(cat "$3")" ]] || return 0
 	tmp=$(mktemp "$DIR/.tmp.XXXXXX")
-	[[ -z "$new" ]] || printf '%s\n' "$new" > "$tmp"
-	chmod 600 "$tmp"; mv "$tmp" "$3"
+	{ [[ -z "$new" ]] || printf '%s\n' "$new" > "$tmp"; } && chmod 600 "$tmp" && mv "$tmp" "$3" || { rm -f "$tmp"; return 1; }
 }
 
 # addresses: every VPN address (v4 and v6) of every device:  w|0|1 <TAB> name <TAB> address <TAB> live|kept
@@ -525,7 +524,9 @@ enforce() { # rebuild the VPNSYNC-BLOCK chains from paused.tsv
 	local ipt n all="" restore enforced=0
 	if [[ -s "$PAUSED" ]]; then
 		read_status
-		all=$(addresses | awk -F'\t' 'f=="p" { p[$1]=1; next } ($2 in p) { print $3 }' f=p "$PAUSED" f=a -)
+		# (one it only had before isn't blocked while another device is connected with it)
+		all=$(addresses | awk -F'\t' 'f=="p" { p[$1]=1; next } $4=="live" && !($2 in p) { other[$3]=1 } ($2 in p) { if ($4=="live") print $3; else had[$3]=1 }
+			END { for (a in had) if (!(a in other)) print a }' f=p "$PAUSED" f=a -)
 	fi
 	for ipt in iptables ip6tables; do
 		command -v "$ipt" >/dev/null && command -v "$ipt-restore" >/dev/null || continue
@@ -796,10 +797,19 @@ change() { # change suspend|unsuspend NAME...
 	return $ok
 }
 
+# zone_here NAME: the name this system has for that time zone. Newer Ubuntu and Debian leave the old names out (a Mac in
+# India says Asia/Calcutta), older ones don't know the new ones (Europe/Kyiv): the file "zones" has both, "old new"
+zone_here() {
+	local z
+	while IFS= read -r z; do [[ ! -f "${VPNSYNC_ZONES:-/usr/share/zoneinfo}/$z" ]] || { echo "$z"; return 0; }; done < <(echo "$1"
+		awk -v n="$1" '{ to[$1]=$2; all[NR]=$1 } END { t=(n in to) ? to[n] : n; print t; for (i=1; i<=NR; i++) if (to[all[i]]==t) print all[i] }' "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/zones" 2>/dev/null)
+	return 1
+}
 set_tz() { # set_tz Area/City: days and months follow it from now on
-	if [[ "$1" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f "/usr/share/zoneinfo/$1" ]]; then
-		printf '%s\n' "$1" > "$DIR/tz"; TZ="$1"; export TZ; clock
-	else echo "unknown time zone '$1' (ignored)" >&2; fi
+	local z
+	if [[ "$1" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && z=$(zone_here "$1"); then
+		printf '%s\n' "$z" > "$DIR/tz"; TZ="$z"; export TZ; clock
+	else echo "! this server doesn't know the time zone '$1': days and hours go by ${TZ:-its own}" >&2; fi
 }
 
 # ---------------------------------------------------------------- commands
@@ -950,8 +960,7 @@ drop_people() {
 	for f in "$PLIMITS" "$PEXPIRY"; do
 		[[ -s "$f" ]] || continue
 		tmp=$(mktemp "$DIR/.tmp.XXXXXX")
-		awk -F'\t' 'f=="people" { has[$2]=1; next } ($1 in has)' f=people "$PEOPLE" f=it "$f" > "$tmp"
-		chmod 600 "$tmp"; mv "$tmp" "$f"
+		awk -F'\t' 'f=="people" { has[$2]=1; next } ($1 in has)' f=people "$PEOPLE" f=it "$f" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 	done
 }
 # parse_limit FILE WHO OPTIONS: sets daily, monthly, action and old (its line before)
@@ -1024,7 +1033,7 @@ guard_wire() { # iface boot rx tx, of the interface that leads to the internet; 
 	[[ -n "$i" && -r "$d/rx_bytes" ]] || return 0
 	echo "$i $(cat "${VPNSYNC_BOOT_ID:-/proc/sys/kernel/random/boot_id}") $(cat "$d/rx_bytes") $(cat "$d/tx_bytes")"
 }
-guard_put() { (umask 077; printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$GUARDED.new"); mv "$GUARDED.new" "$GUARDED"; }
+guard_put() { (umask 077; printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" > "$GUARDED.new") && mv "$GUARDED.new" "$GUARDED" || { rm -f "$GUARDED.new"; return 1; }; }
 # guard_count: GMONTH GUSED GSAID as of now, and kept
 GMONTH="" GUSED=0 GSAID=0
 guard_count() {
@@ -1041,8 +1050,9 @@ guard_count() {
 	new=$dtx; [[ "$counts" == out ]] || new=$(( dtx + drx ))
 	used=$(( used + new ))
 	if (( new > 0 )); then
-		[[ ! -s "$GUARDHOUR" ]] || awk -F'\t' -v t=$((NOW - 3600)) '$1 > t' "$GUARDHOUR" > "$GUARDHOUR.new"
-		printf '%s\t%s\n' "$NOW" "$new" >> "$GUARDHOUR.new"; chmod 600 "$GUARDHOUR.new"; mv "$GUARDHOUR.new" "$GUARDHOUR"
+		rm -f "$GUARDHOUR.new"
+		{ [[ ! -s "$GUARDHOUR" ]] || awk -F'\t' -v t=$((NOW - 3600)) '$1 > t' "$GUARDHOUR" > "$GUARDHOUR.new"; } \
+			&& printf '%s\t%s\n' "$NOW" "$new" >> "$GUARDHOUR.new" && chmod 600 "$GUARDHOUR.new" && mv "$GUARDHOUR.new" "$GUARDHOUR" || rm -f "$GUARDHOUR.new"
 	fi
 	GMONTH=$month GUSED=$used GSAID=$said
 	guard_put "$month" "$used" "${iface:-$wasif}" "${boot:-$wasboot}" "${rx:-$wasrx}" "${tx:-$wastx}" "$said"
@@ -1064,7 +1074,7 @@ guard_run() {
 	[[ -s "$GUARD" ]] || return 0
 	guard_count
 	IFS=$'\t' read -r allowance _ kept < "$GUARD"
-	[[ ! -s "$GUARDDONE" ]] || { awk -F'\t' -v m="$GMONTH" '$2==m' "$GUARDDONE" > "$GUARDDONE.new" || true; mv "$GUARDDONE.new" "$GUARDDONE"; }
+	[[ ! -s "$GUARDDONE" ]] || { awk -F'\t' -v m="$GMONTH" '$2==m' "$GUARDDONE" > "$GUARDDONE.new" && mv "$GUARDDONE.new" "$GUARDDONE" || rm -f "$GUARDDONE.new"; }
 	(( GUSED >= allowance / 100 * GUARD_AT )) || return 0
 	# (the month it goes by is UTC's, so its pauses are too)
 	day=$(date -u +%F); touch "$GUARDDONE"; chmod 600 "$GUARDDONE"
@@ -1124,6 +1134,7 @@ still_paused() { # (a device can have more than one reason)
 
 cmd="${1:-}"; shift || true
 case "$cmd" in
+	enforce) enforce ;;
 	collect)
 		collect_traffic
 		guard_run || true
@@ -1231,7 +1242,7 @@ case "$cmd" in
 				done
 				[[ -n "$allowance" && -n "$counts" ]] && (( allowance > 0 )) || { echo "usage: vpn-usage guard on --allowance SIZE --counts both|out [--used SIZE] [--keep name,name]" >&2; exit 64; }
 				[[ -s "$GUARD" ]] || log_event "the overage guard is on: $(size "$allowance") a month"
-				(umask 077; printf '%s\t%s\t%s\n' "$allowance" "$counts" "$kept" > "$GUARD.new"); mv "$GUARD.new" "$GUARD"
+				(umask 077; printf '%s\t%s\t%s\n' "$allowance" "$counts" "$kept" > "$GUARD.new") && mv "$GUARD.new" "$GUARD" || { rm -f "$GUARD.new"; echo "couldn't write the overage guard's settings (is the disk full?)" >&2; exit 70; }
 				[[ -z "$used" ]] || guard_said "$((10#$used))" "$(date -u +%Y-%m)"
 				[[ -n "$(guard_wire)" ]] || echo "can't tell which network interface leads to the internet: only the provider's number counts" >&2
 				guard_run; settle; guard_line ;;

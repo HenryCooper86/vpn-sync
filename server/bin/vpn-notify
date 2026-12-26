@@ -102,6 +102,26 @@ def save(path, d):
     os.replace(path + ".new", path)
 
 
+# What was told is kept in memory while the disk is full: that's when alerts matter, and nothing is told every minute
+SPARE = os.environ.get("VPN_NOTIFY_SPARE", "/run/vpn-sync-notify.json")
+
+
+def keep(s):
+    try:
+        save(STATE, s)
+    except OSError as e:
+        sys.stderr.write("couldn't write %s: %s\n" % (STATE, e.strerror))
+        save(SPARE, s)
+        return
+    if os.path.exists(SPARE):
+        os.unlink(SPARE)
+
+
+def kept():
+    """What was told: the newer of the two."""
+    return load(SPARE) if os.path.exists(SPARE) else load(STATE)
+
+
 def check_conf(c):
     """The settings worth keeping, or the reason they can't be used."""
     def text(k, most=300):
@@ -246,7 +266,7 @@ def units():
         files = []
     if os.path.exists(os.path.join(SUB, "conf")):
         u["Subscriptions"] = ["vpnsync-sub.service"]
-    if os.path.exists(os.path.join(USAGE, "count-addons")):
+    if os.path.exists(os.path.join(ADDONS, ".count")):
         u["Data counter"] = ["vpnsync-count.service"]
     for f in files:
         text = read(os.path.join(ADDONS, f))
@@ -588,7 +608,7 @@ def main(a):
             save(STATE, s)
             print("heartbeat to %s every %d minutes" % (host_of(url), HEART // 60) + ("; the first one couldn't be sent: " + s["beat"]["error"] if why != "" else ""))
         else:
-            s = load(STATE)
+            s = kept()
             jobs = {n: (probe, (w["addr"], w["port"])) for n, w in s.get("watch", {}).items()} if c else {}
             if beat_url() and time.time() - s.get("beat", {}).get("ok", 0) >= HEART - 5:
                 jobs[" beat"] = (ping, (beat_url(),))
@@ -599,10 +619,10 @@ def main(a):
                 beaten(s, "no answer in %d seconds" % WAIT if got[" beat"] is None else got[" beat"])
             for event, values in new + watched(s, got) if c else []:
                 s.setdefault("queue", []).append({"t": time.time(), "event": event, "text": say(c, event, values)})
-            save(STATE, s)              # before sending: a slow service can't lose it
+            keep(s)                     # before sending: a slow service can't lose it
             if c:
                 deliver(c, s)
-                save(STATE, s)
+                keep(s)
     return 0
 
 

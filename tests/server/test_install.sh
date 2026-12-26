@@ -30,6 +30,7 @@ X
 	missing=$(for t in vpn-status vpn-usage vpn-add-client vpn-remove-client vpn-update vpn-reality; do [[ -x /usr/local/sbin/$t ]] || echo $t; done)
 	ok "the tools are in /usr/local/sbin" "$missing" ""
 	ok "the three timers are enabled" "$(systemctl is-enabled vpn-endpoint-sync.timer vpn-usage.timer vpn-upkeep.timer | paste -sd' ')" "enabled enabled enabled"
+	ok "and what blocks paused devices as it starts" "$(systemctl is-enabled vpn-hold.service),$(systemctl start vpn-hold.service && systemctl show -p Result --value vpn-hold.service)" enabled,success
 	ok "OpenVPN is set up" "$([[ -f /etc/openvpn/server/server.conf ]] && echo conf),$(ls /root/vpn-setup/phone.ovpn 2>/dev/null | wc -l)" conf,1
 	if [[ $wg == 1 ]]; then ok "WireGuard is set up" "$([[ -f /etc/wireguard/wg0.conf ]] && echo conf),$(ls /root/vpn-setup/phone.conf 2>/dev/null | wc -l)" conf,1
 	else ok "WireGuard is left out" "$([[ -f /etc/wireguard/wg0.conf ]] && echo conf)" ""; fi

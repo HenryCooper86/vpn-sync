@@ -156,7 +156,8 @@ else
 		e=${f##*/}; if [[ -n "$(relay_end "${e%.conf}")" ]]; then relayed=$((${relayed:-0} + 1)); continue; fi          # (it calls another server: vpn-relay)
 		sed -i -E "s/^(Endpoint[[:space:]]*=[[:space:]]*.*):[0-9]+[[:space:]]*$/\1:$port/" "$f"
 		if [[ $DRY == 0 ]] && command -v qrencode >/dev/null; then
-			(umask 077; qrencode -t PNG -o "${f%.conf}-qr.png" < "$f") 2>/dev/null || true
+			(umask 077; qrencode -t PNG -s 8 -o "${f%.conf}-wireguard-qr.png" < "$f") 2>/dev/null || true
+			rm -f "${f%.conf}-qr.png"          # (what this made until 1.18: nothing else knew it, and it has the device's key)
 		fi
 		n=$((n + 1))
 	done < <(wg_profiles)

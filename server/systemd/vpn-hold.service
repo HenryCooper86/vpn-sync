@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep paused VPN devices without internet from the moment the server is up
+# the firewall is empty after a restart, and the first count is 20 seconds away. After these: their rules go to the top too
+After=firewalld.service wg-iptables.service openvpn-iptables.service openvpn-b-iptables.service openvpn-server@server.service openvpn-server@server-b.service wg-quick@wg0.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90
+ExecStart=/usr/local/sbin/vpn-usage enforce
+
+[Install]
+WantedBy=multi-user.target
