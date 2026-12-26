@@ -11507,6 +11507,16 @@
         }
       }
     },
+    "It isn't known whether the new settings were saved. Save them again to be sure.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不清楚新设置是否已保存。请再保存一次以确保生效。"
+          }
+        }
+      }
+    },
     "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.": {
       "localizations": {
         "zh-Hans": {
@@ -14384,6 +14394,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有服务器。打开 VPN Sync 添加一台。"
+          }
+        }
+      }
+    },
+    "No setup link was made: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有生成设置链接：%@"
           }
         }
       }

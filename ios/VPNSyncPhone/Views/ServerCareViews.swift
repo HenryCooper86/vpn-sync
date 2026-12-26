@@ -276,8 +276,9 @@ struct AlertsSheet: View {
 
     private func save() async {
         let r = await care.setUpAlerts(kind, address: address, token: token, chat: chat, lang: lang, server, store)
-        if r.ok || care.alerts?.isOn == true { token = ""; address = ""; chat = "" }
-        message = r
+        // (what isn't on the server for sure stays typed)
+        if r.saved { token = ""; address = ""; chat = "" }
+        message = (r.text, r.ok)
     }
     private func test() async { message = await care.testAlerts(server, store) }
     private func off() async { if let e = await care.turnOffAlerts(server, store) { message = (e, false) } }

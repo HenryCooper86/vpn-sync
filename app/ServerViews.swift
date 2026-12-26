@@ -80,7 +80,9 @@ extension Model {
     /// Runs a vpn-sync command for a sheet, waiting for any running operation first.
     func cli(_ args: [String], label: String, input: String? = nil, fwOK: [String] = []) async -> (Int32, String) {
         // (a background sync of the same server counts)
-        for _ in 0..<240 where busy || args.contains(where: recovering.contains) { try? await Task.sleep(nanoseconds: 250_000_000) }
+        await waiting(for: args.first(where: recovering.contains)) {
+            for _ in 0..<240 where busy || args.contains(where: recovering.contains) { try? await Task.sleep(nanoseconds: 250_000_000) }
+        }
         guard !busy else { return (-2, String(localized: "Another operation is still running.")) }
         let before = status, srv = server
         status = .working(label)

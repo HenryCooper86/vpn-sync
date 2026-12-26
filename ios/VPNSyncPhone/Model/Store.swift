@@ -419,7 +419,14 @@ final class Store: ObservableObject {
     /// run (a timeout, a reboot), running it again would do it twice.
     /// `root: false` for what needs no rights (a speed test shouldn't time sudo).
     func run(_ name: String, _ command: String, stdin: Data? = nil, timeout: Int = 120, root: Bool = true) async throws -> CommandResult {
-        if demo { return DemoAnswers.run(name, command, stdin: stdin) }
+        if demo {
+            let r = DemoAnswers.run(name, command, stdin: stdin)
+            #if DEBUG   // test hooks: -demoLost "vpn-usage guard on": that is done, and its answer lost; -demoGarbled …: it can't be read
+            if let c = UserDefaults.standard.string(forKey: "demoLost"), command.contains(c) { throw SSHError.timeout }
+            if let c = UserDefaults.standard.string(forKey: "demoGarbled"), command.contains(c) { return CommandResult(code: 0, stdout: Data("?".utf8), stderr: "") }
+            #endif
+            return r
+        }
         let line = root ? sudo(name) + command : command
         let c = try await toSend(name)
         do {

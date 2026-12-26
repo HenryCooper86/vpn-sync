@@ -12,9 +12,10 @@ struct DisguiseSheet: View {
     @State private var error: String?               // the server couldn't be read
     @State private var needsTools = false
     @State private var missing = false              // no AmneziaWG on it
-    @State private var busy: String?                // the device that's changing
+    @State private var busy: String?                // the device that's changing (empty: all of them, with a renewal)
     @State private var failed: String?
     @State private var back: String?                // asks before one that's connected goes back
+    @State private var renewing = false             // asks before all of them need a new profile
     @State private var sending: Sending?
 
     private struct Sending: Identifiable { let id: String }
@@ -39,6 +40,9 @@ struct DisguiseSheet: View {
         .confirmationDialog("Back to the standard one?", isPresented: Binding(get: { back != nil }, set: { if !$0 { back = nil } })) {
             Button("Use the Standard One") { if let d = back { change(d, false) } }
         } message: { Text("The profile \(back.map { m.fullTitle($0, server: server) } ?? "") uses now stops working. It needs the standard one again, from its setup link.") }
+        .background(Color.clear.confirmationDialog("Renew the disguise on \(server)?", isPresented: $renewing) {
+            Button("Renew the Disguise") { renew() }
+        } message: { Text("The devices on it need their new profile. Until they have it, their standard one keeps working.") })
     }
 
     private var asking: some View {
@@ -56,7 +60,25 @@ struct DisguiseSheet: View {
         .padding(24).frame(maxWidth: .infinity, minHeight: 260).glassPanel(16)
     }
 
+    /// The server still has the version that networks have learned to block.
+    private var newer: some View {
+        HStack(spacing: 12) {
+            LucideIcon("triangle-alert", size: 17).foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("A newer disguise is out").font(.system(size: 13.5, weight: .semibold))
+                Text("Networks have learned to block the version these devices use. The new one, 3.1, hides more of every packet.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if busy == "" { ProgressView().controlSize(.small) }
+            Button("Renew the Disguise") { renewing = true }.glassButton(prominent: true).disabled(busy != nil)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
     @ViewBuilder private func devices(_ s: ServerDisguise) -> some View {
+        if s.outdated { newer }
         HStack(spacing: 15) {
             LucideIcon("eye-off", size: 25).foregroundStyle(Color.brandInk).frame(width: 50, height: 50).background(t.track, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
@@ -128,6 +150,20 @@ struct DisguiseSheet: View {
             let (rc, out) = await m.runCLI(["disguise", server, stronger ? "stronger" : "standard", device], quiet: true)
             busy = nil
             if rc == 0, let d = ServerDisguise.parse(out) { withAnimation(.snappy) { disguise = d }; await m.reloadAsync() } else { failed = m.toolError(server, out) }
+        }
+    }
+
+    private func renew() {
+        guard busy == nil else { return }
+        busy = ""; failed = nil
+        Task {
+            let (rc, out) = await m.runCLI(["disguise", server, "renew"], quiet: true)
+            busy = nil
+            if rc == 0, let d = ServerDisguise.parse(out) { withAnimation(.snappy) { disguise = d }; await m.reloadAsync(); return }
+            failed = m.toolError(server, out)
+            // (with its answer lost it may be done all the same: what is, is read again)
+            await load(again: true)
+            if disguise?.old == false { failed = nil; await m.reloadAsync() }
         }
     }
 

@@ -100,7 +100,9 @@ struct UpkeepBadge: View {
 struct UpkeepCard: View {
     @EnvironmentObject var m: Model
     let server: String
-    private enum ConfirmUpdate { case tools, security, all, program(ServerUpkeep.Program) }
+    private enum What { case tools, security, all, program(ServerUpkeep.Program) }
+    /// (with its server: another can be chosen in the menu bar before the question is answered)
+    private struct ConfirmUpdate { let what: What, server: String }
     @State private var checking = false
     @State private var confirm: ConfirmUpdate?
     @State private var securing = false
@@ -132,7 +134,7 @@ struct UpkeepCard: View {
                 if let t = u.toolsText {
                     row("wrench", .orange, t) {
                         if u.toolsState == .older {
-                            Button("Update…") { confirm = .tools }.controlSize(.small).disabled(m.busy || updating != nil)
+                            Button("Update…") { confirm = .init(what: .tools, server: server) }.controlSize(.small).disabled(m.busy || updating != nil)
                         }
                     }
                 }
@@ -147,7 +149,7 @@ struct UpkeepCard: View {
                         if !hasAutoUpdates {
                             Button("Add VPN or Service…") { m.addonsTarget = PortsTarget(server: server) }.controlSize(.small)
                         }
-                        Button("Install Now…") { confirm = .security }.controlSize(.small).disabled(m.busy || updating != nil)
+                        Button("Install Now…") { confirm = .init(what: .security, server: server) }.controlSize(.small).disabled(m.busy || updating != nil)
                             .help("Install the security updates on \(server) now")
                     }
                 }
@@ -159,7 +161,7 @@ struct UpkeepCard: View {
                 ForEach(u.programs.filter { $0.installed != nil }) { p in program(p) }
                 if u.programs.filter({ $0.installed != nil && $0.newer }).count > 1 {
                     row("wrench", .orange, String(localized: "Or all of them, one after the other.")) {
-                        Button("Update All…") { confirm = .all }.controlSize(.small).disabled(m.busy || updating != nil)
+                        Button("Update All…") { confirm = .init(what: .all, server: server) }.controlSize(.small).disabled(m.busy || updating != nil)
                     }
                 }
                 if u.programs.isEmpty, u.updates > 0 {
@@ -190,29 +192,29 @@ struct UpkeepCard: View {
             if read == nil || Date().timeIntervalSince(read!.time) > 600 { await check(asking: false) }
         }
         .alert(confirm.map {
-            switch $0 {
-            case .tools: return String(localized: "Update the server tools on \(server)?")
-            case .security: return String(localized: "Install the security updates on \(server)?")
-            case .all: return String(localized: "Update everything on \(server)?")
-            case .program(let p): return String(localized: "Update \(p.name) on \(server)?")
+            switch $0.what {
+            case .tools: return String(localized: "Update the server tools on \($0.server)?")
+            case .security: return String(localized: "Install the security updates on \($0.server)?")
+            case .all: return String(localized: "Update everything on \($0.server)?")
+            case .program(let p): return String(localized: "Update \(p.name) on \($0.server)?")
             }
         } ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { action in
-            switch action {
+            switch action.what {
             case .tools:
-                Button("Update") { Task { await updateTools() } }
+                Button("Update") { Task { await updateTools(on: action.server) } }
                 Button("Cancel", role: .cancel) {}
             case .security:
-                Button("Install") { Task { await installSecurity() } }
+                Button("Install") { Task { await installSecurity(on: action.server) } }
                 Button("Cancel", role: .cancel) {}
             case .all:
-                Button("Update All") { Task { await updateAll() } }
+                Button("Update All") { Task { await updateAll(on: action.server) } }
                 Button("Cancel", role: .cancel) {}
             case .program(let p):
-                Button("Update") { Task { await update(p) } }
+                Button("Update") { Task { await update(p, on: action.server) } }
                 Button("Cancel", role: .cancel) {}
             }
         } message: { action in
-            switch action {
+            switch action.what {
             case .tools:
                 Text("VPN Sync's own programs on the server are replaced; the VPNs, devices and settings stay. On Lightsail, Hetzner, DigitalOcean and Vultr a snapshot is taken first. If Reality is there, devices on it may drop for a few seconds.")
             case .security:
@@ -246,7 +248,7 @@ struct UpkeepCard: View {
                 : p.newer ? String(localized: "\(p.name) \(p.installed ?? "?"), newest \(p.latest ?? "?")")
                 : p.latest == nil ? String(localized: "\(p.name) \(p.installed ?? "?"), not checked for a newer one") : String(localized: "\(p.name) \(p.installed ?? "?"), the newest")) {
             if p.newer {
-                Button("Update…") { confirm = .program(p) }.controlSize(.small).disabled(m.busy || updating != nil)
+                Button("Update…") { confirm = .init(what: .program(p), server: server) }.controlSize(.small).disabled(m.busy || updating != nil)
             }
         }
     }
@@ -257,25 +259,25 @@ struct UpkeepCard: View {
         checking = false
     }
 
-    private func updateTools() async {
+    private func updateTools(on server: String) async {
         updating = ""; updatingTools = true; result = nil; actingOn = server
         result = await m.updateTools(server)
         updating = nil; updatingTools = false
     }
 
-    private func installSecurity() async {
+    private func installSecurity(on server: String) async {
         updating = ""; securing = true; result = nil; actingOn = server
         result = await m.installSecurity(server)
         updating = nil; securing = false
     }
 
-    private func updateAll() async {
+    private func updateAll(on server: String) async {
         updating = String(localized: "everything"); result = nil; actingOn = server
         result = await m.applyAllUpdates(server)
         updating = nil
     }
 
-    private func update(_ p: ServerUpkeep.Program) async {
+    private func update(_ p: ServerUpkeep.Program, on server: String) async {
         updating = p.name; result = nil; actingOn = server
         result = await m.applyUpdate(server, p)
         updating = nil

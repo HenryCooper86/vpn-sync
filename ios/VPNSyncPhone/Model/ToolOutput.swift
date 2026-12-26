@@ -139,6 +139,8 @@ func sitesArguments(_ device: String, _ choice: ServerSites? = nil) -> String {
 /// What comes after `vpn-addon strong` (AmneziaWG's stronger disguise; its answers are read by ServerDisguise in shared/).
 enum DisguiseCommand {
     static func change(_ device: String, stronger: Bool) -> String { (stronger ? "use " : "not ") + shellQuoted(device) }
+    /// AmneziaWG 3.1 for a server that has version 2: every device on it needs its new profile then.
+    static let renew = "renew"
     /// The stronger one's UDP port, from the STRONG line; nil while nobody uses it.
     static func port(_ out: String) -> Int? {
         for line in out.split(whereSeparator: \.isNewline) {
