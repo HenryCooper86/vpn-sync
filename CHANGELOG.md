@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.19.1 (26 December 2026)
+
+- **Renew the Disguise** works from the Mac app and the command. In 1.19.0 they said that the server's tools were too old,
+  whatever they were; the phones, Windows and Linux weren't affected. The server tools stay at 1.19.0.
+
 ## 1.19.0 (26 December 2026)
 
 No new screens: this one makes what is there hold up. It came from comparing VPN Sync with the other tools of its kind and
