@@ -13,7 +13,7 @@ struct ServerDisguise: Equatable {
         var id: String { name }
     }
     /// The least app version that knows the stronger one.
-    static let app = "AmneziaVPN 4.8.12.9"
+    static let app = "AmneziaVPN 5.0.1.5 or AmneziaWG 3.1"
 
     var devices: [Device] = []
     var stronger: Int { devices.filter(\.stronger).count }

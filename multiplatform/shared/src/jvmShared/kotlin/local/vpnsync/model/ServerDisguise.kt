@@ -54,7 +54,7 @@ data class ServerDisguise(
 
     companion object {
         /** The least app version that knows the stronger one. */
-        const val app = "AmneziaVPN 4.8.12.9"
+        const val app = "AmneziaVPN 5.0.1.5 or AmneziaWG 3.1"
 
         /** STRONG <port|off>, then DEVICE <name> <standard|stronger> <seen on standard> <seen on stronger> <since> */
         fun parse(out: String): ServerDisguise? {
