@@ -11,6 +11,8 @@ struct DisguiseSheet: View {
     @ObservedObject var live: ServerLive
     /// Asks before one that's connected goes back.
     @State private var back: String?
+    /// Asks before all of them need a new profile.
+    @State private var renewing = false
     @State private var sending: Sending?
     @State private var choosing = false
 
@@ -68,7 +70,33 @@ struct DisguiseSheet: View {
         }
     }
 
+    /// The server still has the version that networks have learned to block.
+    private var newer: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("A newer disguise is out").font(.body.weight(.semibold))
+                    Text("Networks have learned to block the version these devices use. The new one, 3.1, hides more of every packet.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 12) {
+                Button { renewing = true } label: { Text("Renew the Disguise").frame(maxWidth: .infinity) }.buttonStyle(MainButtonStyle()).disabled(care.busy != nil)
+                if care.busy == "" { ProgressView() }
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.orange.opacity(0.14)))
+        .confirmationDialog("Renew the disguise on \(server)?", isPresented: $renewing, titleVisibility: .visible) {
+            Button("Renew the Disguise") { care.renew(server, store) }
+        } message: { Text("The devices on it need their new profile. Until they have it, their standard one keeps working.") }
+    }
+
     @ViewBuilder private func devices(_ s: ServerDisguise) -> some View {
+        if s.outdated { newer }
         HStack(spacing: 14) {
             LucideImage("eye-off", size: 26).foregroundStyle(Dusk.ink).frame(width: 50, height: 50).background(Circle().fill(Dusk.track))
             VStack(alignment: .leading, spacing: 2) {

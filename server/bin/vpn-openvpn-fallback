@@ -35,20 +35,20 @@ status() {
 # the profiles: client-common.txt (for new devices) and every .ovpn VPN Sync exports
 profile_files() { [[ -f "$OVPN_TEMPLATE" ]] && echo "$OVPN_TEMPLATE"; ovpn_profiles; }
 
+# put_back FILE: FILE.vpnsync-new becomes it, with FILE's owner and mode. In one step, so a full disk leaves it as it was
+put_back() { chmod --reference="$1" "$1.vpnsync-new" && chown --reference="$1" "$1.vpnsync-new" && mv "$1.vpnsync-new" "$1"; }
 # add_remote FILE PROTO PORT: after the first "remote" line, the second one
 add_remote() {
 	local f="$1" proto="$2" port="$3"
 	grep -qxF "$MARK" "$f" && return 1
 	awk -v mark="$MARK" -v proto="$proto" -v port="$port" '
 		!done && $1=="remote" { print; print mark; print "remote " $2 " " port " " proto; print "server-poll-timeout 10"; done=1; next }
-		{ print }' "$f" > "$f.vpnsync-new"
-	cat "$f.vpnsync-new" > "$f"; rm -f "$f.vpnsync-new"     # keeps the file's owner and mode
+		{ print }' "$f" > "$f.vpnsync-new" && put_back "$f"
 }
 del_remote() {
 	local f="$1"
 	grep -qxF "$MARK" "$f" || return 1
-	awk -v mark="$MARK" '$0==mark {skip=2; next} skip>0 {skip--; next} {print}' "$f" > "$f.vpnsync-new"
-	cat "$f.vpnsync-new" > "$f"; rm -f "$f.vpnsync-new"
+	awk -v mark="$MARK" '$0==mark {skip=2; next} skip>0 {skip--; next} {print}' "$f" > "$f.vpnsync-new" && put_back "$f"
 }
 
 # files with our marker that aren't this server's profiles
@@ -168,7 +168,7 @@ enable)
 		[[ $rc -ne 0 ]] || return 0
 		set +e
 		take_out "$proto" "$port"
-		for i in "$bk"/files/*.path; do [[ -f "$i" ]] && cat "${i%.path}" > "$(cat "$i")"; done
+		for i in "$bk"/files/*.path; do [[ ! -f "$i" ]] || cmp -s "${i%.path}" "$(cat "$i")" || cat "${i%.path}" > "$(cat "$i")"; done
 		echo "vpn-openvpn-fallback: nothing changed" >&2
 	}
 	trap undo EXIT
@@ -202,8 +202,9 @@ enable)
 	if [[ $profiles -eq 1 ]]; then
 		mkdir -p "$bk/files"; i=0
 		while IFS= read -r f; do
-			i=$((i + 1)); cp -p "$f" "$bk/files/$i"; echo "$f" > "$bk/files/$i.path"
-			add_remote "$f" "$proto" "$port" && n=$((n + 1))
+			i=$((i + 1)); cp -p "$f" "$bk/files/$i" && echo "$f" > "$bk/files/$i.path" || { rm -f "$bk/files/$i.path"; die "couldn't keep a copy of $f (is the disk full?)"; }
+			if add_remote "$f" "$proto" "$port"; then n=$((n + 1))
+			elif ! grep -qxF "$MARK" "$f"; then rm -f "$f.vpnsync-new"; die "couldn't write $f (is the disk full?)"; fi
 		done < <(profile_files)
 	fi
 	trap - EXIT
@@ -223,11 +224,15 @@ disable)
 	take_out "$proto" "$port" "$proto $port"
 	n=0
 	if [[ $profiles -eq 1 ]]; then
-		while IFS= read -r f; do del_remote "$f" && n=$((n + 1)); done < <(profile_files)
+		while IFS= read -r f; do
+			if del_remote "$f"; then n=$((n + 1))
+			elif grep -qxF "$MARK" "$f"; then rm -f "$f.vpnsync-new"; bad=1; echo "! couldn't write $f (is the disk full?): it still names the second port. Free some space, then turn the port on and off again" >&2; fi
+		done < <(profile_files)
 	fi
 	sub_refresh; ipv6_again
 	echo "OpenVPN's second port (${proto^^} $port) is off"
 	status; printf 'PROFILES\t%s\n' "$n"
+	exit "${bad:-0}"
 	;;
 
 repair)

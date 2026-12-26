@@ -19,7 +19,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.answerLost
+import local.vpnsync.model.notDone
 import local.vpnsync.model.AddonInfo
 import local.vpnsync.model.DayTraffic
 import local.vpnsync.model.DemoData
@@ -199,7 +201,7 @@ class ServerLive internal constructor(val name: String, private val store: Store
     // MARK: running
 
     fun start() {
-        if (task != null || store.locked || store.ended) return
+        if (task != null || store.locked || store.quiet || store.ended) return
         state = state.copy().also { it.newBaseline() }
         // the device may be on another network now
         network += 1; reach = null; recheck += 1
@@ -481,10 +483,12 @@ class ServerLive internal constructor(val name: String, private val store: Store
         true
     }
 
-    /** The usage report right now (after a limit or pause change). */
-    suspend fun refreshUsage(): Unit = withContext(store.main) {
-        val out = try { store.tool(name, "/usr/local/sbin/vpn-usage report", timeout = 30) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@withContext }
-        UsageState.parse(out)?.let { takeUsage(it) }
+    /** The usage report right now (after a limit or pause change). false: it couldn't be read. */
+    suspend fun refreshUsage(): Boolean = withContext(store.main) {
+        val out = try { store.tool(name, "/usr/local/sbin/vpn-usage report", timeout = 30) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@withContext false }
+        val u = UsageState.parse(out) ?: return@withContext false
+        takeUsage(u)
+        true
     }
 
     // MARK: trends
@@ -520,31 +524,42 @@ class ServerLive internal constructor(val name: String, private val store: Store
         try {
             store.newTool(name, "vpn-usage", if (on) "pause" else "resume", shellQuoted(device))
             refreshUsage()
-            store.show(if (on) tr("%@ is paused: connected, but no internet.", title(device)) else tr("%@ is back online.", title(device)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            store.show(said(e))
+            // with its answer lost it may be done all the same: what the server has once it's done with it says so
+            var done = false
+            if (answerLost(e)) {
+                store.waitForTools(name, 60)
+                done = refreshUsage() && (usage?.paused?.get(device) != null) == on
+            }
+            if (!done) { store.show(notDone(e)); return }
         }
+        store.show(if (on) tr("%@ is paused: connected, but no internet.", title(device)) else tr("%@ is back online.", title(device)))
     }
 
     /**
      * Removes devices; true when all are gone. What's left is read again either way: some may have been removed before
-     * a failure, with their usage and limits.
+     * a failure, with their usage and limits. With the answer lost, that reading says whether it was done. A command that
+     * never went out did nothing: said at once, as the server can't be asked anything more either.
      */
     suspend fun remove(names: List<String>): Boolean {
         var failure: String? = null
+        var lost = false
         try { store.tool(name, "/usr/local/sbin/vpn-remove-client ${names.joinToString(" ") { shellQuoted(it) }}", timeout = 140 + 40 * names.size) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) {
+            if (e is NotSent) { store.show(notDone(e)); return false }
             failure = said(e)
             // (with its answer lost it may still be at it)
-            if (answerLost(e)) store.waitForTools(name, 120)
+            lost = answerLost(e)
+            if (lost) store.waitForTools(name, 120)
         }
         // whatever became of it, some may be gone: where those went on to another server
         val left = store.followRelayed(name, names, rekey = false)
-        refreshDevices()
+        val read = refreshDevices()
         refreshUsage()
+        if (lost && read && devices.none { it.name in names }) failure = null
         val done = failure ?: if (names.size == 1) tr("Removed %@. Sync on the Mac to update its Desktop folder.", names[0])
                               else tr("Removed %lld devices.", names.size)
         store.show(listOfNotNull(done, left).joinToString(" "))

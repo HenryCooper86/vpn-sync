@@ -35,7 +35,7 @@ class Notify(unittest.TestCase):
         os.makedirs(d + "/usage"); os.makedirs(d + "/addons")
         with open(d + "/systemctl", "w") as f: f.write('#!/bin/sh\ncat "%s/units"\n' % d)
         os.chmod(d + "/systemctl", 0o755)
-        os.environ.update(VPN_NOTIFY_CONF=d + "/notify.json", VPN_NOTIFY_STATE=d + "/state.json", VPN_NOTIFY_USAGE=d + "/usage", ADDON_DIR=d + "/addons",
+        os.environ.update(VPN_NOTIFY_CONF=d + "/notify.json", VPN_NOTIFY_STATE=d + "/state.json", VPN_NOTIFY_SPARE=d + "/spare.json", VPN_NOTIFY_USAGE=d + "/usage", ADDON_DIR=d + "/addons",
                           SYSTEMCTL=d + "/systemctl", VPN_NOTIFY_HEARTBEAT=d + "/heartbeat.json", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem", SUB_DIR=d + "/sub")
         os.environ.update(DDNS_CONF=d + "/ddns.conf", DDNS_STATE=d + "/ddns.state", VPN_NOTIFY_REPORT=d + "/vpn-report", VPN_NOTIFY_MOVED_EVERY="0")
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -61,6 +61,19 @@ class Notify(unittest.TestCase):
         Service.got.clear()
         self.assertEqual(self.m.main(["check"]), 0)
         return [json.loads(g[2])["message"] for g in Service.got]
+
+    def test_a_full_disk_doesnt_stop_the_alerts(self):
+        self.check(); real = self.m.save
+        def full(path, d):
+            if path == self.m.STATE: raise OSError(28, "No space left on device")
+            real(path, d)
+        self.m.save = full; self.unit("failed", "failed")
+        self.assertEqual(sum(len(self.check()) for _ in range(4)), 1)                         # told, once
+        # with room again: a change made before the next look isn't undone by it
+        self.assertTrue(os.path.exists(self.m.SPARE)); self.m.save = real; self.m.probe = lambda *_: True
+        self.assertEqual(self.m.main(["watch", "osaka", "203.0.113.2", "22"]), 0); self.assertFalse(os.path.exists(self.m.SPARE))
+        self.assertEqual(self.check(), []); self.assertIn("osaka", self.m.load(self.m.STATE)["watch"]); self.m.main(["unwatch", "osaka"])
+        self.unit("active"); self.assertEqual(sum(len(self.check()) for _ in range(3)), 1)
 
     def test_quiet_when_nothing_happens(self):
         self.put("usage/paused.tsv", "tv\tdaily\t2026-01-01\n")
@@ -238,6 +251,8 @@ class Notify(unittest.TestCase):
                         "-out", self.d + "/sub/lego/certificates/203.0.113.1.crt"], check=True, stderr=subprocess.DEVNULL)
         self.assertAlmostEqual(self.m.cert_end(), time.time() + 6 * 86400, delta=120)
         self.assertIn("Subscriptions", self.m.units())
+        self.assertNotIn("Data counter", self.m.units()); self.put("addons/.count", "")
+        self.assertEqual(self.m.units()["Data counter"], ["vpnsync-count.service"])
         os.unlink(self.d + "/sub/conf"); self.assertNotIn("Subscriptions", self.m.units())
         # with dynamic DNS, the certificate is the name's
         self.put("sub/conf", "label=x\nport=8446\nip=tokyo.duckdns.org\n")

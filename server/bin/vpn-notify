@@ -102,6 +102,29 @@ def save(path, d):
     os.replace(path + ".new", path)
 
 
+# What was told is kept in memory while the disk is full: that's when alerts matter, and nothing is told every minute
+SPARE = os.environ.get("VPN_NOTIFY_SPARE", "/run/vpn-sync-notify.json")
+
+
+def store(s):
+    save(STATE, s)
+    if os.path.exists(SPARE):
+        os.unlink(SPARE)
+
+
+def keep(s):
+    try:
+        store(s)
+    except OSError as e:
+        sys.stderr.write("couldn't write %s: %s\n" % (STATE, e.strerror))
+        save(SPARE, s)
+
+
+def kept():
+    """What was told: the spare one is the newer when it's there."""
+    return load(SPARE) if os.path.exists(SPARE) else load(STATE)
+
+
 def check_conf(c):
     """The settings worth keeping, or the reason they can't be used."""
     def text(k, most=300):
@@ -246,7 +269,7 @@ def units():
         files = []
     if os.path.exists(os.path.join(SUB, "conf")):
         u["Subscriptions"] = ["vpnsync-sub.service"]
-    if os.path.exists(os.path.join(USAGE, "count-addons")):
+    if os.path.exists(os.path.join(ADDONS, ".count")):
         u["Data counter"] = ["vpnsync-count.service"]
     for f in files:
         text = read(os.path.join(ADDONS, f))
@@ -490,7 +513,7 @@ def main(a):
         return 77
     c = load(CONF)
     if cmd == "status":
-        s = load(STATE)
+        s = kept()
         print("NOTIFY\ton\t%s\t%s\t%d\t%s" % (c.get("kind", "?"), c.get("label", "?"), s.get("sent", 0), s.get("error") or "-") if c and c.get("kind") else "NOTIFY\toff")
         for n, w in sorted(s.get("watch", {}).items()):
             print("WATCH\t%s\t%s\t%d\t%s\t%s" % (n, "down" if w.get("down") else "up", w.get("miss", 0), w["addr"], w["port"]))
@@ -515,14 +538,14 @@ def main(a):
                 print(why, file=sys.stderr)
                 return 64
             save(CONF, c)
-            old = load(STATE)
+            old = kept()
             s = {k: old[k] for k in ("watch", "beat") if k in old}
             look(s)                     # from here on: what's already so isn't news
-            save(STATE, s)
+            store(s)
             print("alerts go to %s" % c["kind"])
         elif cmd == "off":
-            old = load(STATE)
-            save(CONF, {}); save(STATE, {k: old[k] for k in ("beat",) if k in old})
+            old = kept()
+            save(CONF, {}); store({k: old[k] for k in ("beat",) if k in old})
             print("alerts are off" + ("; no longer watching " + ", ".join(sorted(old["watch"])) if old.get("watch") else ""))
         elif cmd == "test":
             if not c:
@@ -551,27 +574,27 @@ def main(a):
             if not addr_ok or not re.match(r"^[0-9]{1,5}$", port) or not 0 < int(port) < 65536:
                 print("an address and a port are needed", file=sys.stderr)
                 return 64
-            s = load(STATE)
+            s = kept()
             w = s.setdefault("watch", {})
             if name not in w and len(w) >= WATCHED:
                 print("at most %d servers can be watched" % WATCHED, file=sys.stderr)
                 return 64
             was = w.get(name, {})
             w[name] = {"addr": addr, "port": int(port), "miss": was.get("miss", 0), "down": was.get("down", False)}
-            save(STATE, s)
+            store(s)
             print("watching %s" % name + ("" if probe(addr, int(port)) else "; it doesn't answer from here right now, so you'll hear in about %d minutes if it stays so" % MISSES))
         elif cmd == "unwatch":
-            s = load(STATE)
+            s = kept()
             if s.get("watch", {}).pop(a[1], None) is None:
                 print("not watching %s" % a[1])
             else:
-                save(STATE, s)
+                store(s)
                 print("no longer watching %s" % a[1])
         elif cmd == "heartbeat":
-            s = load(STATE)
+            s = kept()
             s.pop("beat", None)
             if a[1] == "off":
-                save(BEAT, {}); save(STATE, s)
+                save(BEAT, {}); store(s)
                 print("heartbeat is off")
                 return 0
             try:
@@ -585,10 +608,10 @@ def main(a):
             save(BEAT, {"url": url})
             why = launch({"beat": (ping, (url,))})()["beat"]
             beaten(s, "no answer in %d seconds" % WAIT if why is None else why)
-            save(STATE, s)
+            store(s)
             print("heartbeat to %s every %d minutes" % (host_of(url), HEART // 60) + ("; the first one couldn't be sent: " + s["beat"]["error"] if why != "" else ""))
         else:
-            s = load(STATE)
+            s = kept()
             jobs = {n: (probe, (w["addr"], w["port"])) for n, w in s.get("watch", {}).items()} if c else {}
             if beat_url() and time.time() - s.get("beat", {}).get("ok", 0) >= HEART - 5:
                 jobs[" beat"] = (ping, (beat_url(),))
@@ -599,10 +622,10 @@ def main(a):
                 beaten(s, "no answer in %d seconds" % WAIT if got[" beat"] is None else got[" beat"])
             for event, values in new + watched(s, got) if c else []:
                 s.setdefault("queue", []).append({"t": time.time(), "event": event, "text": say(c, event, values)})
-            save(STATE, s)              # before sending: a slow service can't lose it
+            keep(s)                     # before sending: a slow service can't lose it
             if c:
                 deliver(c, s)
-                save(STATE, s)
+                keep(s)
     return 0
 
 

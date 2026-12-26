@@ -554,6 +554,12 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         _ = run(DisguiseCommand.change("guest", stronger: false))
         check("disguise: and back, remembered", ServerDisguise.parse(run("status").text)?.stronger, 2)
         check("disguise: with the standard profile again", DemoAnswers.profiles("guest", server: "Tokyo").map { ServerDisguise.isStronger(profile: $0.text) }, [false])
+        // renewed: everyone on it waits for a new profile, the same devices as before
+        check("disguise: the sample isn't old", first.old, false)
+        let renewed = ServerDisguise.parse(run(DisguiseCommand.renew).text)!
+        check("disguise: renewed", [renewed.stronger, renewed.pending.count], [2, 2])
+        check("disguise: and that is remembered", ServerDisguise.parse(run("status").text)?.pending.count, 2)
+        check("disguise: the port of an old one", DisguiseCommand.port("STRONG\t51831\told\n"), 51831)
         // the ports that follow a change in the provider's firewall
         func steps(_ s: [PortStep]) -> [String] { s.map { "\($0.open ? "open" : "close") \($0.port)" } }
         check("ports: the stronger one's comes and goes", [steps(PortStep.moved(was: nil, now: 51831)), steps(PortStep.moved(was: 51831, now: nil)), steps(PortStep.moved(was: 51831, now: 51831)), steps(PortStep.moved(was: 51831, now: 51832))],

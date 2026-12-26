@@ -32,6 +32,7 @@ enum DemoAnswers {
             + relays.filter { $0.exit == server && $0.made }.map { "SECOND\t\($0.device)\t\($0.entry)\t\(ip($0.entry))\t51841\t0\t\($0.seen)" }
     }
     private static var disguises: [String: [String]] = [:]               // the devices on AmneziaWG's stronger disguise
+    private static var renewed: Set<String> = []                         // …and where it was renewed
     private static func stronger(_ server: String) -> [String] { disguises[server] ?? (DemoData.server(server)?.devices.prefix(2).map(\.name) ?? []) }
     private static var sites: [String: String] = [:]                    // server/device: its choice of sites
     private static var homes: [String: (state: String, way: String, on: [Bool], names: [String], who: [String])] = [:]
@@ -39,7 +40,7 @@ enum DemoAnswers {
     /// Back to the start: what the made-up servers remember is for one visit.
     static func reset() {
         secondPort = ["Frankfurt": SSHPort.usual]; invites = [:]; updated = []; secured = []; coverSite = [:]; flip = false
-        hardened = []; privacy = [:]; alerts = [:]; ddns = [:]; guards = [:]; homes = [:]; sites = [:]; disguises = [:]; relays = sampleRelays()
+        hardened = []; privacy = [:]; alerts = [:]; ddns = [:]; guards = [:]; homes = [:]; sites = [:]; disguises = [:]; renewed = []; relays = sampleRelays()
     }
 
     /// The server whose tools are made too old for the care that came with 1.12.0 (the others answer it).
@@ -177,7 +178,7 @@ enum DemoAnswers {
         }
         else if let f = words("vpn-addon"), f.first == "strong" {
             // (two use the stronger disguise, one of them without its new profile; launch argument -demoDisguise off: the
-            // server has no AmneziaWG)
+            // server has no AmneziaWG; old: it has version 2 until it's renewed)
             if name == oldTools { return CommandResult(code: 64, stdout: Data(), stderr: "usage: vpn-addon list | status") }
             if UserDefaults.standard.string(forKey: "demoDisguise") == "off" { return CommandResult(code: 66, stdout: Data(), stderr: "vpn-addon: AmneziaWG isn't installed") }
             var on = stronger(name)
@@ -187,7 +188,8 @@ enum DemoAnswers {
                 if f[1] == "use" { on += these }
                 disguises[name] = on
             }
-            lines = DemoData.disguise(name, stronger: on)
+            if f[safe: 1] == DisguiseCommand.renew { renewed.insert(name) }
+            lines = DemoData.disguise(name, stronger: on, old: UserDefaults.standard.string(forKey: "demoDisguise") == "old" && !renewed.contains(name), renewed: renewed.contains(name))
         }
         else if let f = words("vpn-sub"), f.first == "sites" {
             // (launch argument -demoSites off: subscriptions are off; "everything" or "only netflix.com …": what's chosen)

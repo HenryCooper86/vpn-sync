@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import local.vpnsync.model.AutoConnect
 import local.vpnsync.model.DeviceUsage
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.ProfileFile
 import local.vpnsync.model.Profiles
 import local.vpnsync.model.ServerDisguise
@@ -38,8 +39,8 @@ import local.vpnsync.model.prettyClientApp
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
+import local.vpnsync.store.awaitFront
 import local.vpnsync.store.followRelayed
-import local.vpnsync.store.reach
 import local.vpnsync.store.fetch
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -104,19 +105,19 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         if (files.none { it.url.extension == "conf" && it.addon == null } || AutoConnect.modes(live.kind(device)).isEmpty()) return null
         return {
             openAutoConnect(sheets, store, server, device, live) {
-                if (sub.state?.on == true) store.launchWork { setup.replaced(device, server, store) }
+                if (sub.state?.on == true) store.launchChange { setup.replaced(device, server, store) }
             }
         }
     }
 
     fun setPaused(on: Boolean) {
         busy = true
-        store.launchWork { try { live.setPaused(device, on) } finally { busy = false } }
+        store.launchChange { try { live.setPaused(device, on) } finally { busy = false } }
     }
 
     fun clearLimit() {
         busy = true
-        store.launchWork {
+        store.launchChange {
             try {
                 store.newTool(server, "vpn-usage", "limit", "${shellQuoted(device)} --clear")
                 live.refreshUsage()
@@ -129,22 +130,23 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         rekeying = true
         store.launchWork {
             try {
-                var sent = false
-                try {
-                    store.reach(server)
-                    sent = true
-                    store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
-                    val left = store.followRelayed(server, listOf(device), rekey = true)
-                    store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
-                } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    // (they may have been made all the same: where it comes out of another server is said)
-                    val left = if (sent) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
-                    sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
+                store.changing {
+                    try {
+                        store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
+                        val left = store.followRelayed(server, listOf(device), rekey = true)
+                        store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        // (they may have been made all the same: where it comes out of another server is said)
+                        val left = if (e is NotSent) null else store.followRelayed(server, listOf(device), rekey = true, made = false)
+                        sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
+                    }
+                    // what's there now, whichever way it went
+                    live.refreshDevices()
+                    live.refreshUsage()
                 }
-                // what's there now, whichever way it went
-                live.refreshDevices()
-                live.refreshUsage()
                 files = emptyList()
+                // (the new profiles hold keys: not on this device while the app is away or locked)
+                store.awaitFront()
                 loadFiles()
                 loadSubscription()
             } finally { rekeying = false }
@@ -153,7 +155,7 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
 
     fun remove() {
         busy = true
-        store.launchWork {
+        store.launchChange {
             try { if (live.remove(listOf(device))) sheets.close(me) } finally { busy = false }
         }
     }
@@ -176,7 +178,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
     val ready = !store.inBackground && !store.locked
     LaunchedEffect(ready) {
         if (!ready) { wasAway = true; return@LaunchedEffect }
-        if (wasAway && !m.loadingFiles && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
+        if (wasAway && !m.loadingFiles && !m.rekeying && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
         wasAway = false
     }
     BusyOverlay(m.busy || m.rekeying) {
@@ -317,7 +319,7 @@ private fun ProfilesSection(m: DeviceSheetModel) {
                 LucideIcon(f.symbol, size = 20.dp, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(f.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (f.stronger) Text(tr("Needs %@ or later", ServerDisguise.app), fontSize = 12.sp, lineHeight = 16.sp, color = palette.warning)
+                    if (f.stronger) Text(if (f.old) tr("Networks have learned to block this one: see Stronger Disguise.") else tr("Needs %@ or later", ServerDisguise.app), fontSize = 12.sp, lineHeight = 16.sp, color = palette.warning)
                 }
                 // (read when tapped, not on every redraw: the files hold the keys)
                 if (ext == "conf") {

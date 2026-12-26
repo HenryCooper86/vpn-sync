@@ -323,13 +323,16 @@ struct ProvisionSheet: View {
 struct SecurityPane: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
+    let server: String
 
     @State private var findings: [AuditFinding] = []
     @State private var loading = true
     @State private var hardening = false
     @State private var error: String?
-    @State private var guestCleanupDays = 0
+    @State private var cleanupDays: Int?           // 0: off; nil: not read
+    @State private var readingCleanup = false
     @State private var savingCleanup = false
+    @State private var cleanupError: String?
     @State private var confirmHarden = false
 
     private var hasWarnings: Bool { SecurityAudit.problems(findings) > 0 }
@@ -344,7 +347,7 @@ struct SecurityPane: View {
             }
 
             if loading {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Auditing \(m.server)…").foregroundStyle(.secondary) }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Auditing \(server)…").foregroundStyle(.secondary) }
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else if let error {
                 Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -363,15 +366,22 @@ struct SecurityPane: View {
                 .glassPanel(16)
             }
 
-            HStack(spacing: 10) {
-                Text("Auto-delete expired guest passes").font(.callout)
-                Spacer()
-                Picker("Auto-delete", selection: $guestCleanupDays) {
-                    Text("Off").tag(0); Text("After 3 days").tag(3); Text("After 7 days").tag(7); Text("After 30 days").tag(30)
-                }.menuInk()
-                .labelsHidden().frame(width: 140)
-                .disabled(savingCleanup)
-                .onChange(of: guestCleanupDays) { Task { await saveCleanup() } }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Text("Auto-delete expired guest passes").font(.callout)
+                    Spacer()
+                    if readingCleanup || savingCleanup { ProgressView().controlSize(.small) }
+                    else if cleanupDays == nil { Button("Try Again") { Task { await loadCleanup() } } }
+                    Picker("Auto-delete", selection: Binding(get: { cleanupDays }, set: { d in if let d, d != cleanupDays { Task { await saveCleanup(d) } } })) {
+                        if cleanupDays == nil { Text(verbatim: "–").tag(Int?.none) }
+                        Text("Off").tag(Int?(0)); Text("After 3 days").tag(Int?(3)); Text("After 7 days").tag(Int?(7)); Text("After 30 days").tag(Int?(30))
+                        // (any number of days can be set in a terminal)
+                        if let d = cleanupDays, ![0, 3, 7, 30].contains(d) { Text(d == 1 ? String(localized: "After 1 day") : String(localized: "After \(d) days")).tag(Int?(d)) }
+                    }.menuInk()
+                    .labelsHidden().frame(width: 140)
+                    .disabled(cleanupDays == nil || readingCleanup || savingCleanup)
+                }
+                if let cleanupError { Text(cleanupError).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             }
             .padding(12)
             .glassPanel(14)
@@ -388,7 +398,7 @@ struct SecurityPane: View {
                 Button("Done") { dismiss() }.glassButton(prominent: !hasWarnings).keyboardShortcut(.defaultAction)
             }
         }
-        .alert("Apply safe hardening to \(m.server)?", isPresented: $confirmHarden) {
+        .alert("Apply safe hardening to \(server)?", isPresented: $confirmHarden) {
             Button("Cancel", role: .cancel) {}
             Button("Apply") { Task { await runAudit(harden: true) } }
         } message: {
@@ -401,7 +411,6 @@ struct SecurityPane: View {
     }
 
     private func runAudit(harden: Bool) async {
-        let server = m.server
         guard !server.isEmpty else { return }
         if harden { hardening = true } else { loading = true }
         error = nil
@@ -412,22 +421,26 @@ struct SecurityPane: View {
         findings = SecurityAudit.parse(out)
     }
 
-    private func loadCleanup() async {
-        let server = m.server
+    /// What the server has: "on 7" or "off". (`why`: what went wrong before, which stays beside it.)
+    private func loadCleanup(after why: String? = nil) async {
         guard !server.isEmpty else { return }
+        readingCleanup = true; cleanupError = why; defer { readingCleanup = false }
         let (code, out) = await m.runCLI(["guest-cleanup", server, "status"], quiet: true)
-        if code == 0 {
-            let parts = out.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
-            if parts.first == "on", let n = parts.dropFirst().first.flatMap({ Int($0) }) { guestCleanupDays = n }
+        let said = code == 0 ? out.split(whereSeparator: \.isNewline).last?.split(separator: " ") : nil
+        if said?.first == "off" { cleanupDays = 0 }
+        else if said?.first == "on", let n = said?.dropFirst().first.flatMap({ Int($0) }) { cleanupDays = n }
+        else {
+            cleanupDays = nil
+            if why == nil { cleanupError = code == 0 ? String(localized: "The server's answer couldn't be read.") : m.toolError(server, out) }
         }
     }
 
-    private func saveCleanup() async {
-        let server = m.server
-        guard !server.isEmpty else { return }
-        savingCleanup = true
-        let what = guestCleanupDays > 0 ? String(guestCleanupDays) : "off"
-        _ = await m.runCLI(["guest-cleanup", server, what], quiet: true)
-        savingCleanup = false
+    /// The server's own answer counts, not what was picked: it's read again after every change.
+    private func saveCleanup(_ days: Int) async {
+        savingCleanup = true; cleanupError = nil; defer { savingCleanup = false }
+        let (code, out) = await m.runCLI(["guest-cleanup", server, days > 0 ? String(days) : "off"], quiet: true)
+        await loadCleanup(after: code == 0 ? nil : m.toolError(server, out))
+        // (its answer was lost and it was done all the same)
+        if cleanupDays == days { cleanupError = nil }
     }
 }

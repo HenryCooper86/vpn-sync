@@ -254,12 +254,12 @@ enum DemoData {
     }
 
     /// What vpn-addon strong status says: these devices use the stronger disguise. The first of the sample's own is there with
-    /// it, every other one waits for its new profile.
-    static func disguise(_ server: String, stronger: [String]) -> [String] {
+    /// it, every other one waits for its new profile. `old`: with AmneziaWG 2 still; `renewed`: just given 3.1, so that every one waits.
+    static func disguise(_ server: String, stronger: [String], old: Bool = false, renewed: Bool = false) -> [String] {
         let now = Int(Date().timeIntervalSince1970), all = self.server(server)?.devices ?? [], first = all.first?.name
-        return ["STRONG\t\(stronger.isEmpty ? "off" : "51831")"] + all.map { d in
-            let old = d.presence > 0 ? now - (d.presence > 4 ? 20 : 26 * 3600) : 0, on = stronger.contains(d.name)
-            return "DEVICE\t\(d.name)\t\(on ? "stronger" : "standard")\t\(old)\t\(on && d.name == first ? now - 30 : 0)\t\(on ? now - (d.name.contains("tv") ? 200_000 : 3600) : 0)"
+        return ["STRONG\t\(stronger.isEmpty ? "off" : "51831")" + (old && !stronger.isEmpty ? "\told" : "")] + all.map { d in
+            let standard = d.presence > 0 ? now - (d.presence > 4 ? 20 : 26 * 3600) : 0, on = stronger.contains(d.name)
+            return "DEVICE\t\(d.name)\t\(on ? "stronger" : "standard")\t\(standard)\t\(on && d.name == first && !renewed ? now - 30 : 0)\t\(on ? now - (renewed ? 0 : d.name.contains("tv") ? 200_000 : 3600) : 0)"
         }
     }
     /// What vpn-sub sites says for a choice ("but cn bank.example.com"); without one, the sample's own.

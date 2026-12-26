@@ -137,3 +137,31 @@ enum GuestPass {
         return out
     }
 }
+
+/// What makes a device a guest's: its last day, its data cap, and the mark that guest cleanup goes by.
+enum GuestRule: CaseIterable {
+    case lastDay, cap, mark
+
+    /// What it means that it's missing.
+    var missing: String {
+        switch self {
+        case .lastDay: String(localized: "It has no last day: its internet doesn't end by itself.")
+        case .cap: String(localized: "It has no data cap.")
+        case .mark: String(localized: "It isn't marked as a guest pass, so cleaning up expired guests leaves it there.")
+        }
+    }
+
+    /// Those of a new guest (no cap when none was chosen).
+    static func all(capGB: Int) -> [GuestRule] { allCases.filter { $0 != .cap || capGB > 0 } }
+
+    /// What a guest still lacks of the rules that failed: what the server has now counts, not the answer that didn't come.
+    static func missing(_ failed: [GuestRule], _ device: String, _ u: UsageState?, days: Int, capGB: Int) -> [GuestRule] {
+        failed.filter {
+            switch $0 {
+            case .lastDay: u?.expiry[device] != GuestPass.lastDay(days: days)
+            case .cap: u?.limits[device].map { $0.monthly == Int64(capGB) << 30 && $0.pauses } != true
+            case .mark: true
+            }
+        }
+    }
+}

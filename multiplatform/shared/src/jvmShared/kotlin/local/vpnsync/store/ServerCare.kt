@@ -21,6 +21,7 @@ import local.vpnsync.model.AuditFinding
 import local.vpnsync.model.BackupSeal
 import local.vpnsync.model.DataAllowance
 import local.vpnsync.model.DynamicDNS
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.SecurityAudit
 import local.vpnsync.model.ServerAlerts
@@ -32,6 +33,7 @@ import local.vpnsync.model.ServerDisguise
 import local.vpnsync.model.ServerPrivacy
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.answerLost
+import local.vpnsync.model.notDone
 import local.vpnsync.model.reason
 import local.vpnsync.model.tooOld
 import local.vpnsync.model.toolsTooOld
@@ -268,12 +270,17 @@ class ServerCare {
     var disguiseNote: String? by mutableStateOf(null); private set
     var disguiseMissing by mutableStateOf(false); private set
     var disguiseNeedsTools by mutableStateOf(false); private set
-    /** The device that's changing. */
+    /** The device that's changing; [RENEWING]: all that use the stronger one. */
     var disguiseBusy: String? by mutableStateOf(null); internal set
     var disguiseFailed: String? by mutableStateOf(null); private set
     /** What became of its port in the provider's firewall, after a change that brought or took it. */
     var disguiseSaid: String? by mutableStateOf(null); private set
     private var disguiseChanges = 0
+
+    companion object {
+        /** In [disguiseBusy] while the stronger disguise is renewed (no device has this name). */
+        const val RENEWING = "*"
+    }
 
     private suspend fun askDisguise(server: String, store: Store, args: String, timeout: Int): ServerDisguise {
         val out = store.newTool(server, "vpn-addon", "strong", args, timeout = timeout)
@@ -298,22 +305,33 @@ class ServerCare {
         }
     }
 
-    suspend fun changeDisguise(device: String, stronger: Boolean, server: String, store: Store): Unit = withContext(store.main) {
+    /** Which of the two a device uses. */
+    suspend fun changeDisguise(device: String, stronger: Boolean, server: String, store: Store) =
+        disguiseStep(device, (if (stronger) "use " else "not ") + shellQuoted(device), server, store) { now ->
+            now.devices.firstOrNull { it.name == device }?.stronger == stronger
+        }
+
+    /** Version 3.1's settings for a stronger one of version 2: each device on it waits for its new profile then. */
+    suspend fun renewDisguise(server: String, store: Store) = disguiseStep(RENEWING, "renew", server, store) { !it.old }
+
+    /** [who] is busy meanwhile; [done]: what the server has is what was asked for. */
+    private suspend fun disguiseStep(who: String, args: String, server: String, store: Store, done: (ServerDisguise) -> Boolean): Unit = withContext(store.main) {
         val was = disguise ?: return@withContext
         if (disguiseBusy != null) return@withContext
-        disguiseBusy = device; disguiseFailed = null; disguiseSaid = null; disguiseChanges++
+        disguiseBusy = who; disguiseFailed = null; disguiseSaid = null; disguiseChanges++
         try {
             try {
-                disguise = askDisguise(server, store, (if (stronger) "use " else "not ") + shellQuoted(device), 300)
+                disguise = askDisguise(server, store, args, 300)
                 disguiseNote = null
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                disguiseFailed = said(e)
+                disguiseFailed = notDone(e)
+                if (e is NotSent) return@withContext
                 // (with its answer lost it may be done all the same: what is, is read again)
                 if (answerLost(e)) store.waitForTools(server, 120)
                 val now = try { askDisguise(server, store, "status", 30) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                 if (now != null) {
                     disguise = now
-                    if (now.devices.firstOrNull { it.name == device }?.stronger == stronger) disguiseFailed = null
+                    if (done(now)) disguiseFailed = null
                 }
             }
             // its port comes and goes with it, in the provider's firewall too
@@ -504,12 +522,16 @@ suspend fun Store.readGuard(s: String): Unit = withContext(main) {
  * What is used goes with it only from a reading of the last 15 minutes: an older one is read again first. When that
  * fails, a guard that is on keeps its own count (no --used), and one that is off gets the old reading when it is of this
  * month (UTC), else it starts from nothing.
+ *
+ * An answer that was lost or can't be read may stand for a guard that did change: the server is asked what it has, and it's
+ * done when that is what was asked for. After a refusal it's asked too, and shown as it is.
  */
 suspend fun Store.setGuard(s: String, keep: List<String>?): String? = withContext(main) {
     guardChanging += s
     try {
         guardLock(s).withLock {
-            val out = if (keep != null) {
+            val words: String
+            if (keep != null) {
                 var a = allowances[s] ?: return@withLock tr("The data allowance hasn't been read yet.")
                 if (!a.freshAt(clock())) { refreshAllowance(s); a = allowances[s] ?: a }
                 if (guards[s] == null) readGuard(s)
@@ -519,19 +541,34 @@ suspend fun Store.setGuard(s: String, keep: List<String>?): String? = withContex
                     ServerGuard.month(a.updated) == ServerGuard.month(clock()) -> a.used
                     else -> null
                 }
-                newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(a.allowanceBytes.toLong(), a.outOnly, used, keep), timeout = 90)
-            } else newTool(s, "vpn-usage", "guard", "off", timeout = 60)
-            ServerGuard.parse(out)?.let { guards[s] = it; guardNotes.remove(s) }
-            null
+                words = ServerGuard.onArguments(a.allowanceBytes.toLong(), a.outOnly, used, keep)
+            } else words = "off"
+            var why = tr("The server's answer couldn't be read.")
+            var refused = false
+            try {
+                val g = ServerGuard.parse(newTool(s, "vpn-usage", "guard", words, timeout = if (keep != null) 90 else 60))
+                if (g != null && g.on == (keep != null)) { guards[s] = g; guardNotes.remove(s); return@withLock null }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                why = notDone(e)
+                if (e is NotSent) return@withLock why          // (what was known still holds)
+                refused = !answerLost(e)
+                if (!refused) waitForTools(s, 60)
+            }
+            readGuard(s)
+            // it can't be asked: a switch that shows what it was may be wrong, and with none the next reading of the
+            // allowance asks again (followGuard)
+            if (s in guardNotes) guards.remove(s)
+            val now = guards[s]
+            val done = now != null && now.on == (keep != null) && (keep == null || now.kept.toSet() == ServerGuard.keepable(keep).toSet())
+            if (done && !refused) null else why
         }
-    } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e) }
-    finally { guardChanging -= s }
+    } finally { guardChanging -= s }
 }
 
 /** Read in the last 15 minutes. */
 private fun DataAllowance.freshAt(now: java.time.Instant): Boolean = java.time.Duration.between(updated, now).toMillis() <= freshReading.inWholeMilliseconds
 
-/** Runs [block] on the store's scope: what went wrong is said in a toast, as for every other piece of work. */
+/** Runs [block] on the store's scope, for reading: what went wrong is said in a toast. What changes a server goes through [Store.launchChange]. */
 internal fun Store.launchCareWork(block: suspend () -> Unit): kotlinx.coroutines.Job = scope.launch {
     try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { show(said(e)) }
 }

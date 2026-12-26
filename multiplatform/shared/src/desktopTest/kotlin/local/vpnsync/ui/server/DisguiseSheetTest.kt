@@ -69,6 +69,7 @@ class DisguiseSheetTest {
             onNodeWithText("2 of ${names.size} devices use the stronger one").assertExists()
             onNodeWithText("Send the new profile to finish").assertExists()
             onNodeWithText("Send New Profile").assertExists()
+            onNodeWithText("A newer disguise is out").assertDoesNotExist()
             onNodeWithTag("disguise-${names[0]}-stronger").assertIsSelected()
             // one that has connected with it asks first
             tap("disguise-${names[0]}-standard", d)
@@ -84,6 +85,29 @@ class DisguiseSheetTest {
             onNodeWithText("Send New Profiles").performScrollTo().performClick()
             settle(d)
             onNodeWithTag("disguise-send").assertExists()
+        }
+    }
+
+    @Test fun anOldOneIsRenewedAfterAsking() {
+        for (wide in listOf(false, true)) Demo(os = if (wide) "linux" else "android").use { d ->
+            d.quiet()
+            DemoAnswers.disguiseOld = true
+            val care = ServerCare()
+            val sheets = Sheets()
+            sheet(d, care, sheets, wide = wide) {
+                onNodeWithText("A newer disguise is out").assertExists()
+                onNodeWithText("Renew the Disguise").performClick()
+                settle(d)
+                assertEquals("Renew the disguise on Tokyo?", sheets.asking?.title)
+                assertEquals("The devices on it need their new profile. Until they have it, their standard one keeps working.", sheets.asking?.message)
+                assertEquals(true, care.disguise?.old)          // (nothing yet)
+                val go = sheets.asking!!.run
+                sheets.asking = null
+                go()
+                settle(d)
+                assertEquals(false, care.disguise?.old)
+                onNodeWithText("A newer disguise is out").assertDoesNotExist()
+            }
         }
     }
 
@@ -124,10 +148,11 @@ class DisguiseSheetTest {
             d.quiet()
             val sfx = if (chinese) "-zh" else ""
             val live = d.store.live["Tokyo"]!!
-            fun shots(state: String, missing: Boolean = false, height: Int = 844, set: (ServerCare) -> Unit = {}) {
+            fun shots(state: String, missing: Boolean = false, old: Boolean = false, height: Int = 844, set: (ServerCare) -> Unit = {}) {
                 for (dark in listOf(true, false)) {
                     DemoAnswers.reset()
                     DemoAnswers.disguiseMissing = missing
+                    DemoAnswers.disguiseOld = old
                     val care = ServerCare()
                     kotlinx.coroutines.runBlocking { Strings.load() }
                     val was = Strings.language
@@ -149,6 +174,7 @@ class DisguiseSheetTest {
                 care.disguiseBusy = care.disguise!!.devices[2].name
             }
             shots("missing", missing = true)
+            shots("old", old = true)
         }
     }
 
@@ -193,7 +219,7 @@ class DisguiseSheetTest {
         try {
             val standard = "[Interface]\nPrivateKey = x\nJc = 4\nS1 = 1\nH1 = 5\n"
             assertEquals("Scan with the AmneziaWG app", local.vpnsync.ui.devices.qrHeadline(standard))
-            assertEquals("Scan with AmneziaVPN 4.8.12.9 or later", local.vpnsync.ui.devices.qrHeadline(standard + "S3 = 24\n"))
+            assertEquals("Scan with AmneziaVPN 5.0.1.5 / AmneziaWG 3.1 or later", local.vpnsync.ui.devices.qrHeadline(standard + "S3 = 24\n"))
         } finally { Strings.language = was }
     }
 }

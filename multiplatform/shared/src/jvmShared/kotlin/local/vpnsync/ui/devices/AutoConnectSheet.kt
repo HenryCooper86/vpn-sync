@@ -139,11 +139,11 @@ internal class AutoConnectModel(
     fun make(code: Boolean) {
         if (!ready) return
         working = true; error = null; typing = null
-        store.launchWork {
+        store.launchChange {
             try {
                 val a = store.autoConnectLink(server, device, mode, wifi)
                 made()
-                if (closed) return@launchWork
+                if (closed) return@launchChange
                 link = a; showCode = code
                 sheet?.dismissLabel = tr("Done")
                 // (not over the lock, or once the app is left)

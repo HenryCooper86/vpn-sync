@@ -29,6 +29,8 @@
 #   wide            the main window is made 1280 wide
 #   Field=text      typed into that field
 #   Name#2          the second control of that name
+#   syncing:SERVER  that server's background sync runs for the next 20 seconds: what is asked of the server waits for it
+#   server:SERVER   that server is chosen, as the menu bar's panel does it, also while a question or a sheet is open
 # {+30d} is the day thirty days from today, {home} the demo home, {file} and {folder} what a file panel is answered with.
 # Check Now fetches the probe keys with probe-info and knocks on the ports itself; vpn-sync reach fetches them the same way and has
 # the app's own code knock.
@@ -74,6 +76,15 @@ Menu after Show QR code for alex-iphone|More for alex-iphone;choose:Two Servers 
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Device Type > Mac	saves deviceKinds={ "Tokyo/living-room-tv" = mac; }	menus: vpn-sync prefs kind Tokyo living-room-tv mac
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Pin to Top	saves pinned=Tokyo/living-room-tv	menus: vpn-sync prefs pin Tokyo living-room-tv
 
+# another server is chosen while a sync is waited for, or while the question or the sheet is open: it's done on the one it was asked about
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Remove Device…;syncing:Tokyo;Remove;server:Frankfurt	vpn-sync --remove living-room-tv Tokyo
+Add Device;Device name, e.g. laptop=tv9;syncing:Tokyo;Create;server:Frankfurt	vpn-sync --add tv9 Tokyo
+Add Device;Device name, e.g. laptop=tv9;server:Frankfurt;Create	vpn-sync --add tv9 Tokyo
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Remove Device…;server:Frankfurt;Remove	vpn-sync --remove living-room-tv Tokyo
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Replace Keys…;server:Frankfurt;Replace Keys	vpn-sync rekey Tokyo living-room-tv
+2 security updates, 1 newer version;Update…;server:Frankfurt;Update	vpn-sync update Tokyo apply xray
+bar:Tools > Stronger Disguise…;server:Frankfurt;Stronger#3	vpn-sync disguise Tokyo stronger pixel-8
+
 # the VPNs, the add-ons and the server itself
 Start, stop or restart|Power;choose:Restart All VPNs…;Restart	vpn-sync service Tokyo all restart
 Start, stop or restart|Power;choose:Stop All VPNs…;Stop	vpn-sync service Tokyo all stop
@@ -94,6 +105,7 @@ The ports Tokyo listens on|Ports;choose:Allow Them in the Lightsail Firewall	vpn
 
 # several devices, people
 Add or remove several devices|More;choose:Batch Add…;prefix=guest;Fill;Create	vpn-sync --add guest1,guest2,guest3,guest4,guest5 Tokyo
+Add or remove several devices|More;choose:Guest Pass…;30 days;Create Guest Pass	vpn-sync --add guest-1 Tokyo	vpn-sync guest Tokyo guest-1	vpn-sync expire Tokyo guest-1 {+30d}	vpn-sync limit Tokyo guest-1 --daily 0 --monthly 10737418240 --action pause	vpn-sync sub Tokyo invite guest-1 --hours 24	menus: vpn-sync guest-pass Tokyo --days 30 --limit 10GB
 Add or remove several devices|More;choose:People…;Pause All	vpn-sync person Tokyo pause Alex
 Add or remove several devices|More;choose:People…;Take alex-iphone away from Alex	vpn-sync person Tokyo set alex-iphone none
 Add or remove several devices|More;choose:Group by Person	saves groupByPerson=1	menus: vpn-sync prefs group on
@@ -114,6 +126,7 @@ Settings;General;Lock VPN Sync	saves lockApp=1	only the app: it locks the app's 
 # the Tools menu
 bar:Tools > Check Setup…	vpn-sync doctor
 bar:Tools > Am I Protected?;Check Again	sees Check Again	only the app: it looks at this Mac from inside, and runs no command
+bar:Tools > Privacy & Protection…;Security;Auto-delete|Auto-delete expired guest passes;choose:After 3 days	vpn-sync guest-cleanup Tokyo status	vpn-sync guest-cleanup Tokyo 3
 bar:Tools > Privacy & Protection…;Keep fewer logs	vpn-sync privacy Tokyo status	vpn-sync privacy Tokyo logs 1
 bar:Tools > Reach Home…;Look Again	vpn-sync at-home Tokyo status	vpn-sync at-home Tokyo scan
 bar:Tools > Stronger Disguise…;Stronger#3	vpn-sync disguise Tokyo status	vpn-sync disguise Tokyo stronger pixel-8

@@ -158,7 +158,7 @@ internal class RelayModel(
     private fun change(out: String, read: () -> String, what: suspend () -> RelayChange) {
         if (working) return
         store.relayChanging.add(device); failed = null; said = null
-        store.launchWork {
+        store.launchChange {
             try {
                 val now = what()
                 two = now.two
@@ -191,7 +191,8 @@ internal fun TwoServersContent(m: RelayModel) {
     // (a change begun by a sheet that was closed: what it left is read once it's done)
     var waited by remember { mutableStateOf(false) }
     val busy = m.working
-    LaunchedEffect(busy) { if (busy) waited = true else if (waited) { waited = false; m.load() } }
+    val away = m.store.inBackground || m.store.locked
+    LaunchedEffect(busy, away) { if (busy) waited = true else if (waited && !away) { waited = false; m.load() } }
     // a wide window's dialog is left with Cancel until the device goes this way; a phone's page has its own large heading,
     // so its bar names the device
     val bar = if (wide) tr("Two Servers in a Row") else m.title

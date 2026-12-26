@@ -38,11 +38,20 @@ sealed class SSHError : Exception() {
     }
 }
 
-/** The command never reached the server (the connection was already gone), so it's safe to run again. */
-class NotSent(val error: Throwable) : Exception(error.message, error)
+/** The command never reached the server (no connection could be made, or it was already gone), so nothing was done and it's safe to run again. */
+class NotSent(error: Throwable) : Exception(error.message, error) {
+    /** Why not. (Coroutines may wrap an exception in a copy of itself, to add where it was waited for.) */
+    val error: Throwable = (error as? NotSent)?.error ?: error
+}
 
 /**
  * The connection closed or went silent while a command ran: the server may have finished it, or be at it still. An error
- * the server or the login gave isn't that.
+ * the server or the login gave isn't that, nor one of a command that never went out ([NotSent]).
  */
 fun answerLost(e: Throwable): Boolean = e is SSHError.Closed || e is SSHError.Timeout
+
+/** What a change that failed says: also that nothing was done, when its command never went out. */
+fun notDone(e: Throwable): String {
+    val why = e.message?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
+    return if (e is NotSent) sentences(why, tr("Nothing was changed.")) else why
+}

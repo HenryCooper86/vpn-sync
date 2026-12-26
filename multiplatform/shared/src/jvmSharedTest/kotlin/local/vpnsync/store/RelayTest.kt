@@ -181,6 +181,7 @@ class RelayTest : StoreTest() {
 
     @Test fun aLostRemovalIsFollowedByTheRecord() = storeTest {
         val s = both(); record()
+        connector.answers["--list"] = ok("DEVICE\tpixel\t1\t0\t0\t0\n")          // (it got half way)
         connector.before = { if ("vpn-remove-client" in it) throw SSHError.Timeout }
         check("failed", s.live["Tokyo"]!!.remove(listOf("pixel")), false)
         check("let go there all the same", sent("vpn-relay unvia"), listOf("203.0.113.2 vpn-relay unvia 'pixel'"))

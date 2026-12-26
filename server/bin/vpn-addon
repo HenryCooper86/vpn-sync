@@ -14,12 +14,13 @@
 #                                     the same credentials; its links stay (vpn-usage)
 #   vpn-addon hop hysteria2 on FROM-TO | off      port hopping: a range of UDP ports led to its own, named in
 #                                     the links (again: as it was, after a restore). Prints HOP <id> <range|off>
-#   vpn-addon strong status | use NAME... | not NAME... | off
-#                                     AmneziaWG's stronger disguise (its protocol's version 2, beside version 1), for
+#   vpn-addon strong status | use NAME... | not NAME... | renew | off
+#                                     AmneziaWG's stronger disguise (its protocol's version 3.1, beside version 1), for
 #                                     the devices that use it: each needs a new profile and an app that knows it, and its
 #                                     old profile works on. Status: STRONG <port|off>, and
 #                                     DEVICE <name> <standard|stronger> <last seen on the standard one, epoch or 0>
-#                                     <on the stronger one> <using that since>. again: as its files say (a restore)
+#                                     <on the stronger one> <using that since>. again: as its files say (a restore).
+#                                     STRONG's third field "old": made with version 2; renew gives it 3.1 (new profiles)
 #   vpn-addon profiles                (vpn-endpoint-sync: links again after an IP change)
 #   vpn-addon count on | off | status | again
 #                                     each device's data on Hysteria2, Shadowsocks 2022 and TUIC, counted for
@@ -352,10 +353,10 @@ hop)
 
 strong)
 	op="${2:-status}"; shift 2 || true
-	[[ "$op" =~ ^(status|use|not|off|again)$ ]] || die "usage: vpn-addon strong status | use NAME... | not NAME... | off"
+	[[ "$op" =~ ^(status|use|not|renew|off|again)$ ]] || die "usage: vpn-addon strong status | use NAME... | not NAME... | renew | off"
 	addon_on amneziawg || { echo "vpn-addon: AmneziaWG isn't installed" >&2; exit 66; }
 	if [[ "$op" == status ]]; then exec bash "$(script_of amneziawg)" strong status; fi
-	[[ "$op" =~ ^(off|again)$ || $# -gt 0 ]] || die "which devices?"
+	[[ "$op" =~ ^(renew|off|again)$ || $# -gt 0 ]] || die "which devices?"
 	for n in "$@"; do [[ "$n" =~ $NAME_RE ]] || die "invalid name '$n'"; done
 	take_lock; need amneziawg
 	rc=0; bash "$(script_of amneziawg)" strong "$op" "$@" || rc=1
