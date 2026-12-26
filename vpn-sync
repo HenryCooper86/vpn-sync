@@ -16,6 +16,9 @@
 #   vpn-sync split <server> <device>      copies of its profiles that send China's addresses directly and
 #                                         the rest through the VPN, in Split/ next to the others; a sync
 #                                         keeps them current. Needs the table of "geo update"
+#   vpn-sync to-tv <server> <device> [ADDRESS]
+#                                         hands its WireGuard profile to the VPN Sync app on a TV on this network, which
+#                                         shows its address and a code: Add from Phone or Computer there. Asks for both
 #   vpn-sync show <server> <device>       its profiles, links and QR codes from the last sync, on this Mac
 #   vpn-sync show <server> <device> --open | --qr [VPN] | --copy [VPN] | --import openvpn|wireguard
 #                                         open their folder; open its QR codes to scan (or one VPN's); copy a
@@ -523,7 +526,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy at-home disguise two-servers "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy at-home disguise two-servers to-tv "
 PROVIDERS="hetzner digitalocean vultr tencent alibaba huawei"          # the clouds besides Lightsail (vpn-sync cloud)
 KEYED="tencent alibaba huawei"          # those of them with a key pair and a region to each server (see is_keyed)
 PROVIDER_WORDS="hetzner, digitalocean, vultr, tencent, alibaba or huawei"
@@ -7652,6 +7655,81 @@ split_again() {
 	done
 }
 
+# A profile's way to a TV (docs/tv-app.md; multiplatform/…/tv/TvSeal.kt makes the same): stdin is the profile, the code
+# comes over a pipe of its own. Sealed like a backup, under another first line and with fewer rounds, since the code is
+# random. Says how it went in one word; sent only to an address of a home network.
+TV_PY='
+import hashlib, hmac, http.client, ipaddress, json, os, shutil, subprocess, sys
+at, server, device = sys.argv[1:4]
+code = os.fdopen(3, "rb").read().strip()
+ASK, REPLY, ROUNDS = b"VPNSYNC-TV 1\n", b"VPNSYNC-TV-REPLY 1\n", 200000
+def end(word): print(word); sys.exit(0)
+def keys(salt):
+    k = hashlib.pbkdf2_hmac("sha256", code, salt, ROUNDS, 64)
+    return k[:32].hex().encode(), k[32:]
+def openssl(mode, key, text):
+    r, w = os.pipe(); os.write(w, key + b"\n"); os.close(w)
+    p = subprocess.run([shutil.which("openssl") or "/usr/bin/openssl", "enc", mode, "-aes-256-ctr", "-pbkdf2", "-md", "sha256", "-pass", "fd:%d" % r],
+                       input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(r,))
+    os.close(r)
+    if p.returncode: end("openssl")
+    return p.stdout
+host, _, port = at.partition(":")
+try: ip = ipaddress.ip_address(host)
+except ValueError: end("away")
+if not any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8")): end("away")
+salt = os.urandom(16); ek, mk = keys(salt)
+body = ASK + salt + openssl("-e", ek, json.dumps({"server": server, "device": device, "conf": sys.stdin.read()}).encode())
+m = body + hmac.new(mk, body, hashlib.sha256).digest()
+c = http.client.HTTPConnection(host, int(port or 47800), timeout=6)
+try: c.connect()
+except OSError: end("none")
+try:
+    c.sock.settimeout(30); c.request("POST", "/vpnsync-tv", m); r = c.getresponse(); got = r.read(262144)
+except (OSError, http.client.HTTPException): end("unknown")
+if r.status == 403: end("code")
+if r.status != 200: end("none")
+n = len(REPLY)
+if not got.startswith(REPLY) or len(got) < n + 48: end("unknown")
+ek, mk = keys(got[n:n + 16])
+if not hmac.compare_digest(hmac.new(mk, got[:-32], hashlib.sha256).digest(), got[-32:]): end("unknown")
+name, _, answer = openssl("-d", ek, got[n + 16:-32]).decode("utf-8", "replace").partition(" ")
+end("unknown" if name != hashlib.sha256(m).hexdigest() else "sent" if answer == "ok" else "refused")
+'
+
+# tv_cmd SERVER DEVICE [ADDRESS]: the code is asked for (or read from stdin), not an argument that other programs see
+tv_cmd() {
+	local name="${1:-}" dev="${2:-}" at="${3:-}" code="" stage said
+	[ -n "$name" ] && [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: vpn-sync to-tv <server> <device> [ADDRESS]"
+	device_name "$dev"
+	read_server "$name"
+	if [ -t 0 ]; then
+		info "On the TV, in the VPN Sync app: Add from Phone or Computer. It shows an address and a code."
+		[ -n "$at" ] || { printf 'address on the TV: ' >&2; IFS= read -r at || true; }
+	elif [ -z "$at" ]; then IFS= read -r at || true; fi
+	[[ "$at" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]{1,5})?$ ]] && [[ "${at%%:*}" =~ $IPV4_RE ]] || die "the address is the one on the TV, like 192.168.1.20:47800"
+	[ -z "${at#"${at%%:*}"}" ] || { [ "$((10#${at##*:}))" -ge 1 ] && [ "$((10#${at##*:}))" -le 65535 ]; } || die "the address is the one on the TV, like 192.168.1.20:47800"
+	[ ! -t 0 ] || printf 'code on the TV: ' >&2
+	IFS= read -r code || true
+	code=$(printf '%s' "$code" | tr -d ' \t\r-' | tr 'a-z' 'A-Z' | tr 'OIL' '011')
+	[[ "$code" =~ ^[0-9A-HJKMNP-TV-Z]{12}$ ]] || die "the code is 12 letters and digits, like 7K2M-9QXA-4TBE"
+	load_server "$name"
+	connect "" || die "can't reach $name"
+	stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); chmod 700 "$stage"; STAGES+=("$stage")
+	remote "$(sudo_prefix)/usr/local/sbin/vpn-export-profiles --device $dev" </dev/null | tar xf - -C "$stage" || die "no device $dev on $name"
+	[ -s "$stage/WireGuard/$dev.conf" ] || die "$dev has no WireGuard profile on $name, and the TV app connects with WireGuard"
+	said=$("$PYTHON" -I -c "$TV_PY" "$at" "$name" "$dev" < "$stage/WireGuard/$dev.conf" 3< <(printf '%s\n' "$code")) || said=unknown
+	case "$said" in
+		sent) info "$dev is on the TV now: press Connect there" ;;
+		code) die "that isn't the code on the TV; look again (after 10 wrong ones the TV needs a new code)" ;;
+		none) die "no TV waits at $at: is its code still on the screen, and is this Mac on the same network?" ;;
+		away) die "$at isn't an address on a home network" ;;
+		refused) die "the TV didn't take the profile" ;;
+		openssl) die "openssl couldn't seal the profile" ;;
+		*) die "lost the connection to the TV; it isn't known whether it has the profile: look there" ;;
+	esac
+}
+
 # split_cmd SERVER DEVICE: from the profiles on the Desktop (synced first when they aren't there)
 split_cmd() {
 	local name="${1:-}" dev="${2:-}" dir="" jobs=() out f routes size share
@@ -8208,7 +8286,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui to-tv prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -8291,7 +8369,7 @@ _vpn_sync_bash() {
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
 			case "$cmd" in
-			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
+			rekey|split|to-tv|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
 			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass sites" -- "$cur") ) ;;
@@ -8344,7 +8422,7 @@ _vpn_sync() {
 	if (( CURRENT == 2 )); then
 		compadd -a servers
 		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
-			rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy at-home disguise two-servers alerts backup restore geo aws cloud server \
+			rekey split to-tv addon reality sub service reboot update ssh-port ddns ipv6 privacy at-home disguise two-servers alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version
 		return
 	fi
@@ -8441,7 +8519,7 @@ _vpn_sync() {
 		# the rest name one server first; a server's own name starts a sync of several
 		if (( CURRENT == 3 )); then compadd -a servers; return; fi
 		case $cmd in
-		rekey|split|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
+		rekey|split|to-tv|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
 		pause) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --until-next-month; fi ;;
 		guest) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --clear; fi ;;
 		guest-pass) (( CURRENT >= 4 )) && compadd -- --days --limit --cap --label --json ;;
@@ -11060,6 +11138,7 @@ menu_device() {
 	E "Choose sites…" "all but some, or only some" 'sub "$SRV" sites "$DEV"; pick "Which sites use the VPN?" but only; arg ITEM "Which ones, with commas between: cn (sites in China), streaming, ai, social, or a site like example.com"'
 	E "All sites use the VPN" "" 'sub "$SRV" sites "$DEV" everything'
 	E "Sites as for the whole server" "its own choice is forgotten" 'sub "$SRV" sites "$DEV" server'
+	E "Send it to a TV…" "the VPN Sync app there shows an address and a code" 'to-tv "$SRV" "$DEV"; arg ADDRESS "The address on the TV, like 192.168.1.20:47800"'
 	E "China-direct profiles" "copies that send China's addresses past the VPN" 'split "$SRV" "$DEV"'
 	E "Remove it…" "revokes it on every VPN; then syncs" '--remove "$DEV" "$SRV"; sure "Remove $DEV from $SRV? Its profiles stop working."'
 	H "Subscription"
@@ -11538,6 +11617,9 @@ tui_zh() {
 	'to the clipboard') REPLY='到剪贴板' ;;
 	'Replace its keys…') REPLY='更换它的密钥…' ;;
 	'for a lost phone: new keys on every VPN, settings kept') REPLY='手机丢失时使用：每个 VPN 都换新密钥，设置保留' ;;
+	'Send it to a TV…') REPLY='发送到电视…' ;;
+	'the VPN Sync app there shows an address and a code') REPLY='电视上的 VPN Sync 应用会显示地址和代码' ;;
+	'The address on the TV, like 192.168.1.20:47800') REPLY='电视上显示的地址，例如 192.168.1.20:47800' ;;
 	'China-direct profiles') REPLY='中国直连配置文件' ;;
 	'copies that send China'\''s addresses past the VPN') REPLY='让中国的地址不经过 VPN 的副本' ;;
 	'Remove it…') REPLY='移除它…' ;;
@@ -12170,6 +12252,7 @@ case "${1:-}" in
 	person) shift; person_cmd "$@"; exit ;;
 	networks) shift; networks_cmd "$@"; exit ;;
 	split) shift; split_cmd "$@"; exit ;;
+	to-tv) shift; tv_cmd "$@"; exit ;;
 esac
 
 if [ "${1:-}" = server ]; then

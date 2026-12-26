@@ -11,7 +11,7 @@ data class TvProfile(val server: String, val device: String, val conf: String)
 
 /**
  * What goes to a TV and back, sealed with the code on its screen: the backups' format (model/BackupSeal.kt) under first
- * lines of its own, so none is ever taken for another. `vpn-sync tv` makes the same.
+ * lines of its own, so none is ever taken for another. `vpn-sync to-tv` makes the same.
  */
 object TvSeal {
     internal val ASK = "VPNSYNC-TV 1\n".encodeToByteArray()

@@ -8,7 +8,7 @@ On a Mac and on Linux. On Linux the stand-ins are those of what Linux has instea
 notify-send and systemctl; what is about the Mac's own apps is skipped there (the skips say so), and class Linux has the tests
 of what only Linux does.
 """
-import bisect, codecs, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shlex, shutil, signal, struct, subprocess, sys, tempfile, termios, time, unittest
+import bisect, codecs, datetime, fcntl, hashlib, hmac, http.server, ipaddress, json, os, pty, random, re, select, shlex, shutil, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform.startswith("linux")
@@ -6006,6 +6006,7 @@ class MacApp(unittest.TestCase):
         "idle": (r"func checkIdleServers", "Idle auto-stop in the All Servers Overview: the same rule and setting (idleStopHours); the command can also look by itself, with a timer"),
         "overview": (r"struct FleetSheet", "All Servers Overview… in the Tools menu: the same list, from the same snapshots"),
         "best": (r'String\(localized: "Best Server Now"\)', "Best Server Now in the overview; the same rule, ServerRank.rank"),
+        "to-tv": (r"", "not in the app yet: Send to TV comes with the TV app's next step (docs/tv-app.md)"),
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
         "app": (r'Button\("Quit"\) \{ NSApp\.terminate\(nil\) \}', "it is the app: its Quit, and Open VPN Sync in the menu bar"),
         "web": (r"struct MenuBarPanel", "localhost web dashboard for Linux/terminal users; Mac users have the native app"),
@@ -6328,6 +6329,60 @@ class Linux(CLI_):
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync %s, with server tools 1.7.0\n" % MINE, out)
         rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
         self.assertFalse(os.path.exists(self.conf + "/secrets"))
+
+
+class SendToTV(CLI_):
+    """vpn-sync to-tv, to a stand-in for the TV app (multiplatform/…/tv, whose own tests open a message made like the command's)."""
+    CODE = "7K2M9QXA4TBE"
+
+    def seal(self, magic, data, code=CODE):
+        salt = os.urandom(16); k = hashlib.pbkdf2_hmac("sha256", code.encode(), salt, 200000, 64)
+        o = subprocess.run(["openssl", "enc", "-e", "-aes-256-ctr", "-pbkdf2", "-md", "sha256", "-pass", "pass:" + k[:32].hex()], input=data, stdout=subprocess.PIPE, check=True).stdout
+        return magic + salt + o + hmac.new(k[32:], magic + salt + o, hashlib.sha256).digest()
+
+    def opened(self, magic, m):
+        self.assertTrue(m.startswith(magic)); b, tag, n = m[:-32], m[-32:], len(magic); k = hashlib.pbkdf2_hmac("sha256", self.CODE.encode(), b[n:n + 16], 200000, 64)
+        if not hmac.compare_digest(hmac.new(k[32:], b, hashlib.sha256).digest(), tag): return None
+        return subprocess.run(["openssl", "enc", "-d", "-aes-256-ctr", "-pbkdf2", "-md", "sha256", "-pass", "pass:" + k[:32].hex()], input=b[n + 16:], stdout=subprocess.PIPE, check=True).stdout
+
+    def tv(self, answer="ok", reply=None):
+        got, test = [], self
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(self):
+                m = self.rfile.read(int(self.headers["Content-Length"])); d = test.opened(b"VPNSYNC-TV 1\n", m); got.append((self.path, m, d and json.loads(d)))
+                out = b"" if d is None else reply(m) if reply else test.seal(b"VPNSYNC-TV-REPLY 1\n", (hashlib.sha256(m).hexdigest() + " " + answer).encode())
+                self.send_response(403 if d is None else 200); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+        s = http.server.HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
+        return "127.0.0.1:%d" % s.server_port, got
+
+    def setUp(self):
+        super().setUp(); self.server("tokyo"); self.ssh(self.profiles({"tv": "[Interface]\nPrivateKey = SECRETKEY\n"}))
+
+    def test_it_gets_there(self):
+        at, got = self.tv(); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin="7k2m-9qxa-4tbe\n")
+        self.assertEqual(rc, 0, out); self.assertIn("tv is on the TV now", out)
+        path, m, d = got[0]; self.assertEqual((path, d), ("/vpnsync-tv", {"server": "tokyo", "device": "tv", "conf": "[Interface]\nPrivateKey = SECRETKEY\n"}))
+        self.assertNotIn(b"SECRETKEY", m); self.assertNotIn("SECRETKEY", out); self.assertEqual(os.listdir(self.home + "/tmp"), [])
+        # the address over stdin too, as it's typed
+        rc, out = self.run_cli("to-tv", "tokyo", "tv", stdin="%s\n7K2M 9QXA 4TBE\n" % at); self.assertEqual(rc, 0, out); self.assertEqual(len(got), 2)
+
+    def test_what_the_tv_says(self):
+        at, got = self.tv(); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin="AAAA-AAAA-AAAA\n"); self.assertNotEqual(rc, 0); self.assertIn("isn't the code on the TV", out)
+        at, _ = self.tv(answer="NotKept"); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin=self.CODE); self.assertNotEqual(rc, 0); self.assertIn("didn't take the profile", out)
+        # an answer that isn't the TV's: another code's, one to another message, none
+        other = lambda m: self.seal(b"VPNSYNC-TV-REPLY 1\n", (hashlib.sha256(m).hexdigest() + " ok").encode(), "AAAAAAAAAAAA"); older = lambda m: self.seal(b"VPNSYNC-TV-REPLY 1\n", b"0" * 64 + b" ok")
+        for r in (other, older, lambda m: b"ok"):
+            at, _ = self.tv(reply=r); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin=self.CODE); self.assertNotEqual(rc, 0, out); self.assertIn("isn't known whether it has the profile", out)
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); at = "127.0.0.1:%d" % s.getsockname()[1]; s.close()
+        rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin=self.CODE); self.assertNotEqual(rc, 0); self.assertIn("no TV waits at", out)
+
+    def test_what_is_typed(self):
+        for a, code, says in (("203.0.113.9", self.CODE, "home network"), ("192.168.1.300", self.CODE, "home network"), ("tv.local", self.CODE, "address is the one"), ("192.168.1.2:0", self.CODE, "address is the one"),
+                              ("192.168.1.2:99999", self.CODE, "address is the one"), ("192.168.1.2", "7K2M", "12 letters"), ("192.168.1.2", "7K2M9QXA4TBU", "12 letters"), ("192.168.1.2", "", "12 letters")):
+            rc, out = self.run_cli("to-tv", "tokyo", "tv", a, stdin=code + "\n"); self.assertNotEqual(rc, 0, out); self.assertIn(says, out, (a, code)); self.assertNotIn("Traceback", out)
+        for a in ((), ("tokyo",), ("tokyo", "--x", "192.168.1.2"), ("nowhere", "tv", "192.168.1.2")): self.assertNotEqual(self.run_cli("to-tv", *a, stdin=self.CODE)[0], 0)
+        self.ssh([["vpn-export-profiles", 65, "no such device\n"]]); rc, out = self.run_cli("to-tv", "tokyo", "gone", "192.168.1.2", stdin=self.CODE); self.assertNotEqual(rc, 0); self.assertIn("no device gone", out)
 
 
 class KnownWords(unittest.TestCase):
