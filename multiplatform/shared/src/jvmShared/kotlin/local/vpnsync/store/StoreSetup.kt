@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.cloud.FirewallPlan
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.SETUP_PROBE_SCRIPT
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.ServerPort
@@ -195,6 +196,10 @@ private suspend fun Store.carryOut(r: SetupRun, starting: suspend () -> Unit) {
     r.seen = r.watching > 0 || r.phase == SetupRun.Phase.Finished
 }
 
+/** The upload didn't get through, or the start never went out. */
+private fun notStarted(name: String, e: Exception) = StoreError.Failed(
+    if (answerLost((e as? NotSent)?.error ?: e)) tr("The connection to %@ was lost before the installer started. Nothing was installed: Check Again.", name) else said(e))
+
 /** Uploads the bundle and starts the installer on the server. Throws with the words to show when it didn't start. */
 private suspend fun Store.begin(r: SetupRun, script: String) {
     val name = r.server
@@ -211,8 +216,7 @@ private suspend fun Store.begin(r: SetupRun, script: String) {
     } catch (e: StoreError) {
         throw e
     } catch (e: Exception) {
-        if (answerLost(e)) throw StoreError.Failed(tr("The connection to %@ was lost before the installer started. Nothing was installed: Check Again.", name))
-        throw StoreError.Failed(said(e))
+        throw notStarted(name, e)
     }
     // kept before it starts: a start whose answer is lost is followed all the same, and following says whether it began
     keepPending(r)
@@ -223,7 +227,7 @@ private suspend fun Store.begin(r: SetupRun, script: String) {
     } catch (e: Exception) {
         if (answerLost(e)) return
         forgetPending(r)
-        throw StoreError.Failed(said(e))
+        throw notStarted(name, e)
     }
     val said = started.text.lines().map { it.trim() }
     if (started.code == 0 && "STARTED ${r.id}" in said) {

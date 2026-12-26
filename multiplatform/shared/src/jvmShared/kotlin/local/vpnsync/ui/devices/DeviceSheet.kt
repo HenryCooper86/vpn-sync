@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import local.vpnsync.model.AutoConnect
 import local.vpnsync.model.DeviceUsage
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.ProfileFile
 import local.vpnsync.model.Profiles
 import local.vpnsync.model.ServerDisguise
@@ -40,7 +41,6 @@ import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
 import local.vpnsync.store.awaitFront
 import local.vpnsync.store.followRelayed
-import local.vpnsync.store.reach
 import local.vpnsync.store.fetch
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -131,16 +131,13 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         store.launchWork {
             try {
                 store.changing {
-                    var sent = false
                     try {
-                        store.reach(server)
-                        sent = true
                         store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
                         val left = store.followRelayed(server, listOf(device), rekey = true)
                         store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         // (they may have been made all the same: where it comes out of another server is said)
-                        val left = if (sent) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
+                        val left = if (e is NotSent) null else store.followRelayed(server, listOf(device), rekey = true, made = false)
                         sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
                     }
                     // what's there now, whichever way it went

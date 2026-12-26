@@ -469,21 +469,26 @@ class Store(
     /**
      * Runs one of the server tools (as root via sudo unless the login is root). A dropped connection is reopened
      * once, but only while the command hasn't been sent: once it may have run (a timeout, a reboot), running it again
-     * would do it twice. `root = false` for what needs no rights (a speed test shouldn't time sudo).
+     * would do it twice. `root = false` for what needs no rights (a speed test shouldn't time sudo). Without a connection
+     * it fails with NotSent.
      */
     suspend fun run(name: String, command: String, stdin: ByteArray? = null, timeout: Int = 120, root: Boolean = true): CommandResult =
         withContext(main) {
             if (demo) return@withContext DemoAnswers.run(name, command, clock(), stdin)
             val line = if (root) sudo(name) + command else command
-            val c = connection(name)
+            val c = toSend(name)
             try {
                 c.run(line, stdin, timeout.seconds)
             } catch (e: NotSent) {
                 if (c.isActive) throw e         // refused, not dropped; the live view still uses it
                 lost(name, c)
-                connection(name).run(line, stdin, timeout.seconds)
+                toSend(name).run(line, stdin, timeout.seconds)
             }
         }
+
+    /** The connection for a command. No connection: the command wasn't sent, which its error says ([local.vpnsync.model.answerLost]). */
+    private suspend fun toSend(name: String): ServerConnection =
+        try { connection(name) } catch (e: CancellationException) { throw e } catch (e: StoreError) { throw e } catch (e: Exception) { throw NotSent(e) }
 
     /**
      * After a command whose answer was lost: waits until the server has finished what it's at. Its tools hold this lock

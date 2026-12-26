@@ -256,6 +256,15 @@ class StoreSetupTest : StoreTest() {
         check("nothing open", connector.opened.all { it.closed }, true)
     }
 
+    @Test fun aServerThatCantBeReachedAnyMoreWhenItIsStarted() = withBundle {
+        val s = tokyo()
+        Server()
+        connector.before = { if ("tar xzf" in it) { connector.opened.forEach { c -> c.closed = true }; connector.refuse = { SSHError.Timeout } } }
+        check("nothing was installed, and it says so", assertFailsWith<StoreError.Failed> { s.setUpServer("Tokyo", SetupCommand.toolsOnly) { } }.message,
+            "The connection to Tokyo was lost before the installer started. Nothing was installed: Check Again.")
+        check("nothing kept", platform.prefs.string("setup.Tokyo"), null)
+    }
+
     @Test fun anInstallerThatLeftNoExitCodeIsSaidAsSuch() = withBundle {
         val s = tokyo()
         val srv = Server()

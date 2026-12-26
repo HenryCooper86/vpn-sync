@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import local.vpnsync.Strings
 import local.vpnsync.model.GuestPass
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.Profiles
 import local.vpnsync.model.ServerDay
 import local.vpnsync.model.SSHError
@@ -33,6 +34,7 @@ import local.vpnsync.model.Subscription
 import local.vpnsync.model.abbreviatedDateTime
 import local.vpnsync.model.answerLost
 import local.vpnsync.model.localizedStandardCompare
+import local.vpnsync.model.notDone
 import local.vpnsync.model.reason
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.model.tooOld
@@ -41,7 +43,6 @@ import local.vpnsync.model.trimSpaces
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
 import local.vpnsync.store.followRelayed
-import local.vpnsync.store.reach
 import local.vpnsync.store.fetch
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -441,7 +442,7 @@ internal suspend fun Store.setGuestRules(
                 // (older servers don't know the mark, nor the cleanup that goes by it)
                 if (r == GuestRule.Mark && e.message == toolsTooOld(server)) continue
                 failed += r; why = why ?: said(e)
-                unreachable = e is SSHError.Closed
+                unreachable = e is NotSent || e is SSHError.Closed
             }
         }
         left = failed
@@ -609,12 +610,9 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
 
     private suspend fun execute() {
         error = null
-        var sent = false
         var rekeyed = false
         try {
             stepText = tr("Revoking old keys…")
-            store.reach(server)
-            sent = true
             store.newTool(server, "vpn-rekey", shellQuoted(device), "", timeout = 140)
             rekeyed = true
             val left = store.followRelayed(server, listOf(device), rekey = true)
@@ -630,8 +628,8 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
             throw e
         } catch (e: Exception) {
             // (the keys may have been made all the same: where it comes out of another server is said)
-            val left = if (sent && !rekeyed) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
-            error = listOfNotNull(said(e), left).joinToString(" ")
+            val left = if (e !is NotSent && !rekeyed) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
+            error = listOfNotNull(notDone(e), left).joinToString(" ")
         } finally {
             working = false
         }
