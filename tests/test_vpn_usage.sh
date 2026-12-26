@@ -90,6 +90,7 @@ fresh; $U limit phone --tz Asia/Tokyo --daily 1KB --action pause >/dev/null; ok 
 fresh; $U limit phone --daily 5GB --tz Asia/Calcutta >/dev/null; ok "India's old name" "$(grep -cxE 'Asia/(Calcutta|Kolkata)' $D/tz),$(TZ=$(cat $D/tz) date +%z)" 1,+0530
 mkdir -p /t/zones/Europe; touch /t/zones/Europe/Kiev; VPNSYNC_ZONES=/t/zones $U limit phone --daily 5GB --tz Europe/Kyiv >/dev/null; ok "a new name on an old system" "$(cat $D/tz)" Europe/Kiev
 fresh; out=$($U limit phone --daily 5GB --tz Mars/Base 2>&1); ok "one nobody knows is said" "$(grep -c "doesn't know the time zone 'Mars/Base'" <<< "$out"),$(ls $D | grep -c '^tz$')" 1,0
+mkdir -p /t/zones/Asia; touch /t/zones/Asia/Kolkata; echo Asia/Calcutta > $D/tz; VPNSYNC_ZONES=/t/zones $U collect; ok "one that a backup brought from another system" "$(cat $D/tz)" Asia/Kolkata
 # a full disk (nothing can be written to a file): what's there stays
 same() { [[ "$(cat "$1")" == "$(cat "$2")" ]] && echo same; }
 full() { (trap "" XFSZ; ulimit -f 0; "$@") >/dev/null 2>&1 || true; }

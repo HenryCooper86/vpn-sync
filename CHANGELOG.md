@@ -12,7 +12,8 @@ from looking for what breaks when an answer is lost, a disk is full, or two thin
   so now.
 - **Mac:** removing or adding a device is done on the server you confirmed it for, also when you look at another one before a
   sync has ended. It could reach the other server.
-- **Android, Windows, Linux:** leaving the app no longer cuts a change half way, such as a guest pass without its last day.
+- **Android, Windows, Linux:** leaving the app doesn't cut a change half way any more, such as a guest pass without its last
+  day. (Android can still stop an app in the background by itself: stay in it until a change is done.)
 - **Lost connections:** the apps and the command say when it isn't known whether something was done, and look again, in
   place of calling it done or failed.
 - **Two syncs at once** wait for each other. An older one could put a device's old keys back over its new ones.
@@ -20,7 +21,8 @@ from looking for what breaks when an answer is lost, a disk is full, or two thin
 - **Paused devices** stay without internet while a server restarts; before, they had it for about 20 seconds.
 - **A VPN you stopped** stays stopped when a device is paused or added.
 - **Hours and daily limits** follow your time zone on Ubuntu 24.04 and Debian 13 too when your computer uses an older name
-  for it, such as Asia/Calcutta or Europe/Kiev.
+  for it, such as Asia/Calcutta or Europe/Kiev. If that is you, set one limit or last day again after the update: the
+  server didn't keep the zone before.
 - **Alerts** also come when the data counter of the add-ons fails. WireGuard's QR codes follow a changed port. Two devices
   can't have names that differ only in capitals.
 

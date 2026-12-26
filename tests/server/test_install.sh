@@ -45,7 +45,7 @@ X
 	[[ $fails -eq 0 ]]; exit
 fi
 cd "$(dirname "$0")/../.." || exit 1
-T=vpnsync-install
+T=vpnsync-install${INSTALL_T:+-$INSTALL_T}          # (INSTALL_T: another name, to run several of these at once)
 [[ $# -gt 0 ]] || set -- debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 almalinux:9 almalinux:10 rockylinux/rockylinux:9 rockylinux/rockylinux:10 fedora quay.io/centos/centos:stream9 quay.io/centos/centos:stream10
 trap 'docker rm -f $T-srv >/dev/null 2>&1' EXIT
 rc=0

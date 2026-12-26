@@ -6410,10 +6410,43 @@ class LostAnswers(CLI_):
 
     def test_a_dead_syncs_lock_is_taken_over(self):
         self.server("tokyo"); self.ssh(self.profiles({"phone": "x"})); d = self.conf + "/tokyo.syncing"; os.mkdir(d)
-        gone = subprocess.Popen(["true"]); gone.wait(); self.put(d + "/pid", "%d\n" % gone.pid)
+        gone = subprocess.Popen(["true"]); gone.wait(); self.put(d + "/pid", "%d some time\n" % gone.pid)
         rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(d))
-        os.mkdir(d); self.put(d + "/pid", "%d\n" % os.getpid())
-        rc, out = self.run_cli("tokyo", more={"VPNSYNC_SYNC_WAIT": "2"}); self.assertNotEqual(rc, 0); self.assertIn("another sync of tokyo", out); shutil.rmtree(d)
+        # that number is another program's by now
+        os.mkdir(d); self.put(d + "/pid", "%d Thu Jan 1 00:00:00 1970\n" % os.getpid())
+        rc, out = self.run_cli("tokyo", more={"VPNSYNC_SYNC_WAIT": "2"}); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(d))
+
+    def test_a_sync_that_goes_on_after_its_command_was_killed(self):
+        """The Mac app stops a command by its process alone; the sync in it goes on. The next one waits for that."""
+        self.server("tokyo"); self.ssh(self.profiles({"phone": "OLD"})); self.assertEqual(self.run_cli("tokyo")[0], 0); began = self.home + "/began"
+        old = os.path.join(self.tmp.name, "old.tgz"); shutil.copy(os.path.join(self.tmp.name, "p.tgz"), old)
+        a = self.start("tokyo", path=self.slow("ssh", 'case "$*" in *vpn-export-profiles*) touch "%s"; cat "%s"; sleep 4; exit 0;; esac\nexec "%s/ssh" "$@"\n' % (began, old, FAKE)))
+        for _ in range(200):
+            if os.path.exists(began): break
+            time.sleep(.05)
+        rc, out = self.run_cli("tokyo", more={"VPNSYNC_SYNC_WAIT": "2"}); self.assertNotEqual(rc, 0); self.assertIn("another sync of tokyo", out)
+        a.kill()
+        self.ssh([["vpn-rekey", 0, "REKEYED=phone\n"]] + self.profiles({"phone": "NEW"}))
+        rc, out = self.run_cli("rekey", "tokyo", "phone"); self.assertEqual(rc, 0, out); a.communicate(timeout=50); time.sleep(1)
+        self.assertIn("NEW", self.get(self.home + "/Desktop/tokyo-203.0.113.1/WireGuard/phone.conf")); self.assertFalse(os.path.exists(self.conf + "/tokyo.syncing"))
+
+    def test_a_settings_folder_that_cant_be_written(self):
+        self.server("tokyo"); self.ssh(self.profiles({"phone": "x"})); self.assertEqual(self.run_cli("tokyo")[0], 0)
+        p = self.slow("mkdir", 'case "$*" in *.syncing) exit 1;; esac\nexec /bin/mkdir "$@"\n'); t = time.time()
+        r = self.start("tokyo", path=p); out = r.communicate(timeout=50)[0]; self.assertNotEqual(r.returncode, 0); self.assertIn("couldn't write in", out); self.assertLess(time.time() - t, 20)
+
+    def test_the_vpns_own_address_may_be_another_servers(self):
+        """This Mac is connected to another server, which answers at 10.8.0.1 with its own key: no alarm about this one's."""
+        self.server("tokyo"); p = self.slow("ssh", 'case "$*" in *@10.*) echo "Host key verification failed." >&2;; esac; exit 255\n')
+        for a in (("--check", "tokyo"), ("doctor", "tokyo")):
+            r = self.start(*a, path=p); out = r.communicate(timeout=50)[0]; self.assertNotEqual(r.returncode, 0, out); self.assertNotIn("another SSH host key", out)
+
+    def test_subscriptions_tried_again_after_a_lost_answer(self):
+        self.server("tokyo", region="ap-northeast-1"); shut, both = {"portStates": [rule("tcp", 22)]}, {"portStates": [rule("tcp", 22), rule("tcp", 80), rule("tcp", 8446)]}
+        self.aws({"get-instance-port-states": [shut] * 2 + [both]}); self.ssh([["vpn-sub status", 0, "SUB\toff\n"], ["vpn-sub enable", 255, ""]])
+        self.assertNotEqual(self.run_cli("sub", "tokyo", "on", "--accept-tos")[0], 0)
+        self.aws({"get-instance-port-states": both}); self.ssh([["vpn-sub status", 0, "SUB\toff\n"], ["vpn-sub enable", 0, "SUB\ton\n"]])
+        rc, out = self.run_cli("sub", "tokyo", "on", "--accept-tos"); self.assertEqual(rc, 0, out); self.assertEqual(self.get(self.conf + "/tokyo.sub-ports").split(), ["80", "8446"])
 
     def test_ctrl_c_while_the_files_are_replaced(self):
         self.server("tokyo"); self.ssh(self.profiles({"phone": "x"})); self.assertEqual(self.run_cli("tokyo")[0], 0); d = self.home + "/Desktop/tokyo-203.0.113.1"

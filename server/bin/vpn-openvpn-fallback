@@ -168,7 +168,7 @@ enable)
 		[[ $rc -ne 0 ]] || return 0
 		set +e
 		take_out "$proto" "$port"
-		for i in "$bk"/files/*.path; do [[ -f "$i" ]] && cat "${i%.path}" > "$(cat "$i")"; done
+		for i in "$bk"/files/*.path; do [[ ! -f "$i" ]] || cmp -s "${i%.path}" "$(cat "$i")" || cat "${i%.path}" > "$(cat "$i")"; done
 		echo "vpn-openvpn-fallback: nothing changed" >&2
 	}
 	trap undo EXIT
@@ -202,8 +202,9 @@ enable)
 	if [[ $profiles -eq 1 ]]; then
 		mkdir -p "$bk/files"; i=0
 		while IFS= read -r f; do
-			i=$((i + 1)); cp -p "$f" "$bk/files/$i"; echo "$f" > "$bk/files/$i.path"
-			add_remote "$f" "$proto" "$port" && n=$((n + 1))
+			i=$((i + 1)); cp -p "$f" "$bk/files/$i" && echo "$f" > "$bk/files/$i.path" || { rm -f "$bk/files/$i.path"; die "couldn't keep a copy of $f (is the disk full?)"; }
+			if add_remote "$f" "$proto" "$port"; then n=$((n + 1))
+			elif ! grep -qxF "$MARK" "$f"; then rm -f "$f.vpnsync-new"; die "couldn't write $f (is the disk full?)"; fi
 		done < <(profile_files)
 	fi
 	trap - EXIT

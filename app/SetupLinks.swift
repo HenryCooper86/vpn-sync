@@ -285,10 +285,12 @@ struct GuestPassSheet: View {
         let device = cleanName
         working = true; error = nil
         stepText = String(localized: "Creating \(device)…")
+        let had = await hasProfiles(device)
         if let err = await m.changeDevices(adding: true, [device], on: server) {
             working = false; error = err
-            // (made all the same, though not on every VPN: whether to keep it is yours to say)
-            if await hasProfiles(device) { missing = GuestRule.all(capGB: capGB); createdName = device }
+            // (made all the same, though not on every VPN: whether to keep it is yours to say. Not a device that was there
+            // before, whose profiles may have come with this very sync)
+            if !had, !m.addRefused, await hasProfiles(device) { missing = GuestRule.all(capGB: capGB); createdName = device }
             return
         }
         await finish(device, GuestRule.all(capGB: capGB))

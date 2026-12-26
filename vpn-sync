@@ -616,7 +616,7 @@ ask_hidden() {
 	printf '%s' "$2" >&2; IFS= read -r "$1" || true
 	stty "$TTY_WAS"; TTY_WAS=""; echo >&2
 }
-cleanup() { [ -z "${ADDING:-}" ] || server_add_undo; [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; }
+cleanup() { [ -z "${ADDING:-}" ] || server_add_undo; [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; [ -z "${SYNC_LOCK:-}" ] || ! sync_mine || rm -rf "${SYNC_LOCK:?}"; }
 trap cleanup EXIT
 ensure_config_dir() {
 	mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
@@ -3397,7 +3397,9 @@ connect() {
 			if ssh_run "$mode" "$addr" true </dev/null 2>"$errf"; then
 				info "ok"; VIA_MODE="$mode" VIA_ADDR="$addr" CONNECT_KEY=""; rm -f "$errf"; return 0
 			fi
-			if grep -qE 'HOST IDENTIFICATION HAS CHANGED|Host key verification failed' "$errf"; then CONNECT_KEY="$what"; info "another host key"
+			if grep -qE 'HOST IDENTIFICATION HAS CHANGED|Host key verification failed' "$errf"; then
+				# (at the VPN's own address it's whichever server this computer is connected to that answers)
+				case " $S_TUNNELS " in *" $addr "*) info "another server" ;; *) CONNECT_KEY="$what"; info "another host key" ;; esac
 			else info "no answer"; fi
 		done
 	done
@@ -3559,27 +3561,44 @@ check_profiles() {
 }
 
 # One sync of a server at a time, from the download until the files are in place: with two, the one that asked first could
-# put a device's old keys back over its new ones. A folder that only one can make, with the process that has it in it;
-# STAGES takes it away, however this ends. One that a program which died left behind is taken over.
-sync_dead() { # sync_dead DIR: whoever made it is gone
-	local pid; pid=$(cat "$1/pid" 2>/dev/null) || pid=""
-	if [[ "$pid" =~ ^[0-9]+$ ]]; then ! kill -0 "$pid" 2>/dev/null; else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; fi
+# put a device's old keys back over its new ones. A folder that only one can make, with who has it in it: cleanup takes it
+# away, however this ends. One that a program which died left behind is taken over.
+SYNC_LOCK="" SYNC_ME=""
+# sync_who PID: that process and when it began, so that a number used again isn't taken for it
+sync_who() {
+	if [ -r "/proc/$1/stat" ]; then echo "$1 $(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)"
+	else echo "$1 $(TZ=UTC0 LC_ALL=C ps -p "$1" -o lstart= 2>/dev/null | tr -s ' ')"; fi
 }
+sync_dead() { # sync_dead DIR: whoever made it is gone
+	local who; who=$(cat "$1/pid" 2>/dev/null) || who=""
+	if [[ "$who" =~ ^([0-9]+)\ . ]]; then ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || [ "$(sync_who "${BASH_REMATCH[1]}")" != "$who" ]
+	else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; fi
+}
+sync_mine() { [ -n "$SYNC_LOCK" ] && [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$SYNC_ME" ]; }
+# sync_lock: 1 when another sync goes on for too long, 2 when the folder for it can't be made
 sync_lock() {
-	local d="$CONFIG_DIR/$S_NAME.syncing" n=0 old
+	local d="$CONFIG_DIR/$S_NAME.syncing" n=0 no=0 old pid
 	until mkdir "$d" 2>/dev/null; do
-		if [ -d "$d" ] && sync_dead "$d"; then
-			# (under a name of its own it's looked at again: it may be the new one of whoever was quicker, which goes back)
-			old="$d.old.$$"
-			if mv "$d" "$old" 2>/dev/null; then
-				if sync_dead "$old"; then rm -rf "${old:?}"; else mv "$old" "$d" 2>/dev/null || true; fi
-				continue
+		if [ -d "$d" ]; then
+			no=0
+			if sync_dead "$d"; then
+				# (under a name of its own it's looked at again: it may be the new one of whoever was quicker, which goes back)
+				old="$d.old.$$"
+				if mv "$d" "$old" 2>/dev/null; then
+					if sync_dead "$old"; then rm -rf "${old:?}"; else mv "$old" "$d" 2>/dev/null || true; fi
+					continue
+				fi
 			fi
-		fi
+		else no=$((no + 1)); [ $no -le 5 ] || return 2; fi
 		n=$((n + 1)); [ $n -le "${VPNSYNC_SYNC_WAIT:-240}" ] || return 1
 		sleep 0.5
 	done
-	STAGES+=("$d"); echo $$ > "$d/pid"
+	# this very process: a sync runs in a subshell, which goes on when the command it belongs to is killed ($$ is that one's)
+	# shellcheck disable=SC2016
+	if ! { sh -c 'echo $PPID' > "$d/new" && read -r pid < "$d/new"; } 2>/dev/null; then rm -rf "${d:?}"; return 2; fi
+	SYNC_ME=$(sync_who "$pid")
+	if ! { echo "$SYNC_ME" > "$d/new" && mv "$d/new" "$d/pid"; } 2>/dev/null; then rm -rf "${d:?}"; return 2; fi
+	SYNC_LOCK="$d"
 }
 
 sync_server() {
@@ -3644,7 +3663,9 @@ sync_server() {
 		[ -z "$opt_remove" ] || two_after remove $opt_remove
 	fi
 
-	sync_lock || { info "  ! another sync of $S_NAME is still going on; try again in a moment"; return 1; }
+	local lrc=0; sync_lock || lrc=$?
+	if [ $lrc -eq 2 ]; then info "  ! couldn't write in $CONFIG_DIR (is the disk full?), so the profiles here are as they were"; return 1; fi
+	[ $lrc -eq 0 ] || { info "  ! another sync of $S_NAME is still going on; try again in a moment"; return 1; }
 	[ ! -d "$dest" ] || old_dir=""          # (the one before this may have renamed it)
 	fetch_profiles || { info "  ! could not download profiles"; return 1; }
 	local stage="$FETCHED"
@@ -3678,6 +3699,7 @@ sync_server() {
 		rm -rf "$fresh" 2>/dev/null || true
 		info "  ! couldn't save the profiles in $dest; the old ones are kept"; return 1
 	fi
+	if ! sync_mine; then rm -rf "$fresh" 2>/dev/null || true; info "  ! another sync of $S_NAME took over; its profiles stay"; return 1; fi
 	# the old ones step aside and the new ones take their place; Ctrl-C waits until that's done
 	if ! k=$( trap '' INT TERM HUP
 		mkdir "$fresh/old" || { echo "the profiles"; exit 1; }
@@ -6200,11 +6222,13 @@ if not said: print("Nothing: no message and no address to ask at.")' <<< "$OUT"
 				[ -z "$mine" ] || printf '%s\n' "$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null)$mine" > "$CONFIG_DIR/$name.sub-ports"
 				return 0
 			fi
-			# only the ports opened here are closed again: TCP 80 may serve something else
+			# only the ports opened here are closed again: TCP 80 may serve something else. (With it off, what's in the record was
+			# opened by a try whose answer was lost)
+			mine=$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null) || mine=""
 			if [ -n "$S_PROVIDER" ]; then
 				for p in 80 8446; do
 					if fw_open_port tcp $p subscriptions && [ $FW_OPENED_PORT -eq 1 ]; then mine="$mine $p"; info "  $(fw_name): opened TCP $p"
-					else info "  $(fw_name): TCP $p was already allowed (or couldn't be changed)"; fi
+					else case " $mine " in *" $p "*) ;; *) info "  $(fw_name): TCP $p was already allowed (or couldn't be changed)" ;; esac; fi
 				done
 			else info "  allow TCP 80 and 8446 in $name's provider firewall first"; fi
 			local erc=0; remote "${sudo}/usr/local/sbin/vpn-sub enable $name --accept-tos" </dev/null 2>&1 | prefix_stream || erc=$?
@@ -6214,6 +6238,7 @@ if not said: print("Nothing: no message and no address to ask at.")' <<< "$OUT"
 			fi
 			if [ $erc -ne 0 ]; then
 				for p in $mine; do fw_close_port tcp "$p" || true; done
+				rm -f "$CONFIG_DIR/$name.sub-ports"
 				die "subscriptions aren't on for $name"
 			fi
 			printf '%s\n' "$mine" > "$CONFIG_DIR/$name.sub-ports" ;;

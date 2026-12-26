@@ -330,6 +330,8 @@ final class Model: ObservableObject {
     /// The Desktop read is taking long: probably waiting for the user to allow access.
     @Published var desktopWaiting = false
     var recovering: Set<String> = []
+    /// The server turned the last addition down whole (the name is taken): what's there by that name is another device.
+    private(set) var addRefused = false
     /// The servers whose background sync something waits for, the first one first.
     @Published private(set) var waitingFor: [String] = []
     var overageGuardRunning: Set<String> = []
@@ -583,6 +585,7 @@ final class Model: ObservableObject {
         let marker = adding ? "added device: " : "removed device: "
         let done = lines.filter { $0.hasPrefix(marker) }.map { String($0.dropFirst(marker.count)) }
         // the server's own warnings: a step that failed, or the IKEv2 leftover that can't be revoked from here
+        addRefused = adding && lines.contains("server: nothing was created")
         let warnings = lines.filter { l in l.hasPrefix("server: ") && ["failed", "couldn't", "IKEv2"].contains { l.contains($0) } }
             .map { String($0.dropFirst(8).drop { $0 == "!" || $0 == " " }) }
         if here {

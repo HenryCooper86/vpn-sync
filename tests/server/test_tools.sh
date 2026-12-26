@@ -466,6 +466,12 @@ vpn-set-port wireguard 51999 >/dev/null 2>&1; ok "WireGuard's QR codes follow it
 printf 'remote 203.0.113.9 1194\n%s\nremote 203.0.113.9 443 tcp\nserver-poll-timeout 10\nkey\n' "$MARK" > /run/x.ovpn; chmod 640 /run/x.ovpn; cp /run/x.ovpn /run/x.was
 (trap '' XFSZ; ulimit -f 0; del_remote /run/x.ovpn) 2>/dev/null; echo "$?,$(cmp -s /run/x.ovpn /run/x.was && echo same)"; rm -f /run/x.ovpn.vpnsync-new; del_remote /run/x.ovpn; echo "$?,$(paste -sd' ' /run/x.ovpn),$(stat -c %a /run/x.ovpn)" ) > /run/x.out
 ok "a full disk leaves a profile whole" "$(paste -sd';' /run/x.out)" "2,same;0,remote 203.0.113.9 1194 key,640"
+# the disguise renewed while the disk is full: its keys stay (nothing is put back from half a copy)
+( set +eu; mkdir -p /run/awg /run/awgtmp; cd /run; D=/run/awg ADDON_DIR=/run/awg ID=amneziawg; { echo '{"private": "THE KEY", "settings": {"S3": 24}}'; head -c 60000 /dev/zero | tr '\0' ' '; } > $D/config2.json; echo keys > $D/awg1.conf; cp $D/config2.json /run/c.was
+side() { CONF=$D/config2.json WG=$D/awg1.conf HELD=$D/held; }; strong_on() { true; }; awg_state() { return 1; }; awg_start() { true; }; write_profiles() { true; }
+eval "$(sed -n '/^strong_old()/p; /^strong_renew()/,/^)/p' $L/addons/amneziawg.sh)"
+export TMPDIR=/run/awgtmp; (trap '' XFSZ; ulimit -f 8; strong_renew) >/dev/null 2>&1; echo "$?,$([[ "$(cat $D/config2.json)" == "$(cat /run/c.was)" ]] && echo same),$(ls /run/awgtmp | wc -l)" ) > /run/x.out
+ok "a full disk leaves the disguise's keys" "$(cat /run/x.out)" "1,same,0"
 # a stopped Xray or add-on stays stopped when a device changes; one that failed is started again
 ( set +eu; eval "$(sed -n '/^again()/p' /usr/local/sbin/vpn-reality; sed -n '/^sb_again()/,/^}/p' $L/singbox.sh)"; restart() { echo -n started; }; sb_restart() { echo -n started; }; sb_dir() { echo /run; }; SB_BIN=true
 for s in inactive active failed; do eval "systemctl() { echo $s; }"; echo "$s:$(again):$(sb_again tuic udp 1)"; done ) > /run/x.out

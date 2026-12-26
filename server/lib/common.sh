@@ -856,7 +856,9 @@ change_users() {
 	(
 		trap '' INT TERM HUP PIPE
 		local bk out rc=0
-		bk=$(mktemp -d); cp -p "$conf" "$bk/conf"; [[ ! -f "$held" ]] || cp -p "$held" "$bk/held"
+		# (without a whole copy nothing is changed: it's what is put back)
+		bk=$(mktemp -d) || exit 1
+		cp -p "$conf" "$bk/conf" && { [[ ! -f "$held" ]] || cp -p "$held" "$bk/held"; } || { rm -rf "${bk:?}"; echo "couldn't keep a copy of $conf (is the disk full?); nothing was changed" >&2; exit 1; }
 		if ! out=$(link_users "$@"); then rc=1
 		elif [[ "$out" == changed ]] && ! $restart; then
 			cp -p "$bk/conf" "$conf"

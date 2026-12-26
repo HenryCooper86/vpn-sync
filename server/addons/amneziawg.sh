@@ -357,8 +357,8 @@ awg_apply() {
 # change_peers OP NAME...: and everything is put back when the interface doesn't take it
 change_peers() (
 	trap '' INT TERM HUP PIPE          # (nobody is left half suspended)
-	bk=$(mktemp -d); rc=0
-	for f in "$CONF" "$WG" "$HELD"; do [[ ! -f "$f" ]] || cp -p "$f" "$bk/"; done
+	bk=$(mktemp -d) || exit 1; rc=0
+	for f in "$CONF" "$WG" "$HELD"; do [[ ! -f "$f" ]] || cp -p "$f" "$bk/" || { rm -rf "${bk:?}"; echo "couldn't keep a copy of AmneziaWG's settings (is the disk full?); nothing was changed" >&2; exit 1; }; done
 	if ! out=$(awg_state "$@"); then rc=1
 	elif [[ "$out" == changed ]] && ! awg_apply; then
 		for f in "$CONF" "$WG" "$HELD"; do if [[ -f "$bk/${f##*/}" ]]; then cp -p "$bk/${f##*/}" "$f"; else rm -f "$f"; fi; done
@@ -572,8 +572,10 @@ strong_old() { strong_on && ! grep -q '"HeaderProtectionKey"' "$D/config2.json";
 # the standard one goes on working for them meanwhile. When it doesn't start with them, all is put back
 strong_renew() (
 	strong_old || exit 0
-	side 2; bk=$(mktemp -d); for f in "$CONF" "$WG" "$HELD" "$D/seen"; do [[ ! -f "$f" ]] || cp -p "$f" "$bk/"; done
-	undo() { trap '' INT TERM HUP PIPE; trap - EXIT; set +e; for f in "$CONF" "$WG" "$HELD" "$D/seen"; do [[ ! -f "$bk/${f##*/}" ]] || cp -p "$bk/${f##*/}" "$f"; done
+	# (without a whole copy nothing is touched: on a full disk the keys would be put back from half of one)
+	side 2; bk=$(mktemp -d) || exit 1
+	for f in "$CONF" "$WG" "$HELD" "$D/seen"; do [[ ! -f "$f" ]] || cp -p "$f" "$bk/" || { rm -rf "${bk:?}"; echo "couldn't keep a copy of the disguise's settings (is the disk full?); nothing was changed" >&2; exit 1; }; done
+	undo() { trap '' INT TERM HUP PIPE; trap - EXIT; set +e; for f in "$CONF" "$WG" "$HELD" "$D/seen"; do [[ ! -f "$bk/${f##*/}" ]] || cmp -s "$bk/${f##*/}" "$f" || { cp -p "$bk/${f##*/}" "$f.new" && mv "$f.new" "$f"; }; done
 		side 2; awg_start >/dev/null 2>&1; side 1; write_profiles >/dev/null 2>&1; rm -rf "${bk:?}"; }
 	trap undo EXIT; trap 'exit 130' INT TERM HUP PIPE
 	awg_state renew >/dev/null || exit 1

@@ -69,7 +69,10 @@ class Notify(unittest.TestCase):
             real(path, d)
         self.m.save = full; self.unit("failed", "failed")
         self.assertEqual(sum(len(self.check()) for _ in range(4)), 1)                         # told, once
-        self.m.save = real; self.assertEqual(self.check(), []); self.assertFalse(os.path.exists(self.m.SPARE))
+        # with room again: a change made before the next look isn't undone by it
+        self.assertTrue(os.path.exists(self.m.SPARE)); self.m.save = real; self.m.probe = lambda *_: True
+        self.assertEqual(self.m.main(["watch", "osaka", "203.0.113.2", "22"]), 0); self.assertFalse(os.path.exists(self.m.SPARE))
+        self.assertEqual(self.check(), []); self.assertIn("osaka", self.m.load(self.m.STATE)["watch"]); self.m.main(["unwatch", "osaka"])
         self.unit("active"); self.assertEqual(sum(len(self.check()) for _ in range(3)), 1)
 
     def test_quiet_when_nothing_happens(self):

@@ -122,8 +122,21 @@ case "${1:-}" in
 	*) exec 9> "$DIR/.lock"; flock -w 50 9 || { echo "vpn-usage is busy; try again" >&2; exit 75; } ;;
 esac
 (umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS" "$GUESTS" "$SEEN")
+# zone_here NAME: the name this system has for that time zone. Newer Ubuntu and Debian leave the old names out (a Mac in
+# India says Asia/Calcutta), older ones don't know the new ones (Europe/Kyiv): the file "zones" has both, "old new"
+zone_here() {
+	local z
+	while IFS= read -r z; do [[ ! -f "${VPNSYNC_ZONES:-/usr/share/zoneinfo}/$z" ]] || { echo "$z"; return 0; }; done < <(echo "$1"
+		awk -v n="$1" '{ to[$1]=$2; all[NR]=$1 } END { t=(n in to) ? to[n] : n; print t; for (i=1; i<=NR; i++) if (to[all[i]]==t) print all[i] }' "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/zones" 2>/dev/null)
+	return 1
+}
 # days and months follow the owner's time zone (set by "limit --tz", e.g. from the Mac)
-if [[ -s "$DIR/tz" ]]; then TZ=$(cat "$DIR/tz"); export TZ; fi
+if [[ -s "$DIR/tz" ]]; then
+	TZ=$(cat "$DIR/tz")
+	# (one from a backup of another system: without a file for it, everything would go by UTC, unsaid)
+	if z=$(zone_here "$TZ") && [[ "$z" != "$TZ" ]]; then TZ="$z"; (umask 077; echo "$z" > "$DIR/tz.new") && mv "$DIR/tz.new" "$DIR/tz" || rm -f "$DIR/tz.new"; fi
+	export TZ
+fi
 
 clock() { # (all from one look at the clock, so that midnight can't fall between two)
 	read -r TODAY NOW DOW HM < <(date '+%F %s %u %H:%M')
@@ -797,14 +810,6 @@ change() { # change suspend|unsuspend NAME...
 	return $ok
 }
 
-# zone_here NAME: the name this system has for that time zone. Newer Ubuntu and Debian leave the old names out (a Mac in
-# India says Asia/Calcutta), older ones don't know the new ones (Europe/Kyiv): the file "zones" has both, "old new"
-zone_here() {
-	local z
-	while IFS= read -r z; do [[ ! -f "${VPNSYNC_ZONES:-/usr/share/zoneinfo}/$z" ]] || { echo "$z"; return 0; }; done < <(echo "$1"
-		awk -v n="$1" '{ to[$1]=$2; all[NR]=$1 } END { t=(n in to) ? to[n] : n; print t; for (i=1; i<=NR; i++) if (to[all[i]]==t) print all[i] }' "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/zones" 2>/dev/null)
-	return 1
-}
 set_tz() { # set_tz Area/City: days and months follow it from now on
 	local z
 	if [[ "$1" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && z=$(zone_here "$1"); then
