@@ -8,7 +8,7 @@ On a Mac and on Linux. On Linux the stand-ins are those of what Linux has instea
 notify-send and systemctl; what is about the Mac's own apps is skipped there (the skips say so), and class Linux has the tests
 of what only Linux does.
 """
-import bisect, codecs, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shutil, signal, struct, subprocess, sys, tempfile, termios, time, unittest
+import bisect, codecs, datetime, fcntl, ipaddress, json, os, pty, random, re, select, shlex, shutil, signal, struct, subprocess, sys, tempfile, termios, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform.startswith("linux")
@@ -6328,6 +6328,18 @@ class Linux(CLI_):
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync %s, with server tools 1.7.0\n" % MINE, out)
         rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
         self.assertFalse(os.path.exists(self.conf + "/secrets"))
+
+
+class KnownWords(unittest.TestCase):
+    """What the command looks for in a server's tool, to know that it's new enough, is in the tool as it is here."""
+    def test_every_one_is_there(self):
+        src = open(CLI, encoding="utf-8").read(); server = os.path.join(HERE, "..", "server", "bin"); seen = 0
+        for m in re.finditer(r'''remote "(?:[^"\\]|\\.)*?grep (-q[^"]*?) /usr/local/sbin/([a-z-]+)[^"]*"''', src):
+            line = src[:m.start()].count("\n") + 1; seen += 1
+            self.assertNotIn("$", m.group(1), "vpn-sync:%d: words that aren't known here can't be checked" % line)
+            r = subprocess.run("grep %s %s" % (m.group(1), shlex.quote(os.path.join(server, m.group(2)))), shell=True)
+            self.assertEqual(r.returncode, 0, "vpn-sync:%d: %s isn't in server/bin/%s, so every server is too old" % (line, m.group(1), m.group(2)))
+        self.assertGreater(seen, 10)
 
 
 class LostAnswers(CLI_):
