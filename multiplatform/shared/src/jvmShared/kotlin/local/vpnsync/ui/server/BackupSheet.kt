@@ -50,10 +50,10 @@ internal class BackupModel(val store: Store, val server: String, val care: Serve
         if (making || problem != null) return
         making = true; error = null
         val p = pass
-        store.launchCareWork {
+        store.launchChange {
             try {
                 val made = care.backup(server, p, store)
-                if (closed) return@launchCareWork
+                if (closed) return@launchChange
                 file = made; pass = ""; again = ""
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (!closed) error = said(e) } finally { making = false }
         }

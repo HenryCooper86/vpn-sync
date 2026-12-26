@@ -35,6 +35,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.builtins.ListSerializer
 import local.vpnsync.Strings
 import local.vpnsync.cloud.CloudInstance
@@ -231,6 +232,11 @@ class Store(
     /** In the background (Android: the activity stopped): nothing's live, and the profiles were deleted. */
     var inBackground: Boolean by mutableStateOf(false)
         private set
+    /** How many changes run now ([changing]). Reading and the live views don't count. */
+    private var changes = 0
+    /** The app isn't in front, or locked: no live view starts, and what a running change still has open closes with its end. */
+    internal var quiet = false
+        private set
     /** end() was called: no connection is made any more. */
     var ended = false
         private set
@@ -312,24 +318,28 @@ class Store(
      * The open connection to a server: through its jump server first when it has one (such servers usually don't
      * answer SSH from outside), then its last known IP, then its configured host; at each of them the normal SSH port,
      * then the second one (the one that worked last on this network first). A host key that doesn't match the pinned
-     * one stops right there.
+     * one stops right there. Under the lock there is none, except for the steps of a change ([changing]).
      */
     suspend fun connection(name: String): ServerConnection = withContext(main) {
-        if (locked || ended) throw SSHError.Closed
+        val step = currentCoroutineContext()[ChangeStep] != null
+        if (locked && !step || ended) throw SSHError.Closed
         connections[name]?.let { if (it.isActive) return@withContext it }
         val t = connecting[name] ?: startOpening(name)
         val c = opened(t)
-        if (locked || ended || !c.isActive) throw SSHError.Closed
+        if (locked && !step || ended || !c.isActive) throw SSHError.Closed
         c
     }
 
-    /** One opening per server: who asks meanwhile waits for it. disconnect() gives up on it. */
+    /**
+     * One opening per server: who asks meanwhile waits for it. disconnect() gives up on it. It may be a change's as well as
+     * a live view's, so it counts as a step itself (for its jump server), and goes on under the lock while a change runs.
+     */
     private fun startOpening(name: String): Deferred<ServerConnection> {
         lateinit var t: Deferred<ServerConnection>
-        t = scope.async(start = CoroutineStart.LAZY) {
+        t = scope.async(ChangeStep, start = CoroutineStart.LAZY) {
             try {
                 val c = open(name)
-                if (locked || ended || connecting[name] !== t) { c.close(); throw SSHError.Closed }      // disconnected meanwhile
+                if (locked && changes == 0 || ended || connecting[name] !== t) { c.close(); throw SSHError.Closed }      // disconnected meanwhile
                 connections[name] = c
                 c
             } finally {
@@ -503,20 +513,47 @@ class Store(
         throw StoreError.Failed(if (r.tooOld(tool, command)) toolsTooOld(name) else r.reason(tool))
     }
 
+    // MARK: a change that's running
+
+    /**
+     * Runs a change of several steps as one that counts. When the app is left or locked meanwhile, the lock comes up at
+     * once and the live views stop, but this change's own steps keep their connections and may make new ones: cut off, a
+     * server tool stops halfway, or the steps after it are missing (a guest without its last day). With the end of the last
+     * change the connections close, unless the app is back and open by then. Reading isn't a change.
+     */
+    suspend fun <T> changing(what: suspend () -> T): T = withContext(main + ChangeStep) {
+        changes += 1
+        try { what() } finally {
+            changes -= 1
+            if (changes == 0 && (quiet || locked)) closeConnections()
+        }
+    }
+
+    /** The same in a job of its own, for a button: what went wrong is said in a toast. */
+    internal fun launchChange(what: suspend () -> Unit): Job = scope.launch {
+        try { changing(what) } catch (e: CancellationException) { throw e } catch (e: Exception) { show(said(e)) }
+    }
+
+    private fun closeConnections() {
+        for (n in connections.keys.toSet() + connecting.keys) disconnect(n)
+    }
+
     // MARK: lifecycle and lock
 
     /** The app is in front (Android onResume, the desktop window at start): unlock if it's locked, go live. */
     fun becameActive() {
         inBackground = false
+        quiet = false
         if (locked && promptOnActive) unlock()
         promptOnActive = false
         for (l in _live.values) l.start()
         clearShared()
+        toast?.let { clearToast(it) }
         networkChanged()
         keepVersionFresh()
     }
 
-    /** The app went to the background (Android onStop): everything closes, profiles go, and it locks. */
+    /** The app went to the background (Android onStop): everything closes (after a change that runs), profiles go, and it locks. */
     fun wentToBackground() {
         inBackground = true
         lockGeneration += 1
@@ -537,23 +574,24 @@ class Store(
 
     /**
      * The app is behind a screen of the system's that answers it (a file picker, a save screen, the unlock prompt):
-     * none of those needs a server, so the live views stop and the connections close, but nothing locks and the
-     * profiles stay (a save screen is saving one). [becameActive] starts it all again.
+     * none of those needs a server, so the live views stop and the connections close (after a change that runs), but
+     * nothing locks and the profiles stay (a save screen is saving one). [becameActive] starts it all again.
      */
     fun behindSystemScreen() = goQuiet()
 
     internal fun goQuiet() {
+        quiet = true
         for (t in stopPolls.values) t.cancel()
         stopPolls.clear()
         for (l in _live.values) l.stop()
-        for (n in connections.keys.toSet() + connecting.keys) disconnect(n)
+        if (changes == 0) closeConnections()
     }
 
     /** Asks the platform to unlock (biometrics, the screen lock); goes live when it did. */
     fun unlock() {
         if (demo) { locked = false; return }
         if (unlocking) return
-        if (!platform.canLock) { locked = false; return }       // nothing to unlock with
+        if (!platform.canLock) { unlocked(); return }       // nothing to unlock with
         val gen = lockGeneration
         unlocking = true
         scope.launch {
@@ -561,19 +599,32 @@ class Store(
             unlocking = false
             if (!ok && lockGeneration == gen) lockProblem = platform.unlockProblem
             if (!ok || lockGeneration != gen || inBackground) return@launch
-            locked = false
-            lockProblem = null
-            for (l in _live.values) l.start()
+            unlocked()
         }
     }
 
-    /** A one-line message at the bottom of the screen, long enough to read. */
+    private fun unlocked() {
+        locked = false
+        quiet = false
+        lockProblem = null
+        for (l in _live.values) l.start()
+        toast?.let { clearToast(it) }
+    }
+
+    /** A one-line message at the bottom of the screen, long enough to read: what a change says while the app is away waits for its return. */
     fun show(message: String) {
         toast = message
+        clearToast(message)
+    }
+
+    private var toastClock: Job? = null
+
+    private fun clearToast(message: String) {
         val seconds = maxOf(3.5, message.length / 18.0)
-        scope.launch {
+        toastClock?.cancel()
+        toastClock = scope.launch {
             delay((seconds * 1000).toLong())
-            if (toast == message) toast = null
+            if (toast == message && !inBackground && !locked) toast = null
         }
     }
 
@@ -605,6 +656,11 @@ class Store(
     internal fun demoServers(): List<ServerConfig> = DemoData.servers.map {
         ServerConfig(it.name, it.ip, "ubuntu", 22, it.jump, if (it.jump == null) null else "172.31.0.20", it.ip, "")
     }
+}
+
+/** In the context of a change's steps ([Store.changing]): they get a connection under the lock too. */
+private object ChangeStep : CoroutineContext.Element, CoroutineContext.Key<ChangeStep> {
+    override val key: CoroutineContext.Key<*> get() = this
 }
 
 private val serverList = ListSerializer(ServerConfig.serializer())

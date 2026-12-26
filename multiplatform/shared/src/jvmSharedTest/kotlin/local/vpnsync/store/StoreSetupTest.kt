@@ -221,6 +221,41 @@ class StoreSetupTest : StoreTest() {
         s.live["Tokyo"]!!.stop()
     }
 
+    /** Left while the tools are uploaded: the installer is started all the same, and followed once the app is back. */
+    @Test fun leftDuringTheUploadItIsStartedAllTheSame() = withBundle {
+        platform.prefs.setBool("checkNewVersions", false)
+        val s = tokyo()
+        s.lockEnabled = true
+        connector.takes = { if ("tar xzf" in it) 20_000L else 0L }
+        connector.answers["vpn-status"] = ok(status)
+        val srv = Server()
+        val r = s.startSetUp("Tokyo", SetupCommand.toolsOnly)
+        advanceTimeBy(5_000); runCurrent()
+        s.wentToBackground()
+        check("locked", s.locked, true)
+        advanceTimeBy(60_000); runCurrent()
+        check("started, not followed yet", srv.scripts.size to srv.follows.size, 1 to 0)
+        check("nothing open", connector.opened.all { it.closed }, true)
+        s.becameActive(); advanceTimeBy(2_000); runCurrent()
+        check("followed, and done", r.phase, SetupRun.Phase.Finished)
+        s.live["Tokyo"]!!.stop()
+    }
+
+    /** Left between the installer's end and the ports: they are read and said, and no live view starts behind the lock. */
+    @Test fun leftAtItsEndThePortsAreStillRead() = withBundle {
+        val s = tokyo()
+        s.lockEnabled = true
+        connector.takes = { if (it.endsWith("vpn-status")) 10_000L else 0L }
+        connector.answers["vpn-status"] = ok(status)
+        Server()
+        val r = s.startSetUp("Tokyo", SetupCommand.toolsOnly)
+        advanceTimeBy(5_000); runCurrent()
+        s.wentToBackground()
+        advanceTimeBy(60_000); runCurrent()
+        check("the ports", r.outcome?.ports?.size, 3)
+        check("nothing open", connector.opened.all { it.closed }, true)
+    }
+
     @Test fun anInstallerThatLeftNoExitCodeIsSaidAsSuch() = withBundle {
         val s = tokyo()
         val srv = Server()

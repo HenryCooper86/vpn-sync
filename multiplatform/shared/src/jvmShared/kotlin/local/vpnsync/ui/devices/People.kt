@@ -114,7 +114,7 @@ private fun PersonView(store: Store, server: String, person: String, live: Serve
 
     fun run(command: String, done: String, more: String = "") {
         busy = true
-        store.launchWork {
+        store.launchChange {
             try {
                 store.newTool(server, "vpn-usage", command, shellQuoted(person) + more)
                 store.show(done)
@@ -208,7 +208,7 @@ internal class AssignModel(val sheets: Sheets, val store: Store, val server: Str
         if (working) return
         val had = (live.usage?.people?.firstOrNull { it.name == who }?.devices ?: emptyList()).toSet()
         working = true; error = null
-        store.launchWork {
+        store.launchChange {
             try {
                 // the new ones first: a person with no devices left loses its limit and last day
                 for (d in (chosen - had).sorted()) store.newTool(server, "vpn-usage", "person", "${shellQuoted(d)} ${shellQuoted(who)}")

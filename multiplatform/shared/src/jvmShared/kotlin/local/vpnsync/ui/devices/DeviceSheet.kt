@@ -38,6 +38,7 @@ import local.vpnsync.model.prettyClientApp
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
+import local.vpnsync.store.awaitFront
 import local.vpnsync.store.followRelayed
 import local.vpnsync.store.reach
 import local.vpnsync.store.fetch
@@ -104,19 +105,19 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         if (files.none { it.url.extension == "conf" && it.addon == null } || AutoConnect.modes(live.kind(device)).isEmpty()) return null
         return {
             openAutoConnect(sheets, store, server, device, live) {
-                if (sub.state?.on == true) store.launchWork { setup.replaced(device, server, store) }
+                if (sub.state?.on == true) store.launchChange { setup.replaced(device, server, store) }
             }
         }
     }
 
     fun setPaused(on: Boolean) {
         busy = true
-        store.launchWork { try { live.setPaused(device, on) } finally { busy = false } }
+        store.launchChange { try { live.setPaused(device, on) } finally { busy = false } }
     }
 
     fun clearLimit() {
         busy = true
-        store.launchWork {
+        store.launchChange {
             try {
                 store.newTool(server, "vpn-usage", "limit", "${shellQuoted(device)} --clear")
                 live.refreshUsage()
@@ -129,22 +130,26 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         rekeying = true
         store.launchWork {
             try {
-                var sent = false
-                try {
-                    store.reach(server)
-                    sent = true
-                    store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
-                    val left = store.followRelayed(server, listOf(device), rekey = true)
-                    store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
-                } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    // (they may have been made all the same: where it comes out of another server is said)
-                    val left = if (sent) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
-                    sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
+                store.changing {
+                    var sent = false
+                    try {
+                        store.reach(server)
+                        sent = true
+                        store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
+                        val left = store.followRelayed(server, listOf(device), rekey = true)
+                        store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        // (they may have been made all the same: where it comes out of another server is said)
+                        val left = if (sent) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
+                        sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
+                    }
+                    // what's there now, whichever way it went
+                    live.refreshDevices()
+                    live.refreshUsage()
                 }
-                // what's there now, whichever way it went
-                live.refreshDevices()
-                live.refreshUsage()
                 files = emptyList()
+                // (the new profiles hold keys: not on this device while the app is away or locked)
+                store.awaitFront()
                 loadFiles()
                 loadSubscription()
             } finally { rekeying = false }
@@ -153,7 +158,7 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
 
     fun remove() {
         busy = true
-        store.launchWork {
+        store.launchChange {
             try { if (live.remove(listOf(device))) sheets.close(me) } finally { busy = false }
         }
     }
@@ -176,7 +181,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
     val ready = !store.inBackground && !store.locked
     LaunchedEffect(ready) {
         if (!ready) { wasAway = true; return@LaunchedEffect }
-        if (wasAway && !m.loadingFiles && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
+        if (wasAway && !m.loadingFiles && !m.rekeying && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
         wasAway = false
     }
     BusyOverlay(m.busy || m.rekeying) {

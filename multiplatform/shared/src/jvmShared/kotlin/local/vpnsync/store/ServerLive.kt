@@ -199,7 +199,7 @@ class ServerLive internal constructor(val name: String, private val store: Store
     // MARK: running
 
     fun start() {
-        if (task != null || store.locked || store.ended) return
+        if (task != null || store.locked || store.quiet || store.ended) return
         state = state.copy().also { it.newBaseline() }
         // the device may be on another network now
         network += 1; reach = null; recheck += 1

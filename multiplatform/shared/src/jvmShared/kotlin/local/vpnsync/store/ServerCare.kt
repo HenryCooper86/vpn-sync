@@ -531,7 +531,7 @@ suspend fun Store.setGuard(s: String, keep: List<String>?): String? = withContex
 /** Read in the last 15 minutes. */
 private fun DataAllowance.freshAt(now: java.time.Instant): Boolean = java.time.Duration.between(updated, now).toMillis() <= freshReading.inWholeMilliseconds
 
-/** Runs [block] on the store's scope: what went wrong is said in a toast, as for every other piece of work. */
+/** Runs [block] on the store's scope, for reading: what went wrong is said in a toast. What changes a server goes through [Store.launchChange]. */
 internal fun Store.launchCareWork(block: suspend () -> Unit): kotlinx.coroutines.Job = scope.launch {
     try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { show(said(e)) }
 }

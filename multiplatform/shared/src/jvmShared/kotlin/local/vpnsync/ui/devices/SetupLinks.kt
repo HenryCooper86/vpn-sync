@@ -131,7 +131,7 @@ internal fun SubscriptionSection(store: Store, sub: DeviceSubscription, server: 
                         tr("Make a new address for %@?", device),
                         tr("The old address stops working at once. Apps that use it need the new one; what they already loaded keeps working."),
                         tr("Make New Address"),
-                    ) { store.launchWork { sub.rotate(device, server, store) } }
+                    ) { store.launchChange { sub.rotate(device, server, store) } }
                 }
             }
         }
@@ -249,7 +249,7 @@ internal fun SetupLinkSection(store: Store, setup: DeviceSetupLink, sub: DeviceS
                         tr("Take back %@'s setup link?", title),
                         tr("The link stops working at once. Profiles that were already downloaded keep working."),
                         tr("Take It Back"),
-                    ) { store.launchWork { setup.takeBack(device, server, store) } }
+                    ) { store.launchChange { setup.takeBack(device, server, store) } }
                 }
             }
         }
@@ -257,7 +257,7 @@ internal fun SetupLinkSection(store: Store, setup: DeviceSetupLink, sub: DeviceS
             row { MenuPicker(tr("Can be opened for"), listOf(1, 6, 24, 72, 168).map { it to span(it) }, hours) { hours = it } }
             row {
                 ActionRow(if (o == null) tr("Make Setup Link") else tr("Make a New One"), "wand.and.stars", enabled = !setup.working) {
-                    store.launchWork { setup.make(device, hours, server, store) }
+                    store.launchChange { setup.make(device, hours, server, store) }
                 }
             }
         }
@@ -316,7 +316,7 @@ internal class GuestPassModel(val sheets: Sheets, val store: Store, val server: 
     fun start() {
         if (working) return
         working = true            // from the tap on: a second tap doesn't make a second device
-        store.launchWork { create() }
+        store.launchChange { create() }
     }
 
     private suspend fun create() {
@@ -391,7 +391,7 @@ internal class GuestPassModel(val sheets: Sheets, val store: Store, val server: 
     fun removeIt() {
         val dev = created ?: return
         working = true
-        store.launchWork { try { if (live.remove(listOf(dev))) sheets.close(resultSheet) } finally { working = false } }
+        store.launchChange { try { if (live.remove(listOf(dev))) sheets.close(resultSheet) } finally { working = false } }
     }
 
     var created by mutableStateOf<String?>(null)
@@ -494,7 +494,7 @@ private fun GuestPassResult(m: GuestPassModel) {
                 m.missing.forEach { row { NoteRow(it.missing) } }
                 m.error?.let { row { NoteRow(it) } }
                 if (m.working) row { ProgressRow(m.stepText) }
-                row { ActionRow(tr("Set Again"), "arrow.clockwise", enabled = !m.working) { m.store.launchWork { m.finish(dev, m.missing) } } }
+                row { ActionRow(tr("Set Again"), "arrow.clockwise", enabled = !m.working) { m.store.launchChange { m.finish(dev, m.missing) } } }
                 row { ActionRow(tr("Remove %@", dev), "trash", destructive = true, enabled = !m.working) { m.removeIt() } }
             }
         }
@@ -604,7 +604,7 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
     fun start() {
         if (working) return
         working = true
-        store.launchWork { execute() }
+        store.launchChange { execute() }
     }
 
     private suspend fun execute() {

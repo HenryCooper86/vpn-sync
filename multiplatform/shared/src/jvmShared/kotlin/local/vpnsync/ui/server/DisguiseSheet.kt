@@ -200,7 +200,7 @@ private fun DeviceLine(store: Store, server: String, care: ServerCare, live: Ser
 private fun Choice(store: Store, server: String, care: ServerCare, d: ServerDisguise.Device, title: String, height: Int) {
     val sheets = LocalSheets.current
     val idle = care.disguiseBusy == null
-    fun change(stronger: Boolean) = store.launchCareWork { care.changeDisguise(d.name, stronger, server, store) }
+    fun change(stronger: Boolean) = store.launchChange { care.changeDisguise(d.name, stronger, server, store) }
     fun pick(stronger: Boolean) {
         if (d.stronger == stronger) return
         if (!stronger && d.seen != null) {
