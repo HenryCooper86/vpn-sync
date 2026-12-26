@@ -213,7 +213,7 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
 - **Two Servers in a Row** (`vpn-relay`): the first server passes the device's WireGuard packets on to the second one's
   port and has no key for them; the device's profile names the first and holds the second one's keys. A name that leads
   elsewhere is followed within a minute.
-- **Stronger Disguise** (`vpn-addon strong`): a second AmneziaWG interface with version 2's settings, beside the first.
+- **Stronger Disguise** (`vpn-addon strong`): a second AmneziaWG interface with version 3.1's settings (version 2's on a server from before 1.19 until it's renewed), beside the first.
 - **Choose Sites** (`vpn-sub sites`): rules in the Clash profile of one device's subscription, written by `lib/subrender.py`.
 - **Connect Automatically:** `vpn-sub invite --auto` makes a setup page with a configuration profile for WireGuard's app,
   with the on-demand rules in it (`lib/subauto.py`). Nothing on the server decides when a device connects.

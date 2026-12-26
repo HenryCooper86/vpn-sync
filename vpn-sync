@@ -191,8 +191,11 @@
 #                                         they connected with it. It runs beside the standard one
 #   vpn-sync disguise <server> stronger|standard DEVICE...
 #                                         these devices use the one or the other. The stronger one needs
-#                                         a new profile, and AmneziaVPN 4.8.12.9 or later; the profile a
-#                                         device has works until the new one is on it
+#                                         a new profile, and AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later; the
+#                                         profile a device has works until the new one is on it
+#   vpn-sync disguise <server> renew         networks learn to block a disguise: this gives the devices with the
+#                                         stronger one AmneziaWG's newest version of it (status says when
+#                                         there is one). Each needs its new profile, as above
 #   vpn-sync two-servers <server> [status]   devices that go through two servers in a row: in through this
 #                                         one, out through another. This one knows their address and not
 #                                         the sites, the other one the sites and not their address
@@ -3351,8 +3354,13 @@ geo_cmd() {
 
 # connect: sets VIA_MODE/VIA_ADDR (and VIA_PORT, VIA_JPORT) to the first route that answers with the pinned
 # key. Each address is tried on the usual SSH port and then, when there's one, on the second.
+CONNECT_KEY=""
+# other_key: what's said when an address (CONNECT_KEY) answered with a host key that isn't the pinned one, and none with that
+other_key() { echo "$CONNECT_KEY answers with another SSH host key than the one pinned for $S_NAME, so nothing was sent to it. If you installed $S_NAME anew, compare the fingerprint that \"vpn-sync server hostkey\" shows, then: vpn-sync server edit $S_NAME --hostkey-line 'ssh-ed25519 …'. If not, that address may belong to another computer now"; }
 connect() {
-	local forced="$1" cands="" c mode addr tried="" aws_ip="" jalt="" p ports what
+	local forced="$1" cands="" c mode addr tried="" aws_ip="" jalt="" p ports what errf
+	# (taken away here, not at the end: SSH_EXEC has none)
+	CONNECT_KEY=""; errf=$(mktemp "${TMPDIR:-/tmp}/vpn-sync.XXXXXX") || return 1
 	if [ -n "$forced" ]; then
 		cands="direct:$forced"
 	else
@@ -3386,13 +3394,15 @@ connect() {
 			VIA_PORT="$S_PORT" VIA_JPORT=""
 			if [ "$p" != usual ]; then if [ "$mode" = jump ]; then VIA_JPORT="$p"; else VIA_PORT="$p"; fi; fi
 			printf '  trying %-16s ' "$what"
-			if ssh_run "$mode" "$addr" true </dev/null 2>/dev/null; then
-				info "ok"; VIA_MODE="$mode" VIA_ADDR="$addr"; return 0
+			if ssh_run "$mode" "$addr" true </dev/null 2>"$errf"; then
+				info "ok"; VIA_MODE="$mode" VIA_ADDR="$addr" CONNECT_KEY=""; rm -f "$errf"; return 0
 			fi
-			info "no answer"
+			if grep -qE 'HOST IDENTIFICATION HAS CHANGED|Host key verification failed' "$errf"; then CONNECT_KEY="$what"; info "another host key"
+			else info "no answer"; fi
 		done
 	done
-	VIA_PORT="$S_PORT" VIA_JPORT=""
+	rm -f "$errf"; VIA_PORT="$S_PORT" VIA_JPORT=""
+	[ -z "$CONNECT_KEY" ] || info "  ! $(other_key)"
 	return 1
 }
 
@@ -3548,6 +3558,30 @@ check_profiles() {
 	return 0
 }
 
+# One sync of a server at a time, from the download until the files are in place: with two, the one that asked first could
+# put a device's old keys back over its new ones. A folder that only one can make, with the process that has it in it;
+# STAGES takes it away, however this ends. One that a program which died left behind is taken over.
+sync_dead() { # sync_dead DIR: whoever made it is gone
+	local pid; pid=$(cat "$1/pid" 2>/dev/null) || pid=""
+	if [[ "$pid" =~ ^[0-9]+$ ]]; then ! kill -0 "$pid" 2>/dev/null; else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; fi
+}
+sync_lock() {
+	local d="$CONFIG_DIR/$S_NAME.syncing" n=0 old
+	until mkdir "$d" 2>/dev/null; do
+		if [ -d "$d" ] && sync_dead "$d"; then
+			# (under a name of its own it's looked at again: it may be the new one of whoever was quicker, which goes back)
+			old="$d.old.$$"
+			if mv "$d" "$old" 2>/dev/null; then
+				if sync_dead "$old"; then rm -rf "${old:?}"; else mv "$old" "$d" 2>/dev/null || true; fi
+				continue
+			fi
+		fi
+		n=$((n + 1)); [ $n -le "${VPNSYNC_SYNC_WAIT:-240}" ] || return 1
+		sleep 0.5
+	done
+	STAGES+=("$d"); echo $$ > "$d/pid"
+}
+
 sync_server() {
 	load_server "$1"
 	info "== $S_NAME"
@@ -3610,6 +3644,8 @@ sync_server() {
 		[ -z "$opt_remove" ] || two_after remove $opt_remove
 	fi
 
+	sync_lock || { info "  ! another sync of $S_NAME is still going on; try again in a moment"; return 1; }
+	[ ! -d "$dest" ] || old_dir=""          # (the one before this may have renamed it)
 	fetch_profiles || { info "  ! could not download profiles"; return 1; }
 	local stage="$FETCHED"
 	mkdir -p "$stage/OpenVPN" "$stage/WireGuard" "$stage/Reality" "$stage/Links"
@@ -3642,12 +3678,17 @@ sync_server() {
 		rm -rf "$fresh" 2>/dev/null || true
 		info "  ! couldn't save the profiles in $dest; the old ones are kept"; return 1
 	fi
-	for k in OpenVPN WireGuard Reality Links Split; do
-		if ! { rm -rf "${dest:?}/$k" && { [ ! -d "$fresh/$k" ] || mv "$fresh/$k" "$dest/"; }; }; then
-			info "  ! couldn't replace $dest/$k; the new files are in $fresh"; return 1
-		fi
-	done
-	rmdir "$fresh" 2>/dev/null || true
+	# the old ones step aside and the new ones take their place; Ctrl-C waits until that's done
+	if ! k=$( trap '' INT TERM HUP
+		mkdir "$fresh/old" || { echo "the profiles"; exit 1; }
+		for k in OpenVPN WireGuard Reality Links Split; do
+			if [ -e "$dest/$k" ] || [ -L "$dest/$k" ]; then mv "$dest/$k" "$fresh/old/" || { echo "$k"; exit 1; }; fi
+			if [ -d "$fresh/$k" ] && ! mv "$fresh/$k" "$dest/"; then mv "$fresh/old/$k" "$dest/"; echo "$k"; exit 1; fi
+		done 2>/dev/null ); then
+		info "  ! couldn't replace $dest/$k; the new files are in $fresh"; return 1
+	fi
+	# (with what a sync that was cut short left: they have keys in them)
+	rm -rf "${fresh:?}" "${dest:?}"/.new.* 2>/dev/null || true
 	info "  profiles: $n_ovpn OpenVPN, $n_wg WireGuard$([ "$n_rl" -gt 0 ] && echo ", $n_rl Reality")$([ "$n_ln" -gt 0 ] && echo ", $n_ln add-on links") -> $dest"
 
 	# what OpenVPN Connect's profiles may still have: the old IP; with dynamic DNS turned on, this IP; turned
@@ -3926,6 +3967,12 @@ nobody_through() {
 	return 0
 }
 
+# idle_keep_renamed OLD NEW: the list of servers that are never stopped goes by the name too (NEW empty: off it)
+idle_keep_renamed() {
+	[ -f "$IDLE_KEEP" ] && grep -qxF -- "$1" "$IDLE_KEEP" || return 0
+	O="$1" N="$2" awk '$0 == ENVIRON["O"] { if (ENVIRON["N"] != "") print ENVIRON["N"]; next } { print }' "$IDLE_KEEP" > "$IDLE_KEEP.new.$$" && mv "$IDLE_KEEP.new.$$" "$IDLE_KEEP"
+}
+
 server_remove() { # server_remove NAME [gone]: gone, after cloud delete, when the server itself is no more
 	local name="$1"
 	[ -f "$CONFIG_DIR/$name.conf" ] || die "no server named '$name'"
@@ -3938,6 +3985,7 @@ server_remove() { # server_remove NAME [gone]: gone, after cloud delete, when th
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
 	for f in json reach.tsv; do rm -f "$CONFIG_DIR/stats/$name.$f"; done
 	prefs_renamed "$name" ""
+	idle_keep_renamed "$name" ""
 	if [ "${2:-}" = gone ]; then info "removed server $name from this Mac (its Desktop folder is untouched)"
 	else info "removed server $name from this Mac (the server itself and its Desktop folder are untouched)"; fi
 	for f in $(watchers "$name"); do info "  ! $f still watches $name, and will tell you when it stops answering. To end that: vpn-sync alerts $f unwatch $name"; done
@@ -3986,6 +4034,7 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 		else mv "$d" "$S_DEST/$new-${d##*/$old-}" && info "  renamed folder ${d##*/} -> $new-${d##*/$old-}"; fi
 	done
 	prefs_renamed "$old" "$new"
+	idle_keep_renamed "$old" "$new"
 	info "renamed server $old -> $new"
 	for f in $(watchers "$old"); do info "  ! $f still watches $old, by its old name, and will say $old when it stops answering. To change that: vpn-sync alerts $f unwatch $old; vpn-sync alerts $f watch $new"; done
 }
@@ -4126,7 +4175,7 @@ monitor() { # monitor once|watch SERVER [--interval N]
 # ---------------------------------------------------------------- main
 
 service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
-	if [ "$1" = reboot ]; then
+	if [ "${1:-}" = reboot ]; then
 		[ -n "${2:-}" ] || die "usage: vpn-sync reboot <server>"
 		load_server "$2"; connect "" || die "can't reach $2"
 		remote "$(sudo_prefix)/usr/local/sbin/vpn-service reboot" </dev/null 2>&1 | prefix_stream
@@ -4138,7 +4187,9 @@ service_cmd() { # service_cmd SERVER VPN ACTION | reboot SERVER
 	[[ "$vpn" =~ ^(openvpn|wireguard|reality|all)$ || "$vpn" =~ $ADDON_RE ]] || die "VPN must be openvpn, wireguard, reality, an add-on or all"
 	[[ "$action" =~ ^(start|stop|restart|status)$ ]] || die "action must be start, stop, restart or status"
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
-	remote "$(sudo_prefix)/usr/local/sbin/vpn-service $vpn $action" </dev/null 2>&1
+	local rc=0; remote "$(sudo_prefix)/usr/local/sbin/vpn-service $vpn $action" </dev/null 2>&1 || rc=$?
+	[ $rc -ne 255 ] || info "vpn-sync: lost the connection to $name$([ "$action" = status ] || echo ", so it isn't known whether that was done; when it answers: vpn-sync service $name $vpn status")"
+	return $rc
 }
 
 # ports_server SERVER: what it listens on and where each connected device comes from
@@ -4260,11 +4311,16 @@ fw_restricted() {
 }
 
 # fw_open_all: on Lightsail, allow every VPN port the loaded (and connected) server listens on.
-# Never fails: without a key or permission it says what to open by hand.
+# Never fails: without a key or permission it says what to open by hand. FW_UNREAD=1 when the server didn't say its ports.
 fw_open_all() {
 	local snap vpn proto port rule P
+	FW_UNREAD=0
 	[ -n "$S_PROVIDER" ] || return 0
-	snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null) || return 0
+	if ! snap=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-status" </dev/null 2>/dev/null); then
+		FW_UNREAD=1
+		info "  ! $(fw_name): couldn't read which ports $S_NAME uses, so none was opened. When it answers: vpn-sync ports open $S_NAME"
+		return 0
+	fi
 	local want; want=$(fw_ports <<< "$snap")
 	[ -n "$want" ] || return 0
 	printf '%s\n' "$want" > "$CONFIG_DIR/$S_NAME.ports"
@@ -5421,7 +5477,7 @@ ports_cmd() { # ports_cmd [server...] | set SERVER VPN PORT [PROTO] | open SERVE
 		[ -n "${2:-}" ] || die "usage: vpn-sync ports open <server>"
 		load_server "$2"; [ -n "$S_PROVIDER" ] || die "$2 has no cloud set, so there is no firewall of its provider to open (vpn-sync server edit $2 --provider … or --region …)"
 		connect "" >&2 || die "can't reach $2"
-		fw_open_all; return
+		fw_open_all; return "$FW_UNREAD"
 	fi
 	local s rc=0
 	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
@@ -5673,7 +5729,9 @@ usage_cmd() { # usage_cmd usage|limits [server...] [--raw] | limit|expire|pause|
 	if { [ "$cmd" = limit ] && [[ "$args" != *--clear* ]]; } || { [ "$cmd" = expire ] && [[ "$args" != *never ]]; }; then # days follow this Mac's time zone
 		args="$args$(mac_tz)"
 	fi
-	out=$(remote "${sudo}/usr/local/sbin/vpn-usage $cmd $args" </dev/null 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+	local rc=0; out=$(remote "${sudo}/usr/local/sbin/vpn-usage $cmd $args" </dev/null 2>&1) || rc=$?
+	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync limits $name"
+	[ $rc -eq 0 ] || { printf '%s\n' "$out" >&2; exit 1; }
 	# "limit for tv: daily 1073741824, monthly 0, action pause" -> "tv: 1 GB a day, pauses at 100%"
 	printf '%s\n' "$out" | awk "$AWK_SZ"'
 		/^limit for [^:]+: daily [0-9]+, monthly [0-9]+, action (alert|pause)$/ {
@@ -5860,7 +5918,8 @@ addon_cmd() {
 				shift
 			done
 			snapshot_before "addon"
-			remote "${sudo}/usr/local/sbin/vpn-addon $args" </dev/null 2>&1 | prefix_stream || rc=1
+			remote "${sudo}/usr/local/sbin/vpn-addon $args" </dev/null 2>&1 | prefix_stream || rc=$?
+			[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether $id was installed; when it answers: vpn-sync addon $name list, and vpn-sync ports open $name if it's there"
 			[ $rc -eq 0 ] || die "$id wasn't installed on $name"
 			fw_open_all
 			"$0" "$name" >/dev/null 2>&1 || true     # its device links to the Desktop
@@ -5868,8 +5927,15 @@ addon_cmd() {
 			;;
 		uninstall)
 			[[ "$id" =~ $ADDON_RE ]] || die "which add-on?"
-			local before; before=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | fw_ports | awk -v id="$id" '$1==id {print $2, $3}') || true
-			remote "${sudo}/usr/local/sbin/vpn-addon uninstall $id" </dev/null 2>&1 | prefix_stream || rc=1
+			local before=""
+			if ! out=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null); then
+				[ -z "$S_PROVIDER" ] || die "couldn't read which ports $id has on $name, and they're to be closed in the $(fw_name) with it; nothing was removed"
+			else before=$(fw_ports <<< "$out" | awk -v id="$id" '$1==id {print $2, $3}') || true; fi
+			remote "${sudo}/usr/local/sbin/vpn-addon uninstall $id" </dev/null 2>&1 | prefix_stream || rc=$?
+			if [ $rc -eq 255 ]; then
+				[ -z "$before" ] || [ -z "$S_PROVIDER" ] || info "  ! if it says then that $id isn't installed, close this in the $(fw_name) yourself: $(upper "$(paste -sd, - <<< "$before" | sed 's/,/, /g')")"
+				die "lost the connection to $name, so it isn't known whether $id was removed; when it answers, run this again"
+			fi
 			[ $rc -eq 0 ] || die "$id wasn't removed from $name"
 			if [ -n "$before" ] && [ -n "$S_PROVIDER" ]; then
 				local proto port
@@ -5880,7 +5946,7 @@ addon_cmd() {
 			;;
 		hop)
 			remote "grep -q 'vpn-addon hop' /usr/local/sbin/vpn-addon" </dev/null || too_old "$name"
-			local was; was=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' -v id="$id" '$1=="PORTRANGE" && $2==id {print $4 "-" $5; exit}') || was=""
+			local was; was=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null | awk -F'\t' -v id="$id" '$1=="PORTRANGE" && $2==id && !n++ {print $4 "-" $5}') || die "couldn't read whether $id hops on $name; nothing was changed"
 			if [ "$2" = on ]; then
 				if [ "$was" = "$range" ]; then info "$id on $name already hops between UDP $range"; return 0; fi
 				FW_OPENED=""
@@ -5904,7 +5970,8 @@ addon_cmd() {
 		count)
 			remote "grep -q 'vpn-addon count' /usr/local/sbin/vpn-addon" </dev/null || too_old "$name"
 			if [ "$id" = status ]; then remote "${sudo}/usr/local/sbin/vpn-addon count status" </dev/null; return; fi
-			remote "${sudo}/usr/local/sbin/vpn-addon count $id" </dev/null 2>&1 | prefix_stream || rc=1
+			remote "${sudo}/usr/local/sbin/vpn-addon count $id" </dev/null 2>&1 | prefix_stream || rc=$?
+			[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync addon $name count status"
 			[ $rc -eq 0 ] || die "counting on $name wasn't changed"
 			echo "COUNT=$id"
 			;;
@@ -6140,7 +6207,12 @@ if not said: print("Nothing: no message and no address to ask at.")' <<< "$OUT"
 					else info "  $(fw_name): TCP $p was already allowed (or couldn't be changed)"; fi
 				done
 			else info "  allow TCP 80 and 8446 in $name's provider firewall first"; fi
-			if ! remote "${sudo}/usr/local/sbin/vpn-sub enable $name --accept-tos" </dev/null 2>&1 | prefix_stream; then
+			local erc=0; remote "${sudo}/usr/local/sbin/vpn-sub enable $name --accept-tos" </dev/null 2>&1 | prefix_stream || erc=$?
+			if [ $erc -eq 255 ]; then          # (it may be on: its ports stay open, and "off" knows them)
+				printf '%s\n' "$mine" > "$CONFIG_DIR/$name.sub-ports"
+				die "lost the connection to $name, so it isn't known whether subscriptions are on; when it answers, run this again"
+			fi
+			if [ $erc -ne 0 ]; then
 				for p in $mine; do fw_close_port tcp "$p" || true; done
 				die "subscriptions aren't on for $name"
 			fi
@@ -6916,24 +6988,25 @@ ipv6_say() {
 	printf '%s\n' "$line"
 }
 
-# disguise_cmd SERVER [status] | stronger DEVICE... | standard DEVICE...: AmneziaWG's stronger disguise, for the devices that use it
+# disguise_cmd SERVER [status] | stronger DEVICE... | standard DEVICE... | renew: AmneziaWG's stronger disguise, for the devices that use it
 disguise_cmd() {
-	local name="${1:-}" what="${2:-status}" d devs="" sudo before out rc=0 u="usage: vpn-sync disguise <server> [status] | stronger DEVICE... | standard DEVICE..."
+	local name="${1:-}" what="${2:-status}" d devs="" sudo before out rc=0 u="usage: vpn-sync disguise <server> [status] | stronger DEVICE... | standard DEVICE... | renew"
 	[ -n "$name" ] || die "$u"
 	case "$what" in
-		status) [ $# -le 2 ] || die "$u" ;;
+		status|renew) [ $# -le 2 ] || die "$u" ;;
 		stronger|standard) [ $# -ge 3 ] || die "$u"; for d in "${@:3}"; do device_name "$d"; devs="$devs $d"; done ;;
 		*) die "$u" ;;
 	esac
 	load_server "$name"; connect "" >&2 || die "can't reach $name"
 	sudo=$(sudo_prefix)
-	remote "grep -q 'vpn-addon strong' /usr/local/sbin/vpn-addon" </dev/null || too_old "$name"
+	if [ "$what" = renew ]; then d="strong renew"; else d="vpn-addon strong"; fi
+	remote "grep -q '$d' /usr/local/sbin/vpn-addon" </dev/null || too_old "$name"
 	before=$(remote "${sudo}/usr/local/sbin/vpn-addon strong status" </dev/null 2>/dev/null) || rc=$?
 	[ $rc -ne 66 ] || die "AmneziaWG isn't installed on $name (vpn-sync addon $name install amneziawg)"
 	[ $rc -eq 0 ] || die "couldn't ask $name for its disguise"
 	out="$before"
 	if [ "$what" != status ]; then
-		[ "$what" = stronger ] && what=use || what=not
+		case "$what" in stronger) what=use ;; standard) what=not ;; esac
 		out=$(remote "${sudo}/usr/local/sbin/vpn-addon strong $what$devs" </dev/null 2>&1) || rc=$?
 		printf '%s\n' "$out" | grep -vE '^(STRONG|DEVICE)	' | sed '/^$/d; s/^vpn-addon: //; s/^/  server: /' || true
 		[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync disguise $name"
@@ -6948,15 +7021,17 @@ disguise_cmd() {
 		fi
 		"$0" "$name" >/dev/null 2>&1 || true     # the new profiles to the Desktop
 	fi
-	printf '%s\n' "$out" | awk -F'\t' -v now="$(date +%s)" '
+	printf '%s\n' "$out" | awk -F'\t' -v now="$(date +%s)" -v name="$name" '
 		function ago(t) { t = now - t; return t < 180 ? "connected" : t < 3600 ? "last seen " int(t / 60) " min ago" : t < 86400 ? "last seen " int(t / 3600) " h ago" : "last seen " int(t / 86400) " days ago" }
+		$1=="STRONG" { old = $3 == "old" }
 		$1=="DEVICE" { n++; if ($3 == "stronger") s++
 			if ($3 != "stronger") w = $4 ? ago($4) : "not connected yet"
 			else if ($5) w = ago($5)
 			else w = now - $6 < 86400 ? "send its new profile to finish; the old one works until then" : "not connected with it yet; its app may be too old"
 			l[n] = "  " $2 ": " $3 ", " w }
 		END { printf "  %d of %d devices use the stronger disguise\n", s, n; for (i = 1; i <= n; i++) print l[i]
-			if (s) print "  it needs AmneziaVPN 4.8.12.9 or later on the device" }' | while IFS= read -r d; do info "$d"; done
+			if (s && old) print "  ! networks have learned to block the version these use; the new one: vpn-sync disguise " name " renew"
+			else if (s) print "  it needs AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later on the device" }' | while IFS= read -r d; do info "$d"; done
 	printf '%s\n' "$out"
 }
 
@@ -7138,7 +7213,7 @@ two_cmd() {
 			elif [ -z "$other" ]; then info "  $d doesn't go through two servers by way of $name"
 			elif [ ! -f "$CONFIG_DIR/$other.conf" ]; then info "  ! $other isn't in your list of servers, so $d stays as it is there"
 			elif there=$(two_there "$other" "unvia $d"); then two_told "$there"; "$0" "$other" >/dev/null 2>&1 || true
-			else two_told "$there"; info "  ! $d stays as it is on $other: remove it there later (vpn-sync --remove $d --server $other)"; fi
+			else two_told "$there"; info "  ! $d stays as it is on $other: remove it there later (vpn-sync --remove $d $other)"; fi
 		done
 		out=$(remote "${sudo}/usr/local/sbin/vpn-relay unpass $devs" </dev/null 2>&1) || rc=$?
 		two_told "$out"
@@ -7730,6 +7805,7 @@ doctor_server() {
 	if [ -n "$S_JUMP" ] && [ ! -f "$CONFIG_DIR/$S_JUMP.conf" ]; then doc_bad "its jump server $S_JUMP isn't a server here: vpn-sync server edit $name --jump SERVER"; return 0; fi
 	doc_ok "its SSH key and pinned host key"
 	if ! connect "" >/dev/null 2>&1; then
+		if [ -n "$CONNECT_KEY" ]; then doc_bad "$(other_key)"; return 0; fi
 		line="no answer over SSH; vpn-sync --check $name shows what was tried"
 		if [ "$S_PROVIDER" = lightsail ]; then line="$line, and vpn-sync aws state $name whether it's running"
 		elif [ -n "$S_PROVIDER" ]; then line="$line, and vpn-sync cloud state $name whether it's running"; fi
@@ -7941,6 +8017,12 @@ guest_pass_cmd() {
 		esac
 		rc=0; out=$("$0" ${GP_W[@]+"${GP_W[@]}"} 2>&1) || rc=$?
 		[ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/    /'
+		if [ $rc -ne 0 ] && [ $st = add ] && grep -qF "name '$dev' is already used" <<< "$out"; then
+			# (nothing to finish or take away by hand: that would be somebody's device)
+			info "vpn-sync: $name has a device called $dev already, so there's no guest pass and nothing was changed; choose another name"
+			if [ $json = 1 ]; then guest_json "$name" "$dev" "$last" "$limit" "$cap" "$label" "" "" "$name has a device called $dev already" >&3; fi
+			exit 1
+		fi
 		if [ $rc -ne 0 ]; then
 			info "vpn-sync: the guest pass isn't finished: $what failed"
 			info "  Done: ${steps:-nothing that is known to have worked (vpn-sync show $name $dev says whether the device is there)}"
@@ -8193,7 +8275,7 @@ _vpn_sync_bash() {
 			ipv6) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			privacy) COMPREPLY=( $(compgen -W "status apart dns logs internals off" -- "$cur") ) ;;
 			at-home) COMPREPLY=( $(compgen -W "status setup code lan scan share who off" -- "$cur") ) ;;
-			disguise) COMPREPLY=( $(compgen -W "status stronger standard" -- "$cur") ) ;;
+			disguise) COMPREPLY=( $(compgen -W "status stronger standard renew" -- "$cur") ) ;;
 			two-servers) COMPREPLY=( $(compgen -W "status on off" -- "$cur") ) ;;
 			alerts) COMPREPLY=( $(compgen -W "status set off test watch unwatch heartbeat" -- "$cur") ) ;;
 			esac
@@ -8410,7 +8492,7 @@ _vpn_sync() {
 				if (( CURRENT == 6 )); then compadd -- --same-person; else compadd on off; fi
 			fi ;;
 		disguise)
-			if (( CURRENT == 4 )); then compadd status stronger standard
+			if (( CURRENT == 4 )); then compadd status stronger standard renew
 			elif [[ $b == (stronger|standard) ]]; then _vpn_sync_devices $a; fi ;;
 		two-servers)
 			if (( CURRENT == 4 )); then compadd status on off
@@ -8543,7 +8625,7 @@ live_show() {
 # live SERVER [--once] [--interval N]: who is connected and how the server is, to read (status and watch are
 # the same snapshots as the server writes them, for the apps)
 live_cmd() {
-	local name="${1:-}" once=0 interval=3 sudo geo="" clear=0
+	local name="${1:-}" once=0 interval=3 sudo geo="" clear=0 rc=0
 	[ -n "$name" ] || die "usage: vpn-sync live <server> [--once] [--interval N]"
 	shift
 	while [ $# -gt 0 ]; do
@@ -8562,7 +8644,8 @@ live_cmd() {
 		remote "${sudo}/usr/local/sbin/vpn-status" </dev/null | live_show "$name" 0 "$geo" || die "$name: couldn't read its status"
 	else
 		[ ! -t 1 ] || clear=1
-		remote "${sudo}/usr/local/sbin/vpn-status --watch $interval" </dev/null | live_show "$name" "$clear" "$geo" || true
+		remote "${sudo}/usr/local/sbin/vpn-status --watch $interval" </dev/null | live_show "$name" "$clear" "$geo" || rc=$?
+		[ $rc -ne 255 ] || die "lost the connection to $name"
 	fi
 }
 
@@ -10226,6 +10309,7 @@ events_cmd() {
 HISTORY="$CONFIG_DIR/history.log"
 history_note() {
 	local size
+	[ -d "$CONFIG_DIR" ] || ensure_config_dir
 	size=$(file_size "$HISTORY" 2>/dev/null || echo 0)
 	if [ "$size" -gt 2000000 ]; then tail -c 1000000 "$HISTORY" | sed 1d > "$HISTORY.new" && mv "$HISTORY.new" "$HISTORY"; fi
 	# (a heartbeat's address is a secret: only that there was one is kept)
@@ -11087,8 +11171,9 @@ menu_ipv6() {
 menu_disguise() {
 	M_HEAD="VPN Sync › $SRV › Disguise"
 	E "Who uses the stronger one?" "and has connected with it" 'disguise "$SRV" status'
-	E "A device to the stronger one…" "it needs its new profile, and AmneziaVPN 4.8.12.9 or later; the old profile works until then" 'disguise "$SRV" stronger; arg DEVICE "Which device?"'
+	E "A device to the stronger one…" "it needs its new profile, and AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later; the old profile works until then" 'disguise "$SRV" stronger; arg DEVICE "Which device?"'
 	E "A device to the standard one…" "with the profile it had before" 'disguise "$SRV" standard; arg DEVICE "Which device?"'
+	E "Renew the stronger one…" "its newest version, for networks that block the one before; its devices need their new profile" 'disguise "$SRV" renew'
 }
 menu_two() {
 	M_HEAD="VPN Sync › $SRV › Two Servers"
@@ -11629,9 +11714,11 @@ tui_zh() {
 	'Who uses the stronger one?') REPLY='谁在用更强的伪装？' ;;
 	'and has connected with it') REPLY='以及是否已用它连接过' ;;
 	'A device to the stronger one…') REPLY='让一台设备用更强的伪装…' ;;
-	'it needs its new profile, and AmneziaVPN 4.8.12.9 or later; the old profile works until then') REPLY='需要新的配置文件和 AmneziaVPN 4.8.12.9 或更高版本；在那之前旧配置照常可用' ;;
+	'it needs its new profile, and AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later; the old profile works until then') REPLY='需要新的配置文件，以及 AmneziaVPN 5.0.1.5 或 AmneziaWG 3.1 或更高版本；在那之前旧配置照常可用' ;;
 	'A device to the standard one…') REPLY='让一台设备用标准伪装…' ;;
 	'with the profile it had before') REPLY='用它之前的配置文件' ;;
+	'Renew the stronger one…') REPLY='更新更强的伪装…' ;;
+	'its newest version, for networks that block the one before; its devices need their new profile') REPLY='换成最新版本，用于已能屏蔽旧版本的网络；使用它的设备需要新的配置文件' ;;
 	'Which device?') REPLY='哪台设备？' ;;
 	'Two Servers') REPLY='两台服务器' ;;
 	'in through this one, out through another') REPLY='从这台进，从另一台出' ;;

@@ -1317,8 +1317,14 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         self.assertNotIn("AmneziaVPN", out)
         ssh(off, ["vpn-addon strong use", 0, on]); rc, out = self.run_cli("disguise", "tokyo", "stronger", "phone"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out)
         self.assertTrue(any(json.loads(l)[-1].endswith("vpn-addon strong use phone") for l in self.log("ssh")))
-        for w in ("1 of 2 devices", "phone: stronger, send its new profile to finish; the old one works until then", "tv: standard, connected", "AmneziaVPN 4.8.12.9"): self.assertIn(w, out)
+        for w in ("1 of 2 devices", "phone: stronger, send its new profile to finish; the old one works until then", "tv: standard, connected", "AmneziaVPN 5.0.1.5 or AmneziaWG 3.1"): self.assertIn(w, out)
         self.assertIn("UDP 51831", out)          # (a provider without an API: which port to allow)
+        self.assertNotIn("renew", out)
+        # made with the version networks have learned to block: it says so, and renew gives the new one
+        old = on.replace("51831", "51831\told"); ssh(old); out = self.run_cli("disguise", "tokyo")[1]; self.assertIn("vpn-sync disguise tokyo renew", out); self.assertNotIn("AmneziaWG 3.1", out)
+        ssh(old, ["vpn-addon strong renew", 0, on]); rc, out = self.run_cli("disguise", "tokyo", "renew"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(on), out); self.assertNotIn("UDP 51831", out)
+        ssh(old, ["vpn-addon strong renew", 255, ""]); rc, out = self.run_cli("disguise", "tokyo", "renew"); self.assertNotEqual(rc, 0); self.assertIn("isn't known whether that was done", out)
+        self.ssh([["grep -q", 1, ""]]); self.assertIn("server tools are too old", self.run_cli("disguise", "tokyo", "renew")[1]); self.assertNotEqual(self.run_cli("disguise", "tokyo", "renew", "phone")[0], 0)
         ssh(on, ["vpn-addon strong not", 0, off]); rc, out = self.run_cli("disguise", "tokyo", "standard", "phone", "tv"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith(off), out)
         ssh(on.replace("\t0\t%d\n" % (now - 60), "\t0\t%d\n" % (now - 90000))); self.assertIn("its app may be too old", self.run_cli("disguise", "tokyo")[1])
         ssh(on.replace("\t0\t%d\n" % (now - 60), "\t%d\t%d\n" % (now - 5, now - 90000))); self.assertIn("phone: stronger, connected", self.run_cli("disguise", "tokyo")[1])
@@ -6322,6 +6328,101 @@ class Linux(CLI_):
         rc, out = self.run_cli("doctor", more=self.DOCTOR); self.assertIn("  ok  vpn-sync %s, with server tools 1.7.0\n" % MINE, out)
         rc, out = self.run_cli("doctor", more=dict(self.DOCTOR, PATH=self.path_without("curl"))); self.assertIn("curl is missing: apt install curl, or dnf install curl", out)
         self.assertFalse(os.path.exists(self.conf + "/secrets"))
+
+
+class LostAnswers(CLI_):
+    """What's said and done when a server's answer, or a part of the work, goes missing half way."""
+    SNAP = "SNAPSHOT\t1000\nPORT\topenvpn\ttcp\t443\nPORT\thysteria2\tudp\t8444\nEND\n"
+
+    def cloud(self):
+        self.server("tokyo", region="ap-northeast-1")
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 22), rule("udp", 8444)]}})
+
+    def asked(self): return [json.loads(l)[2] for l in self.log("ssh")]
+
+    def start(self, *args, path=""):
+        env = {"PATH": path + FAKE + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.home, "TMPDIR": self.home + "/tmp", "FAKE": self.fake, "VPNSYNC_NO_MUX": "1",
+               "VPNSYNC_RETRY": "0", "LANG": self.lang, "VPN_SYNC_APP": self.home + "/no app"}
+        return subprocess.Popen(["/bin/bash", CLI, *args], env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, start_new_session=True)
+
+    def slow(self, name, script):
+        d = self.home + "/slow"; os.makedirs(d, exist_ok=True); self.put(d + "/" + name, "#!/bin/sh\n" + script); os.chmod(d + "/" + name, 0o755); return d + ":"
+
+    def test_never_stopped_follows_a_rename(self):
+        for n in ("tokyo", "osaka"): self.server(n, region="ap-northeast-1")
+        self.assertEqual(self.run_cli("idle", "keep", "tokyo", "on")[0], 0)
+        rc, out = self.run_cli("server", "rename", "tokyo", "japan"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(self.conf + "/idle-keep").split(), ["japan"])
+        rc, out = self.run_cli("server", "remove", "japan", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(self.conf + "/idle-keep").split(), [])
+
+    def test_ports_that_couldnt_be_read(self):
+        self.cloud(); self.ssh([["vpn-status", 255, ""]])
+        rc, out = self.run_cli("ports", "open", "tokyo"); self.assertNotEqual(rc, 0, out); self.assertIn("couldn't read which ports tokyo uses", out)
+        for a in (("hop", "hysteria2", "off"), ("uninstall", "hysteria2")):
+            rc, out = self.run_cli("addon", "tokyo", *a); self.assertNotEqual(rc, 0, out)
+        self.assertFalse([c for c in self.asked() if re.search("sbin/vpn-addon (uninstall|hop)", c)])
+        self.assertFalse([l for l in self.log("aws") if not l.startswith("get-")])
+
+    def test_a_lost_answer_isnt_a_failure(self):
+        self.cloud(); self.ssh([["vpn-status", 0, self.SNAP], ["sbin/vpn-(addon (un)?install|usage [a-z]|service [a-z])", 255, ""]])
+        for a in (("addon", "tokyo", "install", "hysteria2", "--no-snapshot"), ("addon", "tokyo", "uninstall", "hysteria2"), ("pause", "tokyo", "tv"),
+                  ("limit", "tokyo", "tv", "--daily", "5GB"), ("service", "tokyo", "all", "restart")):
+            rc, out = self.run_cli(*a); self.assertNotEqual(rc, 0, out); self.assertIn("lost the connection to tokyo", out, a); self.assertIn("isn't known", out, a)
+        self.ssh([["vpn-status", 255, ""]]); rc, out = self.run_cli("live", "tokyo"); self.assertNotEqual(rc, 0); self.assertIn("lost the connection", out)
+
+    def test_subscriptions_that_may_be_on_keep_their_ports(self):
+        self.server("tokyo", region="ap-northeast-1")
+        self.aws({"get-instance-port-states": [{"portStates": [rule("tcp", 22)]}] * 2 + [{"portStates": [rule("tcp", 22), rule("tcp", 80), rule("tcp", 8446)]}]})
+        self.ssh([["vpn-sub status", 0, "SUB\toff\n"], ["vpn-sub enable", 255, ""]])
+        rc, out = self.run_cli("sub", "tokyo", "on", "--accept-tos"); self.assertNotEqual(rc, 0); self.assertIn("isn't known whether subscriptions are on", out)
+        self.assertFalse([l for l in self.log("aws") if l.startswith("close")]); self.assertTrue(os.path.exists(self.conf + "/tokyo.sub-ports"))
+
+    def test_a_name_thats_taken_is_nobodys_guest_pass(self):
+        self.server("tokyo"); self.ssh([["vpn-add-client", 65, "name 'phone' is already used (OpenVPN WireGuard)\nnothing was created\n"]] + self.profiles({"phone": "x"}))
+        rc, out = self.run_cli("guest-pass", "tokyo", "phone"); self.assertNotEqual(rc, 0); self.assertIn("has a device called phone already", out); self.assertNotIn("--remove", out)
+
+    def test_another_host_key(self):
+        self.server("tokyo"); p = self.slow("ssh", 'echo "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed." >&2; exit 255\n')
+        for a in (("--check", "tokyo"), ("doctor", "tokyo")):
+            r = self.start(*a, path=p); out = r.communicate(timeout=50)[0]; self.assertNotEqual(r.returncode, 0, out); self.assertIn("another SSH host key", out)
+
+    def test_two_syncs_at_once(self):
+        self.server("tokyo"); names = {"d%d" % i: "x" for i in range(6)}; self.ssh(self.profiles(names)); self.assertEqual(self.run_cli("tokyo")[0], 0)
+        d = self.home + "/Desktop/tokyo-203.0.113.1"
+        for _ in range(4):
+            both = [self.start("tokyo") for _ in range(3)]
+            for r in both: out = r.communicate(timeout=50)[0]; self.assertEqual(r.returncode, 0, out)
+            self.assertEqual([len(os.listdir(d + "/" + k)) for k in ("OpenVPN", "WireGuard")], [6, 6])
+        self.assertFalse([f for f in os.listdir(d) if f.startswith(".new")]); self.assertFalse(os.path.exists(self.conf + "/tokyo.syncing"))
+
+    def test_an_older_sync_doesnt_undo_a_rekey(self):
+        self.server("tokyo"); self.ssh(self.profiles({"phone": "OLD"})); self.assertEqual(self.run_cli("tokyo")[0], 0)
+        old = os.path.join(self.tmp.name, "old.tgz"); shutil.copy(os.path.join(self.tmp.name, "p.tgz"), old); began = self.home + "/began"
+        a = self.start("tokyo", path=self.slow("ssh", 'case "$*" in *vpn-export-profiles*) touch "%s"; cat "%s"; sleep 3; exit 0;; esac\nexec "%s/ssh" "$@"\n' % (began, old, FAKE)))
+        for _ in range(200):
+            if os.path.exists(began): break
+            time.sleep(.05)
+        self.ssh([["vpn-rekey", 0, "REKEYED=phone\n"]] + self.profiles({"phone": "NEW"}))
+        rc, out = self.run_cli("rekey", "tokyo", "phone"); self.assertEqual(rc, 0, out); a.communicate(timeout=50)
+        self.assertIn("NEW", self.get(self.home + "/Desktop/tokyo-203.0.113.1/WireGuard/phone.conf"))
+
+    def test_a_dead_syncs_lock_is_taken_over(self):
+        self.server("tokyo"); self.ssh(self.profiles({"phone": "x"})); d = self.conf + "/tokyo.syncing"; os.mkdir(d)
+        gone = subprocess.Popen(["true"]); gone.wait(); self.put(d + "/pid", "%d\n" % gone.pid)
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(d))
+        os.mkdir(d); self.put(d + "/pid", "%d\n" % os.getpid())
+        rc, out = self.run_cli("tokyo", more={"VPNSYNC_SYNC_WAIT": "2"}); self.assertNotEqual(rc, 0); self.assertIn("another sync of tokyo", out); shutil.rmtree(d)
+
+    def test_ctrl_c_while_the_files_are_replaced(self):
+        self.server("tokyo"); self.ssh(self.profiles({"phone": "x"})); self.assertEqual(self.run_cli("tokyo")[0], 0); d = self.home + "/Desktop/tokyo-203.0.113.1"
+        r = self.start("tokyo", path=self.slow("mv", 'case "$1" in */.new.*/WireGuard) touch "%s/moving"; sleep 2;; esac\nexec /bin/mv "$@"\n' % self.home))
+        for _ in range(400):
+            if os.path.exists(self.home + "/moving"): break
+            time.sleep(.05)
+        os.killpg(r.pid, signal.SIGINT); r.communicate(timeout=50)
+        self.assertEqual([os.listdir(d + "/" + k) for k in ("OpenVPN", "WireGuard")], [["phone.ovpn"], ["phone.conf"]])
 
 
 class RoadmapRegressions(CLI_):
