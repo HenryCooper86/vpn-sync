@@ -5937,7 +5937,7 @@ class Taken(CLI_):
               "String(hours)": "12", "String(watchInterval)": "5", "String(a.used)": "1400000000000", "String(Int64(a.allowanceBytes))": "2199023255552", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "host": "www.apple.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
-              "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk",
+              "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk", "text": "Desk", 'days > 0 ? String(days) : "off"': "7",
               "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr", "prov.rawValue": "tencent", "r": "ap-singapore", "region": "ap-singapore", "plan": "bundle_starter_nmc_lin_med2_01"}
 
     def test_every_command_line_in_the_app(self):
