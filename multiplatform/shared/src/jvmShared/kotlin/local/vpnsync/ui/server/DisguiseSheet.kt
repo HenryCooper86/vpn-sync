@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -118,6 +119,7 @@ private fun Asking(store: Store, server: String, care: ServerCare) {
 @Composable
 private fun Devices(store: Store, server: String, care: ServerCare, live: ServerLive, d: ServerDisguise, wide: Boolean) {
     val radius = if (wide) 16.dp else 20.dp
+    if (d.renewable) Renew(store, server, care, radius)
     Card(radius = radius, padding = 0.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = if (wide) 17.dp else 15.dp, vertical = 15.dp).semantics(mergeDescendants = true) {},
@@ -161,6 +163,34 @@ private fun Devices(store: Store, server: String, care: ServerCare, live: Server
     }
 }
 
+/** The server still has version 2 of it, which networks have learned to block: what that means, and the way to the new one. */
+@Composable
+private fun Renew(store: Store, server: String, care: ServerCare, radius: Dp) {
+    val sheets = LocalSheets.current
+    val orange = palette.warning
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(radius)).background(orange.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LucideIcon("triangle-alert", size = 17.dp, tint = orange, modifier = Modifier.padding(top = 2.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(tr("A newer disguise is out"), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("Networks have learned to block the version these devices use. The new one, 3.1, hides more of every packet."), fontSize = 14.sp, lineHeight = 19.sp, color = secondaryColor)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallButton(tr("Renew the Disguise"), enabled = care.disguiseBusy == null) {
+                    sheets.confirm(
+                        tr("Renew the disguise on %@?", server), tr("The devices on it need their new profile. Until they have it, their standard one keeps working."),
+                        tr("Renew the Disguise"), destructive = false,
+                    ) { store.launchChange { care.renewDisguise(server, store) } }
+                }
+                if (care.disguiseBusy == ServerCare.RENEWING) Spinner()
+            }
+        }
+    }
+}
+
 /** A device: what it is, where it has got to, and which of the two it uses. A phone has the choice below. */
 @Composable
 private fun DeviceLine(store: Store, server: String, care: ServerCare, live: ServerLive, d: ServerDisguise.Device, wide: Boolean) {
@@ -200,7 +230,7 @@ private fun DeviceLine(store: Store, server: String, care: ServerCare, live: Ser
 private fun Choice(store: Store, server: String, care: ServerCare, d: ServerDisguise.Device, title: String, height: Int) {
     val sheets = LocalSheets.current
     val idle = care.disguiseBusy == null
-    fun change(stronger: Boolean) = store.launchCareWork { care.changeDisguise(d.name, stronger, server, store) }
+    fun change(stronger: Boolean) = store.launchChange { care.changeDisguise(d.name, stronger, server, store) }
     fun pick(stronger: Boolean) {
         if (d.stronger == stronger) return
         if (!stronger && d.seen != null) {

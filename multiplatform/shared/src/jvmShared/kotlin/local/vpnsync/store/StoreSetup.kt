@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.cloud.FirewallPlan
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.SETUP_PROBE_SCRIPT
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.ServerPort
@@ -178,9 +179,11 @@ private suspend fun Store.carryOut(r: SetupRun, starting: suspend () -> Unit) {
     try {
         if (demo) throw StoreError.Failed(tr("Not available with the made-up demo servers."))
         if (server(name) == null) throw StoreError.UnknownServer(name)
-        starting()
+        // (its first steps and its last are a change that runs, whatever becomes of the app; following it in between waits
+        // for the app, as the installer goes on by itself)
+        changing(starting)
         val end = follow(r)
-        ended(r, end)
+        changing { ended(r, end) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -192,6 +195,10 @@ private suspend fun Store.carryOut(r: SetupRun, starting: suspend () -> Unit) {
     }
     r.seen = r.watching > 0 || r.phase == SetupRun.Phase.Finished
 }
+
+/** The upload didn't get through, or the start never went out. */
+private fun notStarted(name: String, e: Exception) = StoreError.Failed(
+    if (answerLost((e as? NotSent)?.error ?: e)) tr("The connection to %@ was lost before the installer started. Nothing was installed: Check Again.", name) else said(e))
 
 /** Uploads the bundle and starts the installer on the server. Throws with the words to show when it didn't start. */
 private suspend fun Store.begin(r: SetupRun, script: String) {
@@ -209,8 +216,7 @@ private suspend fun Store.begin(r: SetupRun, script: String) {
     } catch (e: StoreError) {
         throw e
     } catch (e: Exception) {
-        if (answerLost(e)) throw StoreError.Failed(tr("The connection to %@ was lost before the installer started. Nothing was installed: Check Again.", name))
-        throw StoreError.Failed(said(e))
+        throw notStarted(name, e)
     }
     // kept before it starts: a start whose answer is lost is followed all the same, and following says whether it began
     keepPending(r)
@@ -221,7 +227,7 @@ private suspend fun Store.begin(r: SetupRun, script: String) {
     } catch (e: Exception) {
         if (answerLost(e)) return
         forgetPending(r)
-        throw StoreError.Failed(said(e))
+        throw notStarted(name, e)
     }
     val said = started.text.lines().map { it.trim() }
     if (started.code == 0 && "STARTED ${r.id}" in said) {
@@ -286,7 +292,7 @@ private suspend fun Store.follow(r: SetupRun): SetupCommand.Followed? {
 }
 
 /** Waits while the app is in the background or locked (no connection is made then). True when it had to. */
-private suspend fun Store.awaitFront(): Boolean {
+internal suspend fun Store.awaitFront(): Boolean {
     var waited = false
     while (inBackground || locked) { waited = true; delay(1.seconds) }
     return waited

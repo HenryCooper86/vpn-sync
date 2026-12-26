@@ -68,7 +68,7 @@ internal class NoticeModel(val sheets: Sheets, val store: Store, val server: Str
         val was = was ?: return
         if (working) return
         working = true; error = null
-        store.launchWork {
+        store.launchChange {
             try {
                 if (text != was.text || (days > 0 && text.isNotEmpty())) {
                     if (text.isEmpty()) store.newTool(server, "vpn-sub", "notice", "clear", timeout = 90)

@@ -141,9 +141,11 @@ suspend fun Store.power(name: String, start: Boolean): List<String> = withContex
     val label = c.provider.label
     val notes = mutableListOf<String>()
     if (start) {
-        withContext(io) { c.start() }
-        instances[name] = CloudInstance("pending", null, instances[name]?.staticIP ?: false)
-        notes += reopenPorts(name, c)
+        changing {
+            withContext(io) { c.start() }
+            instances[name] = CloudInstance("pending", null, instances[name]?.staticIP ?: false)
+            notes += reopenPorts(name, c)
+        }
         var running = false
         for (i in 0 until 40) {
             if (running) break
@@ -158,7 +160,7 @@ suspend fun Store.power(name: String, start: Boolean): List<String> = withContex
         delay(20.seconds)        // the VPNs and SSH need a moment
         live[name]?.restart()
     } else {
-        withContext(io) { c.stop() }
+        changing { withContext(io) { c.stop() } }
         instances[name] = CloudInstance("stopping", null, instances[name]?.staticIP ?: false)
         live[name]?.stop()
         disconnect(name)

@@ -65,7 +65,7 @@ internal class AddDeviceModel(val sheets: Sheets, val store: Store, val server: 
         val list = names
         if (working || list.isEmpty()) return
         working = true; error = null
-        store.launchWork {
+        store.launchChange {
             try {
                 store.tool(server, "/usr/local/sbin/vpn-add-client ${list.joinToString(" ") { shellQuoted(it) }}", timeout = 120 + 60 * list.size)
                 live.refreshDevices()

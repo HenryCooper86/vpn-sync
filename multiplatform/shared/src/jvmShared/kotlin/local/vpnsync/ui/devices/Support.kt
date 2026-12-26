@@ -24,7 +24,10 @@ internal fun timeZoneArg(): String {
 
 internal fun timeZoneName(): String = ZoneId.systemDefault().id
 
-/** Runs [block] on the store's scope (the main thread; the work itself moves to the IO thread inside the store). */
+/**
+ * Runs [block] on the store's scope (the main thread; the work itself moves to the IO thread inside the store): for reading.
+ * What changes a server goes through [Store.launchChange], which leaving the app doesn't cut off.
+ */
 internal fun Store.launchWork(block: suspend () -> Unit): Job = scope.launch {
     try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { show(said(e)) }
 }
