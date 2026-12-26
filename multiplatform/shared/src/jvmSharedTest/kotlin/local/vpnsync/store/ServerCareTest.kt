@@ -13,6 +13,7 @@ import local.vpnsync.model.DynamicDNS
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.ServerGuard
 import local.vpnsync.model.ServerPrivacy
+import local.vpnsync.model.StoreError
 import local.vpnsync.model.check
 import local.vpnsync.model.toolsTooOld
 
@@ -260,6 +261,69 @@ class ServerCareTest : StoreTest() {
         connector.answers["vpn-usage guard"] = ok("", 1, "vpn-usage: refused")
         check("a failure is said", s.setGuard("Tokyo", emptyList()), "refused")
         check("and nothing is left changing", s.guardChanging.isEmpty(), true)
+    }
+
+    /** A guard that changes and doesn't say so ([fail]: its answer is lost; else it can't be read), and what became of it. */
+    private suspend fun kotlinx.coroutines.test.TestScope.guarded(done: Boolean, fail: Throwable?, readable: Boolean = true): Pair<Store, () -> Int> {
+        val s = tokyo()
+        s.allowances["Tokyo"] = local.vpnsync.model.DataAllowance(2.0, 1_000_000_000, 500_000_000, 1000, start.plusSeconds(86400 * 10), start)
+        var now = "GUARD\toff\n"
+        var changed = false
+        connector.respond = { c, _ ->
+            when {
+                "vpn-usage guard on" in c -> { if (done) now = onLine; changed = true; if (fail != null) throw fail; ok("what is this") }
+                "vpn-usage guard off" in c -> { if (done) now = "GUARD\toff\n"; changed = true; if (fail != null) throw fail; ok("what is this") }
+                "vpn-usage guard status" in c -> if (changed && !readable) throw SSHError.Closed else ok(now)
+                else -> null
+            }
+        }
+        s.readGuard("Tokyo")
+        return s to { asked().count { "guard status" in it } }
+    }
+
+    @Test fun aGuardWhoseAnswerWasLostIsReadAgain() = storeTest {
+        for (fail in listOf(SSHError.Timeout, null)) {
+            val (s, reads) = guarded(done = true, fail)
+            check("on all the same", s.setGuard("Tokyo", listOf("pixel-8")), null)
+            check("shown as it is, read again once", s.guards["Tokyo"]?.on to reads(), true to 2)
+            check("and off", s.setGuard("Tokyo", null), null)
+            check("off", s.guards["Tokyo"]?.on, false)
+            connector.opened.clear()
+            val (t, _) = guarded(done = false, fail)
+            check("not done: said", t.setGuard("Tokyo", listOf("pixel-8")), fail?.message ?: "The server's answer couldn't be read.")
+            check("and off", t.guards["Tokyo"]?.on, false)
+            connector.opened.clear()
+        }
+    }
+
+    @Test fun aGuardThatKeepsOthersThanAskedIsNotDone() = storeTest {
+        val (s, _) = guarded(done = true, SSHError.Timeout)
+        check("not what was asked", s.setGuard("Tokyo", listOf("tv")), SSHError.Timeout.message)
+        check("shown as it is", s.guards["Tokyo"]?.kept, listOf("pixel-8"))
+    }
+
+    @Test fun aGuardNobodyCanTellIsAskedAgainLater() = storeTest {
+        val (s, _) = guarded(done = true, SSHError.Timeout, readable = false)
+        check("said", s.setGuard("Tokyo", listOf("pixel-8")), SSHError.Timeout.message)
+        check("not shown as off", s.guards["Tokyo"], null)
+        check("why there's no switch", s.guardNotes["Tokyo"], SSHError.Closed.message)
+        connector.respond = { c, _ -> if ("vpn-usage guard" in c) ok(onLine) else null }
+        s.followGuard("Tokyo", s.allowances["Tokyo"]!!)
+        check("the next reading asks", s.guards["Tokyo"]?.on to s.guardNotes["Tokyo"], true to null)
+    }
+
+    @Test fun aGuardThatWasNeverToldStaysAsItWas() = storeTest {
+        val (s, reads) = guarded(done = true, null)
+        s.disconnect("Tokyo"); connector.refuse = { SSHError.Timeout }
+        check("said", s.setGuard("Tokyo", listOf("pixel-8")), "The server didn't answer in time. Nothing was changed.")
+        check("off, as it was", s.guards["Tokyo"]?.on to reads(), false to 1)
+    }
+
+    /** vpn-usage may end with an error after it changed the guard (a device it couldn't pause): said, and shown as it is. */
+    @Test fun aRefusedGuardIsReadAgainToo() = storeTest {
+        val (s, _) = guarded(done = true, StoreError.Failed("tv couldn't be paused"))
+        check("said", s.setGuard("Tokyo", listOf("pixel-8")), "tv couldn't be paused")
+        check("on", s.guards["Tokyo"]?.on, true)
     }
 
     @Test fun aSaveWhileAReadingIsPassedOnWaitsForItAndIsThenSent() = storeTest {

@@ -21,6 +21,7 @@ import local.vpnsync.model.AuditFinding
 import local.vpnsync.model.BackupSeal
 import local.vpnsync.model.DataAllowance
 import local.vpnsync.model.DynamicDNS
+import local.vpnsync.model.NotSent
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.SecurityAudit
 import local.vpnsync.model.ServerAlerts
@@ -32,6 +33,7 @@ import local.vpnsync.model.ServerDisguise
 import local.vpnsync.model.ServerPrivacy
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.answerLost
+import local.vpnsync.model.notDone
 import local.vpnsync.model.reason
 import local.vpnsync.model.tooOld
 import local.vpnsync.model.toolsTooOld
@@ -504,12 +506,16 @@ suspend fun Store.readGuard(s: String): Unit = withContext(main) {
  * What is used goes with it only from a reading of the last 15 minutes: an older one is read again first. When that
  * fails, a guard that is on keeps its own count (no --used), and one that is off gets the old reading when it is of this
  * month (UTC), else it starts from nothing.
+ *
+ * An answer that was lost or can't be read may stand for a guard that did change: the server is asked what it has, and it's
+ * done when that is what was asked for. After a refusal it's asked too, and shown as it is.
  */
 suspend fun Store.setGuard(s: String, keep: List<String>?): String? = withContext(main) {
     guardChanging += s
     try {
         guardLock(s).withLock {
-            val out = if (keep != null) {
+            val words: String
+            if (keep != null) {
                 var a = allowances[s] ?: return@withLock tr("The data allowance hasn't been read yet.")
                 if (!a.freshAt(clock())) { refreshAllowance(s); a = allowances[s] ?: a }
                 if (guards[s] == null) readGuard(s)
@@ -519,13 +525,28 @@ suspend fun Store.setGuard(s: String, keep: List<String>?): String? = withContex
                     ServerGuard.month(a.updated) == ServerGuard.month(clock()) -> a.used
                     else -> null
                 }
-                newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(a.allowanceBytes.toLong(), a.outOnly, used, keep), timeout = 90)
-            } else newTool(s, "vpn-usage", "guard", "off", timeout = 60)
-            ServerGuard.parse(out)?.let { guards[s] = it; guardNotes.remove(s) }
-            null
+                words = ServerGuard.onArguments(a.allowanceBytes.toLong(), a.outOnly, used, keep)
+            } else words = "off"
+            var why = tr("The server's answer couldn't be read.")
+            var refused = false
+            try {
+                val g = ServerGuard.parse(newTool(s, "vpn-usage", "guard", words, timeout = if (keep != null) 90 else 60))
+                if (g != null && g.on == (keep != null)) { guards[s] = g; guardNotes.remove(s); return@withLock null }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                why = notDone(e)
+                if (e is NotSent) return@withLock why          // (what was known still holds)
+                refused = !answerLost(e)
+                if (!refused) waitForTools(s, 60)
+            }
+            readGuard(s)
+            // it can't be asked: a switch that shows what it was may be wrong, and with none the next reading of the
+            // allowance asks again (followGuard)
+            if (s in guardNotes) guards.remove(s)
+            val now = guards[s]
+            val done = now != null && now.on == (keep != null) && (keep == null || now.kept.toSet() == ServerGuard.keepable(keep).toSet())
+            if (done && !refused) null else why
         }
-    } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e) }
-    finally { guardChanging -= s }
+    } finally { guardChanging -= s }
 }
 
 /** Read in the last 15 minutes. */
