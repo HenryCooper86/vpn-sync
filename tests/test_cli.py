@@ -6428,6 +6428,16 @@ class LostAnswers(CLI_):
         os.mkdir(d); self.put(d + "/pid", "%d Thu Jan 1 00:00:00 1970\n" % os.getpid())
         rc, out = self.run_cli("tokyo", more={"VPNSYNC_SYNC_WAIT": "2"}); self.assertEqual(rc, 0, out); self.assertFalse(os.path.exists(d))
 
+    def test_the_next_syncs_lock_isnt_taken_for_the_dead_one(self):
+        """Three at once: the first ends while the third looks at its lock, and by then the second has it."""
+        src = open(CLI).read(); i = src.index('SYNC_LOCK="" SYNC_ME=""'); fns = src[i:src.index("\nsync_server() {", i)]
+        d = self.conf + "/x.syncing"; os.makedirs(d); self.put(d + "/pid", "111 first\n")
+        # (the first is gone by the time it's asked for, and the second's lock is there)
+        script = 'set -u; CONFIG_DIR=$1 S_NAME=x VPNSYNC_SYNC_WAIT=2\n' + fns + '\nkill() { echo "222 second" > "$CONFIG_DIR/x.syncing/pid"; [ "$2" = 222 ]; }\nsync_who() { [ "$1" = 222 ] && echo "222 second" || echo "$1 me"; }\n' \
+            'mv() { [ "$1" != "$CONFIG_DIR/x.syncing" ] || echo "taken away"; command mv "$@"; }\nrm() { [ "$2" != "$CONFIG_DIR/x.syncing" ] || echo "taken away"; command rm "$@"; }\nsync_lock; echo "rc $?"\n'
+        r = subprocess.run(["/bin/bash", "-c", script, "x", self.conf], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.stdout, "rc 1\n", r.stderr); self.assertEqual(self.get(d + "/pid"), "222 second\n"); self.assertEqual([f for f in os.listdir(self.conf) if f.startswith("x.syncing")], ["x.syncing"])
+
     def test_a_sync_that_goes_on_after_its_command_was_killed(self):
         """The Mac app stops a command by its process alone; the sync in it goes on. The next one waits for that."""
         self.server("tokyo"); self.ssh(self.profiles({"phone": "OLD"})); self.assertEqual(self.run_cli("tokyo")[0], 0); began = self.home + "/began"

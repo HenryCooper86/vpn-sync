@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.19.2 (not released yet)
+
+- Three syncs of one server at the same moment: one could stop with "another sync took over", or run beside another. Now
+  they always wait for each other.
+
 ## 1.19.1 (26 December 2026)
 
 - **Renew the Disguise** works from the Mac app and the command. In 1.19.0 they said that the server's tools were too old,

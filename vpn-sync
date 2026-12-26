@@ -3569,25 +3569,30 @@ sync_who() {
 	if [ -r "/proc/$1/stat" ]; then echo "$1 $(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20)"
 	else echo "$1 $(TZ=UTC0 LC_ALL=C ps -p "$1" -o lstart= 2>/dev/null | tr -s ' ')"; fi
 }
-sync_dead() { # sync_dead DIR: whoever made it is gone
-	local who; who=$(cat "$1/pid" 2>/dev/null) || who=""
-	if [[ "$who" =~ ^([0-9]+)\ . ]]; then ! kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || [ "$(sync_who "${BASH_REMATCH[1]}")" != "$who" ]
-	else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; fi
+sync_dead() { # sync_dead DIR: whoever made it is gone, and it's still theirs
+	local who now; who=$(cat "$1/pid" 2>/dev/null) || who=""
+	if [[ "$who" =~ ^([0-9]+)\ . ]]; then
+		if kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then
+			now=$(sync_who "${BASH_REMATCH[1]}") || now=""
+			[[ "$now" =~ ^[0-9]+\ . ]] && [ "$now" != "$who" ] || return 1
+		fi
+	else [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 1; fi
+	# (they may have ended just now, as they should, and the next one has it)
+	[ "$(cat "$1/pid" 2>/dev/null)" = "$who" ]
 }
 sync_mine() { [ -n "$SYNC_LOCK" ] && [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "$SYNC_ME" ]; }
 # sync_lock: 1 when another sync goes on for too long, 2 when the folder for it can't be made
 sync_lock() {
-	local d="$CONFIG_DIR/$S_NAME.syncing" n=0 no=0 old pid
+	local d="$CONFIG_DIR/$S_NAME.syncing" n=0 no=0 pid
 	until mkdir "$d" 2>/dev/null; do
 		if [ -d "$d" ]; then
 			no=0
 			if sync_dead "$d"; then
-				# (under a name of its own it's looked at again: it may be the new one of whoever was quicker, which goes back)
-				old="$d.old.$$"
-				if mv "$d" "$old" 2>/dev/null; then
-					if sync_dead "$old"; then rm -rf "${old:?}"; else mv "$old" "$d" 2>/dev/null || true; fi
-					continue
-				fi
+				# one at a time takes a dead one away, and looks again first: else it could be the new one of whoever was quicker
+				if mkdir "$d.taking" 2>/dev/null; then
+					if sync_dead "$d" && rm -rf "${d:?}" 2>/dev/null; then rmdir "$d.taking" 2>/dev/null || true; continue; fi
+					rmdir "$d.taking" 2>/dev/null || true
+				else find "$d.taking" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true; fi
 			fi
 		else no=$((no + 1)); [ $no -le 5 ] || return 2; fi
 		n=$((n + 1)); [ $n -le "${VPNSYNC_SYNC_WAIT:-240}" ] || return 1
