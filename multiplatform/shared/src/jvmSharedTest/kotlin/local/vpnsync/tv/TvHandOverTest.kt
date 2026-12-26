@@ -1,0 +1,131 @@
+package local.vpnsync.tv
+
+import java.net.InetAddress
+import java.net.Socket
+import java.util.Base64
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import local.vpnsync.model.BackupSeal
+
+internal const val KEY = "aGVsbG8gdGhpcyBpcyBhIGtleSBvZiAzMiBieXRlcyE="
+internal const val CONF = "[Interface]\nPrivateKey = $KEY\nAddress = 10.7.0.9/24\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = $KEY\nPresharedKey = $KEY\nEndpoint = 203.0.113.7:443\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
+
+/** The code, the seal and the two ends of a hand-over to a TV (docs/tv-app.md), over this computer's own network. */
+class TvHandOverTest {
+    private val home = InetAddress.getByName("127.0.0.1")
+    private val code = "7K2M9QXA4TBE"
+    private val profile = TvProfile("Tokyo", "living-room-tv", CONF)
+
+    @Test fun codes() {
+        val many = List(300) { TvCode.make() }
+        assertEquals(300, many.toSet().size)
+        assertTrue(many.all { it.length == 12 && TvCode.read(it) == it && it.none { c -> c in "ILOU" } })
+        assertEquals("7K2M-9QXA-4TBE", TvCode.shown(code))
+        for (t in listOf("7k2m-9qxa-4tbe", " 7K2M 9QXA 4TBE ", "7K2M9QXA4TBE")) assertEquals(code, TvCode.read(t))
+        assertEquals("0011AAAAAAAA", TvCode.read("oOiL-AAAA-AAAA"))
+        for (t in listOf("", "7K2M-9QXA-4TB", "7K2M-9QXA-4TBE1", "7K2M-9QXA-4TB!", "7K2M-9QXA-4TBU")) assertNull(TvCode.read(t), t)
+    }
+
+    @Test fun addresses() {
+        val a = TvAddress("192.168.1.20", 47800, code)
+        assertEquals("vpnsync://tv?at=192.168.1.20:47800&code=7K2M9QXA4TBE", a.link)
+        assertEquals(a, TvAddress.parse(a.link))
+        assertEquals(a, TvAddress.of(" 192.168.1.20 ", "7k2m-9qxa-4tbe"))
+        // (only a home network's: a link from somewhere can't have a profile sent across the internet)
+        for (h in listOf("203.0.113.7", "8.8.8.8:47800", "192.168.1.300", "192.168.1.20:0", "192.168.1.20:70000", "tv.local", "192.168.1.20:47800/x", "::1", "")) assertNull(TvAddress.of(h, code), h)
+        for (l in listOf("https://tv?at=192.168.1.20&code=$code", "vpnsync://other?at=192.168.1.20&code=$code", "vpnsync://tv?at=192.168.1.20", "vpnsync://tv", "x y")) assertNull(TvAddress.parse(l), l)
+    }
+
+    @Test fun theSeal() {
+        val m = TvSeal.seal(profile, code)
+        assertEquals(profile, TvSeal.open(m, code))
+        assertNotEquals(m.toList(), TvSeal.seal(profile, code).toList())
+        assertTrue("PrivateKey" !in m.decodeToString() && "Tokyo" !in m.decodeToString())
+        assertFailsWith<BackupSeal.Failure.WrongPassphrase> { TvSeal.open(m, "7K2M9QXA4TBF") }
+        for (i in listOf(20, m.size / 2, m.size - 1)) assertFailsWith<BackupSeal.Failure> { TvSeal.open(m.copyOf().also { it[i] = (it[i] + 1).toByte() }, code) }
+        assertFailsWith<BackupSeal.Failure> { TvSeal.open(m.copyOf(40), code) }
+        // an answer is to one message, and neither is taken for the other or for a backup
+        val r = TvSeal.reply(m, "ok", code)
+        assertEquals("ok", TvSeal.answer(r, m, code))
+        assertNull(TvSeal.answer(r, TvSeal.seal(profile, code), code)); assertNull(TvSeal.answer(r, m, "7K2M9QXA4TBF")); assertNull(TvSeal.answer(m, m, code))
+        assertFailsWith<BackupSeal.Failure.NotABackup> { TvSeal.open(r, code) }
+        assertFailsWith<BackupSeal.Failure.NotABackup> { BackupSeal.open(m, code) }
+    }
+
+    /** One made with Python and openssl, as the vpn-sync command makes them. */
+    @Test fun theCommandsMessage() {
+        assertEquals(TvProfile("Tokyo", "tv", "[Interface]\n"), TvSeal.open(Base64.getDecoder().decode("VlBOU1lOQy1UViAxCgABAgMEBQYHCAkKCwwNDg9TYWx0ZWRfXx3LyGL2uY+4olSluZq9ucK9WChMMqTGRyWD9fOdxHQHCFgy5gA3rxKEGSEZWOXU/seS/Jvztv6ixRMrMUgS8F6BlJUEq6M/e/kCzeqozPUOY080fiibZqBY2hLUZcvE8Ob0AHs="), code))
+    }
+
+    @Test fun profiles() {
+        assertNull(WireGuardConf.problem(CONF)); assertNull(WireGuardConf.problem(CONF.replace("\n", "\r\n"))); assertNull(WireGuardConf.problem("# phone\n" + CONF.lowercase().replace(KEY.lowercase(), KEY)))
+        assertEquals("203.0.113.7:443", WireGuardConf.endpoint(CONF))
+        fun p(c: String) = WireGuardConf.problem(c)
+        assertEquals(WireGuardConf.Problem.NotAProfile, p("")); assertEquals(WireGuardConf.Problem.NotAProfile, p("client\nremote 203.0.113.7 1194\n")); assertEquals(WireGuardConf.Problem.NotAProfile, p("vless://x"))
+        assertEquals(WireGuardConf.Problem.NotAProfile, p(CONF.substringBefore("[Peer]")))
+        assertEquals(WireGuardConf.Problem.Disguised, p(CONF.replace("DNS =", "Jc = 4\nDNS =")))
+        assertEquals(WireGuardConf.Problem.Programs, p(CONF.replace("DNS =", "PostUp = reboot\nDNS =")))
+        for (l in listOf("PrivateKey", "Address", "PublicKey", "Endpoint", "AllowedIPs")) assertEquals(WireGuardConf.Problem.NotWhole, p(CONF.lines().filterNot { it.startsWith(l) }.joinToString("\n")), l)
+        assertEquals(WireGuardConf.Problem.NotWhole, p(CONF.replace(KEY, "short")))
+    }
+
+    private class Tv(host: InetAddress, val keeps: Boolean = true) {
+        val got = LinkedBlockingQueue<TvProfile>(); val end = LinkedBlockingQueue<TvReceiver.End>()
+        val r = TvReceiver(host, "7K2M9QXA4TBE", { got.add(it); if (keeps) TvReceiver.OK else TvReceiver.NOT_KEPT }, { end.add(it) })
+        val at = r.start()
+    }
+
+    @Test fun oneProfileAndNoMore() {
+        val t = Tv(home)
+        assertEquals(TvSender.Result.WrongCode, TvSender.send(t.at.copy(code = "AAAAAAAAAAAA"), profile))
+        assertEquals(TvSender.Result.Disguised, TvSender.send(t.at, profile.copy(conf = CONF.replace("DNS =", "Jc = 4\nDNS ="))))
+        assertEquals(TvSender.Result.NotTaken, TvSender.send(t.at, profile.copy(conf = "x")))
+        assertTrue(t.got.isEmpty())
+        assertEquals(TvSender.Result.Sent, TvSender.send(t.at, profile))
+        assertEquals(profile, t.got.poll(5, TimeUnit.SECONDS)); assertEquals(TvReceiver.End.Taken, t.end.poll(5, TimeUnit.SECONDS))
+        assertEquals(TvSender.Result.NoTV, TvSender.send(t.at, profile, connectMs = 1000))
+    }
+
+    @Test fun oneThatCouldntBeKeptMayComeAgain() {
+        val t = Tv(home, keeps = false)
+        repeat(2) { assertEquals(TvSender.Result.NotTaken, TvSender.send(t.at, profile)) }
+        assertEquals(2, t.got.size); assertTrue(t.end.isEmpty()); t.r.close()
+    }
+
+    @Test fun tenWrongTries() {
+        val t = Tv(home)
+        repeat(TvReceiver.TRIES) { assertEquals(TvSender.Result.WrongCode, TvSender.send(t.at.copy(code = "AAAAAAAAAAAA"), profile)) }
+        assertEquals(TvReceiver.End.TooManyTries, t.end.poll(5, TimeUnit.SECONDS))
+        assertEquals(TvSender.Result.NoTV, TvSender.send(t.at, profile, connectMs = 1000)); assertTrue(t.got.isEmpty())
+    }
+
+    private fun raw(at: TvAddress, text: String): String = Socket(at.host, at.port).use { s ->
+        s.soTimeout = 15_000; s.getOutputStream().write(text.encodeToByteArray()); s.shutdownOutput(); s.getInputStream().readBytes().decodeToString().substringBefore("\r\n")
+    }
+
+    /** What isn't a sender: a browser, a scanner, somebody who sends too much or nothing. None ends it, or counts as a try. */
+    @Test fun others() {
+        val t = Tv(home)
+        assertEquals("HTTP/1.1 404 Not Found", raw(t.at, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"))
+        assertEquals("HTTP/1.1 404 Not Found", raw(t.at, "GET /vpnsync-tv HTTP/1.1\r\n\r\n"))
+        assertEquals("HTTP/1.1 411 Length Required", raw(t.at, "POST /vpnsync-tv HTTP/1.1\r\n\r\n"))
+        assertEquals("HTTP/1.1 413 Content Too Large", raw(t.at, "POST /vpnsync-tv HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n"))
+        assertEquals("HTTP/1.1 411 Length Required", raw(t.at, "POST /vpnsync-tv HTTP/1.1\r\nContent-Length: -5\r\n\r\n"))
+        assertEquals("HTTP/1.1 403 Forbidden", raw(t.at, "POST /vpnsync-tv HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello"))
+        assertEquals("", raw(t.at, "POST /vpnsync-tv HTTP/1.1\r\nContent-Length: 500\r\n\r\nhello"))
+        assertEquals("HTTP/1.1 400 Bad Request", raw(t.at, "hello\r\n\r\n")); assertEquals("HTTP/1.1 400 Bad Request", raw(t.at, ""))
+        repeat(20) { raw(t.at, "GET / HTTP/1.0\r\n\r\n") }
+        assertEquals(TvSender.Result.Sent, TvSender.send(t.at, profile))
+    }
+
+    @Test fun aClosedOneTakesNothing() {
+        val t = Tv(home); t.r.close()
+        assertEquals(TvSender.Result.NoTV, TvSender.send(t.at, profile, connectMs = 1000)); assertNull(t.end.poll(300, TimeUnit.MILLISECONDS))
+    }
+}

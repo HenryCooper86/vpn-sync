@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,7 +83,8 @@ fun TvApp(m: TvModel) {
 @Composable
 private fun first(key: Any? = Unit): FocusRequester {
     val f = remember { FocusRequester() }
-    LaunchedEffect(key) { runCatching { f.requestFocus() } }
+    // (the button that was pressed is going, and takes the focus with it: asked for until it's there)
+    LaunchedEffect(key) { repeat(20) { withFrameNanos { }; if (runCatching { f.requestFocus() }.getOrDefault(false)) return@LaunchedEffect } }
     return f
 }
 
@@ -117,10 +120,13 @@ private fun TvHome(m: TvModel, remove: (TvEntry) -> Unit) {
                 Modifier.padding(top = 26.dp).focusRequester(first()).testTag("tv-press"), main = !m.on, size = 24,
             )
             val s = m.stats
-            if (m.link == TvLink.Connected && s != null) Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                Amount("arrow-down", palette.download, s.received)
-                Amount("arrow-up", palette.upload, s.sent)
-                Uptime(m)
+            // (its place is kept when there's nothing in it, so the button doesn't move)
+            Row(Modifier.padding(top = 22.dp).height(26.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                if (m.link == TvLink.Connected && s != null) {
+                    Amount("arrow-down", palette.download, s.received)
+                    Amount("arrow-up", palette.upload, s.sent)
+                    Uptime(m)
+                }
             }
         }
         // right: the servers, and the rest
@@ -216,7 +222,7 @@ private fun TvAdd(m: TvModel, a: TvModel.Adding) {
                 Text(tr("Good for 10 minutes, and for one profile."), Modifier.padding(top = 14.dp), fontSize = 15.sp, color = palette.secondary)
             }
         }
-        is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), tr("It's connected as %@.", a.entry.device).takeIf { m.on } ?: tr("Ready to connect as %@.", a.entry.device)) {
+        is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), when (m.link) { TvLink.Connected -> tr("It's connected as %@.", a.entry.device); TvLink.Off -> tr("Ready to connect as %@.", a.entry.device); else -> tr("Connecting…") }) {
             if (m.on) TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), main = true, size = 22)
             else TvButton(tr("Connect"), "power", { m.stopAdding(); m.connect() }, Modifier.focusRequester(first()).testTag("tv-connect-now"), main = true, size = 22)
         }
