@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.19.0 (not released yet)
+## 1.19.0 (26 December 2026)
 
 No new screens: this one makes what is there hold up. It came from comparing VPN Sync with the other tools of its kind and
 from looking for what breaks when an answer is lost, a disk is full, or two things happen at once.
