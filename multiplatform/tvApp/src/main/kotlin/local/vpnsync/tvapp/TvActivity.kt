@@ -61,6 +61,8 @@ class TvActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         val m = Tv.model(this)
         Tv.platform.bridge.attach(this)
+        // (Android makes this anew when the TV's language changes, while the connection keeps the app)
+        Strings.systemIsChinese = resources.configuration.locales[0].language == "zh"
         val ready = mutableStateOf(false)
         lifecycleScope.launch { Tv.words(); ready.value = true }
         setContent { if (ready.value) TvApp(m) }
