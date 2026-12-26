@@ -11,6 +11,8 @@ data class ProfileFile(
     val addon: String? = null,
     /** An AmneziaWG profile for the stronger disguise, which only newer apps can read. */
     val stronger: Boolean = false,
+    /** One of its version 2, which networks have learned to block. */
+    val old: Boolean = false,
 ) {
     val id: File get() = url
     val name: String get() = url.name

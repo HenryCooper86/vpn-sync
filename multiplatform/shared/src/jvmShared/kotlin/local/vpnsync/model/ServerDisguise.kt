@@ -10,6 +10,8 @@ data class ServerDisguise(
     val devices: List<Device> = emptyList(),
     /** The stronger one's UDP port; null while nobody uses it. */
     val port: Int? = null,
+    /** It was made with version 2's settings, which networks have learned to block: "strong renew" gives it 3.1's. */
+    val old: Boolean = false,
 ) {
     data class Device(
         val name: String,
@@ -48,6 +50,8 @@ data class ServerDisguise(
     }
 
     val stronger: Int get() = devices.count { it.stronger }
+    /** Somebody uses the old one, so it's worth renewing. */
+    val renewable: Boolean get() = old && stronger > 0
 
     /** The ones that wait for their new profile. */
     val pending: List<Device> get() = devices.filter { it.waits }
@@ -56,20 +60,21 @@ data class ServerDisguise(
         /** The least app version that knows the stronger one. */
         const val app = "AmneziaVPN 5.0.1.5 or AmneziaWG 3.1"
 
-        /** STRONG <port|off>, then DEVICE <name> <standard|stronger> <seen on standard> <seen on stronger> <since> */
+        /** STRONG <port|off> [old], then DEVICE <name> <standard|stronger> <seen on standard> <seen on stronger> <since> */
         fun parse(out: String): ServerDisguise? {
             var found = false
             var port: Int? = null
+            var old = false
             val devices = mutableListOf<Device>()
             fun at(s: String): Instant? = s.toLongOrNull()?.takeIf { it > 0 }?.let { Instant.ofEpochSecond(it) }
             for (line in out.lines()) {
                 val f = line.split("\t")
-                if (f[0] == "STRONG" && f.size >= 2) { found = true; port = f[1].toIntOrNull() }
+                if (f[0] == "STRONG" && f.size >= 2) { found = true; port = f[1].toIntOrNull(); old = f.getOrNull(2) == "old" }
                 if (f[0] != "DEVICE" || f.size < 6) continue
                 val strong = f[2] == "stronger"
                 devices += Device(f[1], strong, at(f[if (strong) 4 else 3]), at(f[3]), at(f[5]))
             }
-            return if (found) ServerDisguise(devices, port) else null
+            return if (found) ServerDisguise(devices, port, old) else null
         }
 
         /** The server has no AmneziaWG. */
@@ -77,5 +82,8 @@ data class ServerDisguise(
 
         /** A profile for the stronger one: it has a setting the standard one doesn't. */
         fun isStronger(profile: String): Boolean = "\nS3 = " in profile
+
+        /** One of version 2's: the packets' headers aren't encrypted. */
+        fun isOld(profile: String): Boolean = isStronger(profile) && "\nHeaderProtectionKey = " !in profile
     }
 }

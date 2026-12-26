@@ -270,12 +270,17 @@ class ServerCare {
     var disguiseNote: String? by mutableStateOf(null); private set
     var disguiseMissing by mutableStateOf(false); private set
     var disguiseNeedsTools by mutableStateOf(false); private set
-    /** The device that's changing. */
+    /** The device that's changing; [RENEWING]: all that use the stronger one. */
     var disguiseBusy: String? by mutableStateOf(null); internal set
     var disguiseFailed: String? by mutableStateOf(null); private set
     /** What became of its port in the provider's firewall, after a change that brought or took it. */
     var disguiseSaid: String? by mutableStateOf(null); private set
     private var disguiseChanges = 0
+
+    companion object {
+        /** In [disguiseBusy] while the stronger disguise is renewed (no device has this name). */
+        const val RENEWING = "*"
+    }
 
     private suspend fun askDisguise(server: String, store: Store, args: String, timeout: Int): ServerDisguise {
         val out = store.newTool(server, "vpn-addon", "strong", args, timeout = timeout)
@@ -300,22 +305,33 @@ class ServerCare {
         }
     }
 
-    suspend fun changeDisguise(device: String, stronger: Boolean, server: String, store: Store): Unit = withContext(store.main) {
+    /** Which of the two a device uses. */
+    suspend fun changeDisguise(device: String, stronger: Boolean, server: String, store: Store) =
+        disguiseStep(device, (if (stronger) "use " else "not ") + shellQuoted(device), server, store) { now ->
+            now.devices.firstOrNull { it.name == device }?.stronger == stronger
+        }
+
+    /** Version 3.1's settings for a stronger one of version 2: each device on it waits for its new profile then. */
+    suspend fun renewDisguise(server: String, store: Store) = disguiseStep(RENEWING, "renew", server, store) { !it.old }
+
+    /** [who] is busy meanwhile; [done]: what the server has is what was asked for. */
+    private suspend fun disguiseStep(who: String, args: String, server: String, store: Store, done: (ServerDisguise) -> Boolean): Unit = withContext(store.main) {
         val was = disguise ?: return@withContext
         if (disguiseBusy != null) return@withContext
-        disguiseBusy = device; disguiseFailed = null; disguiseSaid = null; disguiseChanges++
+        disguiseBusy = who; disguiseFailed = null; disguiseSaid = null; disguiseChanges++
         try {
             try {
-                disguise = askDisguise(server, store, (if (stronger) "use " else "not ") + shellQuoted(device), 300)
+                disguise = askDisguise(server, store, args, 300)
                 disguiseNote = null
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                disguiseFailed = said(e)
+                disguiseFailed = notDone(e)
+                if (e is NotSent) return@withContext
                 // (with its answer lost it may be done all the same: what is, is read again)
                 if (answerLost(e)) store.waitForTools(server, 120)
                 val now = try { askDisguise(server, store, "status", 30) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
                 if (now != null) {
                     disguise = now
-                    if (now.devices.firstOrNull { it.name == device }?.stronger == stronger) disguiseFailed = null
+                    if (done(now)) disguiseFailed = null
                 }
             }
             // its port comes and goes with it, in the provider's firewall too

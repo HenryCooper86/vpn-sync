@@ -319,7 +319,7 @@ private fun ProfilesSection(m: DeviceSheetModel) {
                 LucideIcon(f.symbol, size = 20.dp, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(f.label, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (f.stronger) Text(tr("Needs %@ or later", ServerDisguise.app), fontSize = 12.sp, lineHeight = 16.sp, color = palette.warning)
+                    if (f.stronger) Text(if (f.old) tr("Networks have learned to block this one: see Stronger Disguise.") else tr("Needs %@ or later", ServerDisguise.app), fontSize = 12.sp, lineHeight = 16.sp, color = palette.warning)
                 }
                 // (read when tapped, not on every redraw: the files hold the keys)
                 if (ext == "conf") {
