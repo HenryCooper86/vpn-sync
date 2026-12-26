@@ -37,29 +37,39 @@ object BackupSeal {
     /** [tarGz] sealed with [passphrase]. Throws when what the server sent isn't a whole backup. [salt]: only for tests. */
     fun seal(tarGz: ByteArray, passphrase: String, salt: ByteArray? = null): ByteArray {
         if (!isWholeBackup(tarGz)) throw Failure.NotWhole
+        return sealed(BackupFile.magic, BackupFile.rounds, tarGz, passphrase, salt)
+    }
+
+    /** [data] in this format under another first line ([magic]) and with [rounds] of its own (tv/TvSeal.kt). */
+    internal fun sealed(magic: ByteArray, rounds: Int, data: ByteArray, passphrase: String, salt: ByteArray? = null): ByteArray {
         val salt = salt ?: random(16)
-        val (password, macKey) = keys(passphrase, salt)
-        val body = BackupFile.magic + salt + openssl(true, password, tarGz)
+        val (password, macKey) = keys(passphrase, salt, rounds)
+        val body = magic + salt + openssl(true, password, data)
         return body + hmac(macKey, body)
     }
 
     /** The tar.gz in a sealed file; throws when the passphrase is wrong or the file isn't whole. */
     fun open(file: ByteArray, passphrase: String): ByteArray {
-        val n = BackupFile.magic.size
-        if (file.size < n + 48 || !file.copyOfRange(0, n).contentEquals(BackupFile.magic)) throw Failure.NotABackup
-        val body = file.copyOfRange(0, file.size - 32)
-        val tag = file.copyOfRange(file.size - 32, file.size)
-        val (password, macKey) = keys(passphrase, body.copyOfRange(n, n + 16))
-        if (!MessageDigest.isEqual(hmac(macKey, body), tag)) throw Failure.WrongPassphrase
-        val out = openssl(false, password, body.copyOfRange(n + 16, body.size))
+        val out = opened(BackupFile.magic, BackupFile.rounds, file, passphrase)
         if (!isWholeBackup(out)) throw Failure.NotWhole
         return out
     }
 
+    /** What [sealed] sealed. */
+    internal fun opened(magic: ByteArray, rounds: Int, file: ByteArray, passphrase: String): ByteArray {
+        val n = magic.size
+        if (file.size < n + 48 || !file.copyOfRange(0, n).contentEquals(magic)) throw Failure.NotABackup
+        val body = file.copyOfRange(0, file.size - 32)
+        val tag = file.copyOfRange(file.size - 32, file.size)
+        val (password, macKey) = keys(passphrase, body.copyOfRange(n, n + 16), rounds)
+        if (!MessageDigest.isEqual(hmac(macKey, body), tag)) throw Failure.WrongPassphrase
+        return openssl(false, password, body.copyOfRange(n + 16, body.size))
+    }
+
     // MARK: the keys, the cipher
 
-    private fun keys(passphrase: String, salt: ByteArray): Pair<ByteArray, ByteArray> {
-        val k = pbkdf2(passphrase.toCharArray(), salt, BackupFile.rounds, 64)
+    private fun keys(passphrase: String, salt: ByteArray, rounds: Int): Pair<ByteArray, ByteArray> {
+        val k = pbkdf2(passphrase.toCharArray(), salt, rounds, 64)
         val hex = k.copyOfRange(0, 32).joinToString("") { "%02x".format(it) }
         return hex.encodeToByteArray() to k.copyOfRange(32, 64)
     }

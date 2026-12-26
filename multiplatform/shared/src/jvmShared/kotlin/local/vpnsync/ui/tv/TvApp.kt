@@ -1,0 +1,246 @@
+// The TV app's screens (docs/tv-app.md): connect, and get a profile from a phone or computer.
+package local.vpnsync.ui.tv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import local.vpnsync.model.formatBytes
+import local.vpnsync.tr
+import local.vpnsync.tv.TvCode
+import local.vpnsync.tv.TvEntry
+import local.vpnsync.tv.TvLink
+import local.vpnsync.tv.TvModel
+import local.vpnsync.tv.TvNote
+import local.vpnsync.ui.BackPress
+import local.vpnsync.ui.LucideIcon
+import local.vpnsync.ui.VPNSyncTheme
+import local.vpnsync.ui.backdrop
+import local.vpnsync.ui.devices.QRImage
+import local.vpnsync.ui.palette
+
+/** The app. It's always the dusk look: a TV in the evening is no place for a white screen. */
+@Composable
+fun TvApp(m: TvModel) {
+    VPNSyncTheme(darkTheme = true) {
+        Surface(Modifier.fillMaxSize().backdrop(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
+            var removing by remember { mutableStateOf<TvEntry?>(null) }
+            val adding = m.adding
+            val gone = removing
+            TvScreen {
+                when {
+                    adding != null -> { BackPress { m.stopAdding() }; TvAdd(m, adding) }
+                    gone != null -> { BackPress { removing = null }; TvRemove(gone, { m.remove(gone); removing = null }, { removing = null }) }
+                    m.profiles.isEmpty() -> TvWelcome(m)
+                    else -> TvHome(m) { removing = it }
+                }
+            }
+        }
+    }
+}
+
+/** The focus starts on what's most likely wanted, so one press of OK does it. */
+@Composable
+private fun first(key: Any? = Unit): FocusRequester {
+    val f = remember { FocusRequester() }
+    LaunchedEffect(key) { runCatching { f.requestFocus() } }
+    return f
+}
+
+@Composable
+private fun TvWelcome(m: TvModel) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        LucideIcon("shield-lock", size = 72.dp, tint = palette.accentInk)
+        Text(tr("Put this TV on your VPN"), Modifier.padding(top = 20.dp), fontSize = 38.sp, fontWeight = FontWeight.Bold)
+        Text(tr("Your phone or computer sends the TV its own profile. Nothing to type here."), Modifier.padding(top = 10.dp, bottom = 28.dp), fontSize = 19.sp, color = palette.secondary)
+        TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.focusRequester(first()).testTag("tv-add"), main = true, size = 22)
+    }
+}
+
+@Composable
+private fun TvHome(m: TvModel, remove: (TvEntry) -> Unit) {
+    val chosen = m.chosen ?: return
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+        // left: how it is, and the one button
+        Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+            val color = when (m.link) { TvLink.Connected -> palette.online; TvLink.Connecting -> palette.accentInk; TvLink.NoAnswer -> palette.warning; TvLink.Off -> palette.offline }
+            Box(Modifier.size(84.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                LucideIcon(when (m.link) { TvLink.Connected -> "shield-lock"; TvLink.NoAnswer -> "shield-alert"; TvLink.Connecting -> "refresh-cw"; TvLink.Off -> "power" }, size = 42.dp, tint = color)
+            }
+            Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                Text(
+                    when (m.link) { TvLink.Connected -> tr("Connected"); TvLink.Connecting -> tr("Connecting…"); TvLink.NoAnswer -> tr("No Answer"); TvLink.Off -> tr("Not connected") },
+                    Modifier.padding(top = 18.dp).testTag("tv-state"), fontSize = 44.sp, fontWeight = FontWeight.Bold,
+                )
+                Text(sentence(m, chosen), Modifier.padding(top = 6.dp).testTag("tv-sentence"), fontSize = 19.sp, lineHeight = 26.sp, color = if (m.note != null) palette.warning else palette.secondary)
+            }
+            TvButton(
+                if (m.on) tr("Disconnect") else tr("Connect"), "power", { m.press() },
+                Modifier.padding(top = 26.dp).focusRequester(first()).testTag("tv-press"), main = !m.on, size = 24,
+            )
+            val s = m.stats
+            if (m.link == TvLink.Connected && s != null) Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                Amount("arrow-down", palette.download, s.received)
+                Amount("arrow-up", palette.upload, s.sent)
+                Uptime(m)
+            }
+        }
+        // right: the servers, and the rest
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+            Text(tr("Servers"), Modifier.padding(start = 4.dp, bottom = 10.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = palette.secondary)
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(m.profiles, key = { it.id }) { e ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TvPress({ m.choose(e) }, Modifier.weight(1f).testTag("tv-server-${e.id}"), grow = 1.02f, role = Role.RadioButton) { focused ->
+                            LucideIcon(if (e == chosen) "circle-check" else "server", size = 24.dp, tint = if (e == chosen && !focused) palette.online else LocalContentColor.current)
+                            Column(Modifier.weight(1f)) {
+                                Text(e.server, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tr("as %@", e.device), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
+                            }
+                        }
+                        TvPress({ remove(e) }, Modifier.testTag("tv-remove-${e.id}")) { LucideIcon("trash-2", size = 20.dp, label = tr("Remove %@", e.server)) }
+                    }
+                }
+            }
+            Spacer(Modifier.padding(top = 18.dp))
+            TvPress({ m.connectAtStart(!m.atStart) }, Modifier.fillMaxWidth().testTag("tv-start"), grow = 1.02f, role = Role.Switch) { focused ->
+                LucideIcon("tv", size = 22.dp)
+                Text(tr("Connect When the TV Starts"), Modifier.weight(1f), fontSize = 18.sp)
+                Text(if (m.atStart) tr("On") else tr("Off"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = if (m.atStart && !focused) palette.online else LocalContentColor.current)
+            }
+            TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.padding(top = 10.dp).fillMaxWidth().testTag("tv-add"))
+        }
+    }
+}
+
+private fun sentence(m: TvModel, chosen: TvEntry): String = when (m.note) {
+    TvNote.NotAllowed -> tr("Android didn't let VPN Sync connect. Press Connect and say yes to its question.")
+    TvNote.NoName -> tr("The server's name wasn't found. Is the TV online?")
+    TvNote.TakenOver -> tr("Another VPN app took over, or Android ended the connection.")
+    TvNote.NotReadable -> tr("This profile can't be read any more. Send it to the TV again.")
+    TvNote.Failed -> tr("The connection couldn't be started. Try again.")
+    null -> when (m.link) {
+        TvLink.Off -> tr("This TV uses the internet without %@.", chosen.server)
+        TvLink.Connecting -> tr("Asking %@…", chosen.server)
+        TvLink.Connected -> tr("Everything on this TV goes through %@.", chosen.server)
+        TvLink.NoAnswer -> tr("%@ isn't answering. Until it does, or you disconnect, this TV has no internet.", chosen.server)
+    }
+}
+
+@Composable
+private fun Amount(icon: String, tint: Color, bytes: Long) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    LucideIcon(icon, size = 18.dp, tint = tint)
+    Text(formatBytes(bytes), fontSize = 17.sp, color = palette.secondary)
+}
+
+@Composable
+private fun Uptime(m: TvModel) {
+    val since = m.since ?: return
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(since) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val s = ((now - since) / 1000).coerceAtLeast(0)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LucideIcon("clock", size = 18.dp, tint = palette.secondary)
+        Text(if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60), fontSize = 17.sp, color = palette.secondary)
+    }
+}
+
+@Composable
+private fun TvRemove(e: TvEntry, yes: () -> Unit, no: () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        Text(tr("Remove %@ from this TV?", e.server), fontSize = 36.sp, fontWeight = FontWeight.Bold)
+        Text(tr("The TV forgets the profile of %@. The device stays on the server: remove it there too if this TV is leaving the house.", e.device),
+            Modifier.padding(top = 10.dp, bottom = 28.dp).width(640.dp), fontSize = 19.sp, lineHeight = 26.sp, color = palette.secondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TvButton(tr("Cancel"), null, no, Modifier.focusRequester(first()).testTag("tv-remove-no"), size = 20)
+            TvPress(yes, Modifier.testTag("tv-remove-yes"), fill = palette.dangerFill, ink = Color.White) { Text(tr("Remove"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
+private fun TvAdd(m: TvModel, a: TvModel.Adding) {
+    when (a) {
+        is TvModel.Adding.Waiting -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1.3f)) {
+                Text(tr("Send a profile to this TV"), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Step(1, tr("Use a phone or computer with VPN Sync, on the same network as this TV."))
+                Step(2, tr("Scan the code, or choose Send to TV for a device there."))
+                Step(3, tr("Asked for the address and the code? Type these:"))
+                Column(Modifier.padding(start = 46.dp, top = 12.dp)) {
+                    Text(a.at.at, Modifier.testTag("tv-at"), fontSize = 26.sp, fontFamily = FontFamily.Monospace)
+                    Text(TvCode.shown(a.at.code), Modifier.testTag("tv-code"), fontSize = 34.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = palette.accentInk)
+                }
+                TvButton(tr("Cancel"), null, { m.stopAdding() }, Modifier.padding(top = 26.dp).focusRequester(first()).testTag("tv-cancel"))
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                QRImage(a.at.link, maxWidth = 330.dp)
+                Text(tr("Good for 10 minutes, and for one profile."), Modifier.padding(top = 14.dp), fontSize = 15.sp, color = palette.secondary)
+            }
+        }
+        is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), tr("It's connected as %@.", a.entry.device).takeIf { m.on } ?: tr("Ready to connect as %@.", a.entry.device)) {
+            if (m.on) TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), main = true, size = 22)
+            else TvButton(tr("Connect"), "power", { m.stopAdding(); m.connect() }, Modifier.focusRequester(first()).testTag("tv-connect-now"), main = true, size = 22)
+        }
+        TvModel.Adding.Over -> Message("clock", palette.warning, tr("This code is used up"), tr("A code is good for 10 minutes and a few tries.")) {
+            TvButton(tr("New Code"), "refresh-cw", { m.add() }, Modifier.focusRequester(first()).testTag("tv-again"), main = true, size = 22)
+        }
+        TvModel.Adding.NoNetwork -> Message("wifi-off", palette.warning, tr("This TV isn't on a home network"), tr("Connect it to Wi-Fi or a cable first.")) {
+            TvButton(tr("Try Again"), "refresh-cw", { m.add() }, Modifier.focusRequester(first()).testTag("tv-again"), main = true, size = 22)
+        }
+    }
+}
+
+@Composable
+private fun Step(n: Int, text: String) = Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Box(Modifier.size(32.dp).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) { Text("$n", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+    Text(text, Modifier.weight(1f).padding(top = 2.dp), fontSize = 20.sp, lineHeight = 27.sp)
+}
+
+@Composable
+private fun Message(icon: String, tint: Color, title: String, text: String, button: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        LucideIcon(icon, size = 72.dp, tint = tint)
+        Text(title, Modifier.padding(top = 20.dp), fontSize = 36.sp, fontWeight = FontWeight.Bold)
+        Text(text, Modifier.padding(top = 10.dp, bottom = 28.dp), fontSize = 19.sp, color = palette.secondary)
+        button()
+    }
+}

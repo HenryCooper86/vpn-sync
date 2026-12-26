@@ -7,4 +7,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 
-include(":shared", ":androidApp", ":desktopApp")
+include(":shared", ":androidApp", ":tvApp", ":desktopApp")

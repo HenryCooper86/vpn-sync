@@ -1,0 +1,48 @@
+# VPN Sync for Android TV and Google TV: design
+
+A TV app that connects the TV to the VPN itself, and looks after servers from the sofa for those who want that. It is a
+download of its own on GitHub (`VPN-Sync-TV-<version>.apk`, app id `local.vpnsync.tv`), built from the same Kotlin code
+as the Android, Windows and Linux app (`multiplatform/tvApp`, with the screens and logic in `shared/…/tv`).
+
+## In steps
+
+1. **Connect.** One screen: Connect, which server, whether it works, connect when the TV starts. WireGuard only.
+2. **Send to TV** from what a person already has: the `vpn-sync` command, the Android, Windows and Linux app, the Mac
+   and the iPhone.
+3. **Servers on the TV:** the servers' pages of the Android app, made usable with a remote. Optional: the TV gets
+   servers' keys only when their owner sends them.
+4. Later: the stronger disguise (AmneziaWG), and the VPN only for chosen apps.
+
+## Connecting
+
+`com.wireguard.android:tunnel` (WireGuard's own library, Apache 2.0) has the VPN service and WireGuard in user space, for
+every kind of TV processor. The app keeps one tunnel up at a time.
+
+What the screen says comes from the tunnel, not from the button: **Connected** only after the server has answered (a
+handshake), **No answer** when it hasn't within 15 seconds, or when the last answer is older than 3 minutes.
+While there is no answer the TV's traffic isn't let out past the VPN: it stays up until Disconnect is pressed.
+
+## Getting a profile onto the TV
+
+Nobody wants to type a private key with a remote. The TV shows a code; the sender puts the profile in it.
+
+1. **Add from phone or computer** on the TV opens a port on the home network and shows its address, a code of 12
+   characters (60 bits, from the system's random source) and both as a QR code (`vpnsync://tv?at=192.168.1.20:47800&code=…`).
+2. The sender takes the device's WireGuard profile from its server over SSH as always, seals it with the code and sends
+   it to the TV (`POST /vpnsync-tv`). Nothing goes over any other server.
+3. The TV opens it, answers with a sealed yes that names the message it got, and closes the port.
+
+The seal is the one of the backups (`model/BackupSeal.kt`: PBKDF2-SHA256, AES-256-CTR, HMAC-SHA256 over everything, checked
+before anything is decrypted) under another first line, with 200,000 rounds: the code is random, not chosen by a person.
+
+- Somebody on the same network sees that something was sent, not what, and can't put a profile of their own on the TV
+  without the code on its screen.
+- A code works once, for 10 minutes, while its screen is open, and for at most 10 wrong tries.
+- The reply is sealed too, so another device that took the TV's address can't say yes in its place.
+- A message is at most 256 KB, is read within 10 seconds and one at a time.
+
+## Keys
+
+The profile is in the Android Keystore's care, as the phone app's keys are (`KeystoreSecrets`), and in no backup. The TV
+holds its own device's profile and nothing else, so a TV that is sold or lost is one Remove (or Replace Keys) away from
+harmless.
