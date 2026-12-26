@@ -246,7 +246,7 @@ final class Model: ObservableObject {
     @Published var lostDeviceTarget: SubscriptionTarget?
     /// A device's or a server's sheet: label, person, speed cap… (DeviceSettings.swift)
     @Published var deviceSheet: DeviceSheetTarget?
-    @Published var confirmRekey: String?
+    @Published var confirmRekey: DevicesTarget?
     /// What each server's upkeep was when it was last read (Upkeep.swift).
     @Published var upkeepReads: [String: UpkeepRead] = [:]
     /// What worked on each network, per server (Networks.swift).
@@ -254,7 +254,9 @@ final class Model: ObservableObject {
     @Published var trendReads: [String: TrendRead] = [:]
     @Published var selecting = false
     @Published var selection: Set<String> = []
-    @Published var confirmRemoval: [String]?
+    @Published var confirmRemoval: DevicesTarget?
+    /// A removal that wasn't done, or not all of it, when the server's own status can't say so.
+    @Published var removalProblem: (server: String, why: String)?
     var pendingQR: Device?
 
     // server management
@@ -328,6 +330,8 @@ final class Model: ObservableObject {
     /// The Desktop read is taking long: probably waiting for the user to allow access.
     @Published var desktopWaiting = false
     var recovering: Set<String> = []
+    /// The servers whose background sync something waits for, the first one first.
+    @Published private(set) var waitingFor: [String] = []
     var overageGuardRunning: Set<String> = []
     /// The overage guard on each server itself (Allowance.swift); none: not read yet, or its tools are too old.
     @Published var guards: [String: ServerGuard] = [:]
@@ -351,6 +355,8 @@ final class Model: ObservableObject {
     private var progressDone = 0
 
     var busy: Bool { if case .working = status { return true }; return false }
+    /// "Waiting for Tokyo to finish syncing…". (Not `status`: that makes the app busy, and the sync waits for that to end.)
+    var waitingText: String? { busy ? nil : waitingFor.first.map { String(localized: "Waiting for \($0) to finish syncing…") } }
     /// Shows a failure, unless it's only "another operation is still running" (-2 from cli()):
     /// that one belongs to the running operation's status, which stays.
     func setFailed(_ code: Int32, _ message: String) { if code != -2 { status = .failed(message) } }
@@ -502,28 +508,41 @@ final class Model: ObservableObject {
     func check() async { await run(check: true) }
     func sync() async { await run(check: false) }
 
-    private var ipArgs: [String] {
+    /// The IP that was typed, for the server it was typed for.
+    private func ipArgs(_ s: String) -> [String] {
+        guard s == server else { return [] }
         let ip = manualIP.trimmingCharacters(in: .whitespaces)
         return isIPv4(ip) ? ["--ip", ip] : []
     }
 
     /// Waits for a background sync of this server: two syncs would write the same Desktop folder.
     private func recovered(_ s: String) async {
-        for _ in 0..<480 where recovering.contains(s) { try? await Task.sleep(nanoseconds: 250_000_000) }
+        await waiting(for: recovering.contains(s) ? s : nil) {
+            for _ in 0..<480 where recovering.contains(s) { try? await Task.sleep(nanoseconds: 250_000_000) }
+        }
+    }
+
+    /// Says that it waits for that server's background sync, while it does.
+    func waiting(for s: String?, _ wait: () async -> Void) async {
+        guard let s else { await wait(); return }
+        waitingFor.append(s)
+        await wait()
+        if let i = waitingFor.firstIndex(of: s) { waitingFor.remove(at: i) }
     }
 
     private func run(check: Bool) async {
-        await recovered(server)
-        guard !busy, !server.isEmpty else { return }
+        let srv = server
+        await recovered(srv)
+        // (another server was chosen meanwhile: that one is checked on its own, and this one has just been synced)
+        guard !busy, !srv.isEmpty, srv == server else { return }
         guard cliInstalled else { status = .failed(String(localized: "vpn-sync is not installed at \(cliURL.path)")); return }
         let ip = manualIP.trimmingCharacters(in: .whitespaces)
         if !ip.isEmpty && !isIPv4(ip) { status = .failed(String(localized: "“\(ip)” is not an IPv4 address")); return }
         status = .working(check ? String(localized: "Checking…") : String(localized: "Syncing…"))
         notices = []
-        let srv = server
-        let (code, output) = await runCLI((check ? ["--check"] : []) + ipArgs + [srv])
+        let (code, output) = await runCLI((check ? ["--check"] : []) + ipArgs(srv) + [srv])
+        if srv == server { await reloadAsync() }
         guard srv == server else { switchedAway(); return }
-        await reloadAsync()
         apply(output: output, code: code, check: check)
         if case .upToDate = status, !check { manualIP = "" }
     }
@@ -537,9 +556,11 @@ final class Model: ObservableObject {
 
     // MARK: add / remove
 
-    /// Adds (or removes) devices on every VPN, then syncs. Returns an error message, or nil on success.
-    func changeDevices(adding: Bool, _ names: [String]) async -> String? {
-        await recovered(server)
+    /// Adds (or removes) devices on every VPN, then syncs. Returns an error message, or nil on success. The server is the
+    /// one it was confirmed for: another can be chosen while a sync is waited for.
+    func changeDevices(adding: Bool, _ names: [String], on srv: String) async -> String? {
+        let ip = ipArgs(srv)
+        await recovered(srv)
         guard !busy else { return String(localized: "Another operation is still running. Try again in a moment.") }
         guard cliInstalled else { return String(localized: "vpn-sync is not installed at \(cliURL.path)") }
         guard !names.isEmpty else { return String(localized: "No device names given.") }
@@ -552,11 +573,11 @@ final class Model: ObservableObject {
             status = .working(adding ? String(localized: "Adding 0 of \(names.count)…") : String(localized: "Removing 0 of \(names.count)…"))
         }
         notices = []
-        let srv = server
-        let (code, output) = await runCLI([adding ? "--add" : "--remove", names.joined(separator: ",")] + ipArgs + [srv])
+        let (code, output) = await runCLI([adding ? "--add" : "--remove", names.joined(separator: ",")] + ip + [srv])
         progressTotal = 0
+        if srv == server { await reloadAsync() }
         let here = srv == server      // the user may have switched servers meanwhile
-        if here { await reloadAsync(); apply(output: output, code: code, check: false) } else { switchedAway() }
+        if here { apply(output: output, code: code, check: false) } else { switchedAway() }
 
         let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         let marker = adding ? "added device: " : "removed device: "
@@ -580,7 +601,7 @@ final class Model: ObservableObject {
             }
             return nil
         }
-        if here, case .unreachable = status { return String(localized: "Couldn't reach \(server). Press Sync Now first, or enter its IP.") }
+        if here, case .unreachable = status { return String(localized: "Couldn't reach \(srv). Press Sync Now first, or enter its IP.") }
         let keys = ["already used", "invalid", "failed", "no device named", "listed twice"]
         let reasons = lines.filter { l in l.hasPrefix("server: ") && keys.contains { l.contains($0) } }
             .map { String($0.dropFirst(8)) }
@@ -590,10 +611,14 @@ final class Model: ObservableObject {
         return msg
     }
 
-    func removeDevices(_ names: [String]) async {
-        if await changeDevices(adding: false, names) == nil {
-            if selection.isEmpty { selecting = false }
+    func removeDevices(_ names: [String], on srv: String) async {
+        guard let why = await changeDevices(adding: false, names, on: srv) else {
+            if srv == server, selection.isEmpty { selecting = false }
+            return
         }
+        // (the status says it already, unless that is another operation's or another server's)
+        let said: Bool = switch status { case .failed, .unreachable: srv == server; default: false }
+        if !said { removalProblem = (srv, why) }
     }
 
     // MARK: output handling
@@ -1186,9 +1211,9 @@ struct DeviceRow: View {
                         Outside.reveal([device.ovpn, device.wg, device.reality].compactMap { $0 } + device.links.map(\.file))
                     }
                     Divider()
-                    Button("Replace Keys…") { m.confirmRekey = device.name }
+                    Button("Replace Keys…") { m.confirmRekey = DevicesTarget(server: m.server, names: [device.name]) }
                         .disabled(m.busy)
-                    Button("Remove Device…", role: .destructive) { m.confirmRemoval = [device.name] }
+                    Button("Remove Device…", role: .destructive) { m.confirmRemoval = DevicesTarget(server: m.server, names: [device.name]) }
                         .disabled(m.busy)
                 } label: { LucideIcon("ellipsis", label: String(localized: "More for \(device.name)")).foregroundStyle(.secondary).frame(width: 22, height: 22) }
                     .fullLabelMenu()
@@ -1262,19 +1287,31 @@ struct QRSheet: View {
 
 // MARK: - Sheets
 
+/// The devices a question is about, and the server they're on: another one can be chosen in the menu bar before it's answered.
+struct DevicesTarget: Equatable { let server: String; let names: [String] }
+
+/// A sheet about the server that was chosen when it opened, whichever is chosen while it's open.
+struct OnServer<Sheet: View>: View {
+    @State private var server: String
+    private let sheet: (String) -> Sheet
+    init(_ server: String, @ViewBuilder _ sheet: @escaping (String) -> Sheet) { _server = State(initialValue: server); self.sheet = sheet }
+    var body: some View { sheet(server) }
+}
+
 struct AddDeviceSheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
+    let server: String
     @State private var name = ""
     @State private var error: String?
     @State private var working = false
 
-    private var problem: String? { name.isEmpty ? nil : nameProblem(name, existing: m.deviceNames) }
+    private var problem: String? { name.isEmpty ? nil : nameProblem(name, existing: m.server == server ? m.deviceNames : []) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add Device").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("Creates a profile for every VPN on \(m.server) for one device, copies them to your Desktop and shows the WireGuard QR code.")
+            Text("Creates a profile for every VPN on \(server) for one device, copies them to your Desktop and shows the WireGuard QR code.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Device name, e.g. laptop", text: $name)
@@ -1286,7 +1323,7 @@ struct AddDeviceSheet: View {
             HStack {
                 if working {
                     ProgressView().controlSize(.small)
-                    Text("Creating… about 10 seconds").font(.caption).foregroundStyle(.secondary)
+                    Text(m.waitingText ?? String(localized: "Creating… about 10 seconds")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
@@ -1306,12 +1343,11 @@ struct AddDeviceSheet: View {
         working = true
         error = nil
         Task {
-            let srv = m.server
-            let err = await m.changeDevices(adding: true, [name])
+            let err = await m.changeDevices(adding: true, [name], on: server)
             working = false
             if let err { error = err } else {
                 // only this sheet's own add shows the new device's QR code (a guest pass or a batch of one doesn't)
-                if m.server == srv { m.pendingQR = m.devices.first { $0.name == name && $0.hasQR } }
+                if m.server == server { m.pendingQR = m.devices.first { $0.name == name && $0.hasQR } }
                 dismiss()
             }
         }
@@ -1321,6 +1357,7 @@ struct AddDeviceSheet: View {
 struct BatchAddSheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
+    let server: String
     @State private var text = ""
     @State private var prefix = "device"
     @State private var start = 1
@@ -1334,7 +1371,7 @@ struct BatchAddSheet: View {
         for n in names {
             if seen.contains(n.lowercased()) { out.append(String(localized: "“\(n)” is listed twice.")) }
             seen.insert(n.lowercased())
-            if let p = nameProblem(n, existing: m.deviceNames) { out.append(p) }
+            if let p = nameProblem(n, existing: m.server == server ? m.deviceNames : []) { out.append(p) }
         }
         if names.count > 50 { out.append(String(localized: "At most 50 devices at a time.")) }
         return out
@@ -1343,7 +1380,7 @@ struct BatchAddSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Batch Add Devices").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("One name per line, or separated by commas or spaces. Each device gets a profile for every VPN on \(m.server).")
+            Text("One name per line, or separated by commas or spaces. Each device gets a profile for every VPN on \(server).")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -1383,7 +1420,10 @@ struct BatchAddSheet: View {
             if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
 
             HStack {
-                if working, case .working(let t) = m.status {
+                if working, let t = m.waitingText {
+                    ProgressView().controlSize(.small)
+                    Text(t).font(.caption).foregroundStyle(.secondary)
+                } else if working, case .working(let t) = m.status {
                     ProgressView().controlSize(.small)
                     Text("\(t) (~10 s each)").font(.caption).foregroundStyle(.secondary)
                 }
@@ -1427,7 +1467,7 @@ struct BatchAddSheet: View {
         error = nil
         let list = names
         Task {
-            let err = await m.changeDevices(adding: true, list)
+            let err = await m.changeDevices(adding: true, list, on: server)
             working = false
             if let err { error = err } else { dismiss() }
         }
@@ -1565,13 +1605,17 @@ struct ContentView: View {
     var body: some View {
         let _ = LayoutTrace.body()
         windowWithSheets
-        .background(Color.clear.alert("Replace the keys of “\(m.confirmRekey.map(m.fullTitle) ?? "")”?", isPresented: Binding(
-            get: { m.confirmRekey != nil }, set: { if !$0 { m.confirmRekey = nil } }), presenting: m.confirmRekey) { n in
-            Button("Replace Keys", role: .destructive) { Task { await m.rekey(n) } }
+        .background(Color.clear.alert("Replace the keys of “\(m.confirmRekey.map { m.fullTitle($0.names[0], server: $0.server) } ?? "")”?", isPresented: Binding(
+            get: { m.confirmRekey != nil }, set: { if !$0 { m.confirmRekey = nil } }), presenting: m.confirmRekey) { t in
+            Button("Replace Keys", role: .destructive) { Task { await m.rekey(t.names[0], on: t.server) } }
             Button("Cancel", role: .cancel) {}
-        } message: { n in
-            Text("\(n) gets new keys on every VPN on \(m.server). Its old profile, links, subscription address and setup link stop working at once, everywhere, and can't be brought back. The device is offline until it gets its new profile. Its data, limits and other settings stay.")
+        } message: { t in
+            Text("\(t.names[0]) gets new keys on every VPN on \(t.server). Its old profile, links, subscription address and setup link stop working at once, everywhere, and can't be brought back. The device is offline until it gets its new profile. Its data, limits and other settings stay.")
         })
+        .background(Color.clear.alert(m.removalProblem?.server ?? "", isPresented: Binding(
+            get: { m.removalProblem != nil }, set: { if !$0 { m.removalProblem = nil } }), presenting: m.removalProblem) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { Text($0.why) })
         // demo mode only (VPNSYNC_HOME): switch tabs from outside, for screenshots without clicking
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("local.vpnsync.demo.tab"))) { n in
             guard isDemo, let t = n.object as? String else { return }
@@ -1599,13 +1643,13 @@ struct ContentView: View {
         }
         .alert(removalTitle, isPresented: Binding(
             get: { m.confirmRemoval != nil },
-            set: { if !$0 { m.confirmRemoval = nil } }), presenting: m.confirmRemoval) { names in
-            Button(names.count == 1 ? "Remove" : "Remove \(names.count) Devices", role: .destructive) {
-                Task { await m.removeDevices(names) }
+            set: { if !$0 { m.confirmRemoval = nil } }), presenting: m.confirmRemoval) { t in
+            Button(t.names.count == 1 ? "Remove" : "Remove \(t.names.count) Devices", role: .destructive) {
+                Task { await m.removeDevices(t.names, on: t.server) }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { names in
-            Text("\(names.joined(separator: listSep)) will stop working right away on every VPN. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.")
+        } message: { t in
+            Text("\(t.names.joined(separator: listSep)) will stop working right away on every VPN. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.")
         }
     }
 
@@ -1704,8 +1748,9 @@ struct ContentView: View {
     }
 
     private var removalTitle: String {
-        guard let names = m.confirmRemoval else { return "" }
-        return names.count == 1 ? String(localized: "Remove “\(m.fullTitle(names[0]))”?") : String(localized: "Remove \(names.count) devices?")
+        guard let t = m.confirmRemoval else { return "" }
+        let names = t.names
+        return names.count == 1 ? String(localized: "Remove “\(m.fullTitle(names[0], server: t.server))”?") : String(localized: "Remove \(names.count) devices?")
     }
 
     /// The servers, in the title bar beside the window's buttons: a pill each while they fit there, else the chosen
@@ -1742,7 +1787,7 @@ struct ContentView: View {
     @ViewBuilder private var titleBarActions: some View {
         SettingsButton()
         Button { Task { await m.sync() } } label: {
-            StatusPill(status: m.status, busy: m.busy, interactive: !m.busy && !m.server.isEmpty)
+            StatusPill(status: m.waitingText.map(SyncStatus.working) ?? m.status, busy: m.busy || m.waitingText != nil, interactive: !m.busy && !m.server.isEmpty)
         }
         .buttonStyle(.plain)
         .disabled(m.busy || m.server.isEmpty)
@@ -1937,7 +1982,7 @@ struct ContentView: View {
                     .fixedSize()
                     .glassButton()
                 Button(role: .destructive) {
-                    m.confirmRemoval = rows.map(\.name).filter { m.selection.contains($0) }
+                    m.confirmRemoval = DevicesTarget(server: m.server, names: rows.map(\.name).filter { m.selection.contains($0) })
                 } label: {
                     Label("Remove \(m.selection.count)…", lucide: "trash-2").fixedSize()
                 }
@@ -1986,17 +2031,17 @@ struct ContentView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .sheet(isPresented: $m.showAddDevice, onDismiss: {
             if let p = m.pendingQR { m.pendingQR = nil; m.qrDevice = p }
-        }) { AddDeviceSheet().environmentObject(m) }
-        .sheet(isPresented: $m.showBatchAdd) { BatchAddSheet().environmentObject(m) }
-        .sheet(isPresented: $m.showGuestPass) { GuestPassSheet().environmentObject(m) }
+        }) { OnServer(m.server) { AddDeviceSheet(server: $0) }.environmentObject(m) }
+        .sheet(isPresented: $m.showBatchAdd) { OnServer(m.server) { BatchAddSheet(server: $0) }.environmentObject(m) }
+        .sheet(isPresented: $m.showGuestPass) { OnServer(m.server) { GuestPassSheet(server: $0) }.environmentObject(m) }
         .sheet(isPresented: $m.showMultiLinks) { MultiServerLinksSheet().environmentObject(m) }
         .sheet(isPresented: $m.showFleet) { FleetSheet().environmentObject(m) }
         .sheet(isPresented: $m.showRestore) { RestoreSheet().environmentObject(m) }
         .sheet(isPresented: $m.showProvision) { ProvisionSheet().environmentObject(m) }
         .sheet(isPresented: $m.showProtection) { ProtectionSheet().environmentObject(m) }
-        .sheet(isPresented: $m.showPrivacy) { PrivacySheet().environmentObject(m) }
-        .sheet(isPresented: $m.showHome) { HomeSheet(server: m.server).environmentObject(m) }
-        .sheet(isPresented: $m.showDisguise) { DisguiseSheet(server: m.server).environmentObject(m) }
+        .sheet(isPresented: $m.showPrivacy) { OnServer(m.server) { PrivacySheet(server: $0) }.environmentObject(m) }
+        .sheet(isPresented: $m.showHome) { OnServer(m.server) { HomeSheet(server: $0) }.environmentObject(m) }
+        .sheet(isPresented: $m.showDisguise) { OnServer(m.server) { DisguiseSheet(server: $0) }.environmentObject(m) }
     }
 
     /// Devices on the selected server with a usage limit or a pause.

@@ -16,6 +16,10 @@ struct ServerDisguise: Equatable {
     static let app = "AmneziaVPN 5.0.1.5 or AmneziaWG 3.1"
 
     var devices: [Device] = []
+    /// Made with AmneziaWG 2, which networks have learned to block: renewing gives it 3.1, and its devices new profiles.
+    var old = false
+    /// Worth saying: a device uses the old one.
+    var outdated: Bool { old && stronger > 0 }
     var stronger: Int { devices.filter(\.stronger).count }
     /// The ones that wait for their new profile.
     var pending: [Device] { devices.filter { $0.stronger && $0.seen == nil } }
@@ -24,7 +28,7 @@ struct ServerDisguise: Equatable {
         var d = ServerDisguise(), found = false
         for line in out.split(whereSeparator: \.isNewline) {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            if f[0] == "STRONG", f.count >= 2 { found = true }
+            if f[0] == "STRONG", f.count >= 2 { found = true; d.old = f[safe: 2] == "old" }
             guard f[0] == "DEVICE", f.count >= 6 else { continue }
             let at = { (s: String) -> Date? in TimeInterval(s).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil } }
             let strong = f[2] == "stronger"

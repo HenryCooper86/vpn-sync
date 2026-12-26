@@ -100,19 +100,25 @@ final class ServerCare: ObservableObject {
         } catch { if !Task.isCancelled { alertsNote = error.localizedDescription } }
     }
 
-    /// Sets alerts up, then sends a test. Returns what to say and whether it went well.
-    func setUpAlerts(_ kind: AlertsSetup.Kind, address: String, token: String, chat: String, lang: String, _ server: String, _ store: Store) async -> (text: String, ok: Bool) {
+    /// Sets alerts up, then sends a test. Returns what to say, whether it went well, and whether the settings are on the server.
+    func setUpAlerts(_ kind: AlertsSetup.Kind, address: String, token: String, chat: String, lang: String, _ server: String, _ store: Store) async -> (text: String, ok: Bool, saved: Bool) {
         guard let input = AlertsSetup.settings(kind, server: server, lang: lang, address: address, token: token, chat: chat) else {
-            return (String(localized: "That isn't enough to set alerts up."), false)
+            return (String(localized: "That isn't enough to set alerts up."), false, false)
         }
+        let before = alerts
         do { _ = try await store.newTool(server, "vpn-notify", "set", stdin: input, timeout: 60) }
         catch {
-            // (the answer lost: they may be set up all the same, and the server says so)
+            // (the answer lost: they may be set up all the same, and the server says so when their kind is another now)
+            if answerLost(error) { await store.waitForTools(server, seconds: 60) }
             await loadAlerts(server, store)
-            guard answerLost(error), alertsNote == nil, alerts?.kind == kind.rawValue else { return (error.localizedDescription, false) }
+            guard answerLost(error) else { return (error.localizedDescription, false, false) }
+            guard alertsNote == nil, AlertsSetup.saved(kind, before: before, now: alerts) else {
+                return (sentences(error.localizedDescription, String(localized: "It isn't known whether the new settings were saved. Save them again to be sure.")), false, false)
+            }
         }
         await loadAlerts(server, store)
-        return await testAlerts(server, store)
+        let test = await testAlerts(server, store)
+        return (test.text, test.ok, true)
     }
 
     func testAlerts(_ server: String, _ store: Store) async -> (text: String, ok: Bool) {
@@ -211,11 +217,13 @@ extension Store {
         if let out = try? await newTool(s, "vpn-usage", "guard", ServerGuard.usedArguments(a.used), timeout: 60), let g = ServerGuard.parse(out) { guards[s] = g }
     }
 
-    func readGuard(_ s: String) async {
+    @discardableResult
+    func readGuard(_ s: String) async -> Bool {
         do {
             guard let g = ServerGuard.parse(try await newTool(s, "vpn-usage", "guard", "status", timeout: 30)) else { throw StoreError.failed(toolsTooOld(s)) }
             guards[s] = g; guardNotes[s] = nil
-        } catch { if !Task.isCancelled { guardNotes[s] = error.localizedDescription } }
+            return true
+        } catch { if !Task.isCancelled { guardNotes[s] = error.localizedDescription }; return false }
     }
 
     /// On, with the allowance as it was read and the devices to keep (the others are paused at 95%), or off. nil: done; else what went wrong.
@@ -226,14 +234,22 @@ extension Store {
         for _ in 0..<600 where guardChanging.contains(s) { try? await Task.sleep(nanoseconds: 200_000_000) }
         guard !guardChanging.contains(s) else { return String(localized: "\(s) is still busy with the last change. Try again in a moment.") }
         guardChanging.insert(s); defer { guardChanging.remove(s) }
+        let allowance = Int64(allowances[s]?.allowanceBytes ?? 0), why: String, lost: Bool
         do {
             let out: String
             if let keep {
                 guard let a = allowances[s] else { return String(localized: "The data allowance hasn't been read yet.") }
-                out = try await newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(allowance: Int64(a.allowanceBytes), outOnly: a.outOnly, used: ServerGuard.usedToSend(a, guardOn: guards[s]?.on == true), keep: keep), timeout: 90)
+                out = try await newTool(s, "vpn-usage", "guard", ServerGuard.onArguments(allowance: allowance, outOnly: a.outOnly, used: ServerGuard.usedToSend(a, guardOn: guards[s]?.on == true), keep: keep), timeout: 90)
             } else { out = try await newTool(s, "vpn-usage", "guard", "off", timeout: 60) }
-            if let g = ServerGuard.parse(out) { guards[s] = g; guardNotes[s] = nil }
-            return nil
-        } catch { return error.localizedDescription }
+            if let g = ServerGuard.parse(out) { guards[s] = g; guardNotes[s] = nil; return nil }
+            why = String(localized: "The server's answer couldn't be read."); lost = true
+        } catch {
+            why = error.localizedDescription; lost = answerLost(error)
+            if lost { await waitForTools(s, seconds: 60) }
+        }
+        // it may be done all the same: what the server has now is shown. Not read either: not known, and asked again with the next reading
+        guard await readGuard(s) else { guards[s] = nil; return why }
+        // (what the server itself said went wrong is said, whatever it has now)
+        return lost && guards[s]?.matches(keep: keep, allowance: allowance) == true ? nil : why
     }
 }

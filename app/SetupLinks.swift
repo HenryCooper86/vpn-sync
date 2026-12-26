@@ -128,6 +128,7 @@ struct SetupLinkSheet: View {
 struct GuestPassSheet: View {
     @EnvironmentObject var m: Model
     @Environment(\.dismiss) private var dismiss
+    let server: String
 
     @State private var name = ""
     @State private var label = ""
@@ -137,7 +138,11 @@ struct GuestPassSheet: View {
     @State private var stepText = ""
     @State private var error: String?
     @State private var createdName: String?
+    /// What the device that was made still lacks.
+    @State private var missing: [GuestRule] = []
+    @State private var labelled = false
     @State private var setupLink: String?
+    @State private var linkProblem: String?         // why there's no setup link; nil: subscriptions are off
     @State private var copied = false
 
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -146,7 +151,7 @@ struct GuestPassSheet: View {
         if cleanName.range(of: #"^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$"#, options: .regularExpression) == nil {
             return String(localized: "Use 1–15 letters, numbers, - or _, not starting with -.")
         }
-        if m.allDeviceNames.contains(where: { $0.lowercased() == cleanName.lowercased() }) {
+        if m.server == server, m.allDeviceNames.contains(where: { $0.lowercased() == cleanName.lowercased() }) {
             return String(localized: "\(cleanName) already exists.")
         }
         return nil
@@ -156,7 +161,7 @@ struct GuestPassSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Guest Pass").font(.system(size: 22, weight: .bold, design: .rounded))
             if let created = createdName {
-                readyView(created)
+                if missing.isEmpty { readyView(created) } else { unfinishedView(created) }
             } else {
                 formView
             }
@@ -170,7 +175,7 @@ struct GuestPassSheet: View {
     }
 
     @ViewBuilder private var formView: some View {
-        Text("Creates a temporary device on \(m.server) with an automatic last day, optional data limit, and a one-time setup link to share.")
+        Text("Creates a temporary device on \(server) with an automatic last day, optional data limit, and a one-time setup link to share.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -201,12 +206,48 @@ struct GuestPassSheet: View {
             .font(.caption).foregroundStyle(.secondary)
         if let error { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
         HStack {
-            if working { ProgressView().controlSize(.small); Text(stepText).font(.caption).foregroundStyle(.secondary) }
+            step
             Spacer()
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
             Button("Create Guest Pass") { Task { await create() } }
                 .keyboardShortcut(.defaultAction).glassButton(prominent: true)
                 .disabled(working || cleanName.isEmpty || nameProblem != nil || m.busy)
+        }
+    }
+
+    @ViewBuilder private var step: some View {
+        if working { ProgressView().controlSize(.small); Text(m.waitingText ?? stepText).font(.caption).foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder private func linkView(_ link: String) -> some View {
+        if let img = qrImage(link, size: 200) {
+            Image(nsImage: img).interpolation(.none).resizable().frame(width: 200, height: 200)
+                .padding(10).background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(6).glassPanel(20)
+        }
+        Text(link).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            .lineLimit(1).truncationMode(.middle).frame(maxWidth: 400)
+        Button { Outside.copy(link); copied = true } label: {
+            Label(copied ? String(localized: "Copied") : String(localized: "Copy Setup Link"), lucide: "copy", size: 12)
+        }
+        .glassButton(prominent: true)
+    }
+
+    /// The device is there without all that makes it a guest's: what is missing, and what to do about it.
+    @ViewBuilder private func unfinishedView(_ device: String) -> some View {
+        Label("\(device) was made, but isn't set up as a guest", lucide: "triangle-alert", size: 15)
+            .font(.headline).foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(missing, id: \.self) { Text($0.missing).font(.callout).fixedSize(horizontal: false, vertical: true) }
+        }
+        if let error { Text(error).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        if let link = setupLink { VStack(spacing: 12) { linkView(link) }.frame(maxWidth: .infinity) }
+        HStack {
+            step
+            Spacer()
+            Button("Remove \(device)", role: .destructive) { Task { await remove(device) } }.glassButton(danger: true).disabled(working || m.busy)
+            Button("Set Again") { Task { await finish(device, missing) } }.glassButton(prominent: true).disabled(working || m.busy)
+            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
         }
     }
 
@@ -217,62 +258,94 @@ struct GuestPassSheet: View {
             Text("Expires after \(ServerDay.label(GuestPass.lastDay(days: days)))\(capGB > 0 ? String(localized: " · \(capGB) GB cap") : "").")
                 .font(.callout).foregroundStyle(.secondary)
             if let link = setupLink {
-                if let img = qrImage(link, size: 200) {
-                    Image(nsImage: img).interpolation(.none).resizable().frame(width: 200, height: 200)
-                        .padding(10).background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .padding(6).glassPanel(20)
-                }
-                Text(link).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 400)
-                Button { Outside.copy(link); copied = true } label: {
-                    Label(copied ? String(localized: "Copied") : String(localized: "Copy Setup Link"), lucide: "copy", size: 12)
-                }
-                .glassButton(prominent: true)
-            } else if let dev = m.devices.first(where: { $0.name == device }), let qr = dev.qr, let img = NSImage(contentsOf: qr) {
+                linkView(link)
+            } else if m.server == server, let dev = m.devices.first(where: { $0.name == device }), let qr = dev.qr, let img = NSImage(contentsOf: qr) {
                 Image(nsImage: img).interpolation(.none).resizable().frame(width: 200, height: 200)
                     .padding(10).background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(6).glassPanel(20)
-                Text("WireGuard QR code (turn on Subscriptions to generate one-time setup links).")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if linkProblem == nil {
+                    Text("WireGuard QR code (turn on Subscriptions to generate one-time setup links).")
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
             } else {
                 Text("Profiles are saved to your Desktop folder.").font(.callout).foregroundStyle(.secondary)
             }
+            if let linkProblem {
+                Text("No setup link was made: \(linkProblem)").font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                HStack { step; Button("Try Again") { Task { await finish(device, []) } }.glassButton().disabled(working) }
+            }
             if let error { Text(error).font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
-            Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).padding(.top, 4)
+            Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).padding(.top, 4).disabled(working)
         }
         .frame(maxWidth: .infinity)
     }
 
     private func create() async {
         guard !working, createdName == nil else { return }    // a double click must not create it twice
-        let server = m.server, device = cleanName
+        let device = cleanName
         working = true; error = nil
         stepText = String(localized: "Creating \(device)…")
-        if let err = await m.changeDevices(adding: true, [device]) {
-            working = false; error = err; return
+        if let err = await m.changeDevices(adding: true, [device], on: server) {
+            working = false; error = err
+            // (made all the same, though not on every VPN: whether to keep it is yours to say)
+            if await hasProfiles(device) { missing = GuestRule.all(capGB: capGB); createdName = device }
+            return
         }
-        // marks it a guest pass, so guest auto-cleanup may remove it later; older server tools don't know it: ignored
-        _ = await m.runCLI(["guest", server, device], quiet: true)
-        stepText = String(localized: "Setting last day…")
-        var notes: [String] = []
-        if let err = await m.saveExpiry(device, server: server, GuestPass.lastDay(days: days)) { notes.append(err) }
-        if capGB > 0 {
-            stepText = String(localized: "Setting data cap…")
-            let lim = UsageLimit(daily: 0, monthly: Int64(capGB) * 1_073_741_824, pauses: true)
-            if let err = await m.saveLimit(device, server: server, lim) { notes.append(err) }
+        await finish(device, GuestRule.all(capGB: capGB))
+    }
+
+    /// The last day, the cap and the mark; then the setup link, for a guest that has its limits.
+    private func finish(_ device: String, _ rules: [GuestRule]) async {
+        working = true; error = nil; linkProblem = nil
+        defer { working = false }
+        var failed: [GuestRule] = [], why: String?
+        for r in rules {
+            let err: String?
+            switch r {
+            case .lastDay:
+                stepText = String(localized: "Setting last day…")
+                err = await m.saveExpiry(device, server: server, GuestPass.lastDay(days: days))
+            case .cap:
+                stepText = String(localized: "Setting data cap…")
+                err = await m.saveLimit(device, server: server, UsageLimit(daily: 0, monthly: Int64(capGB) << 30, pauses: true))
+            case .mark:
+                let (code, out) = await m.runCLI(["guest", server, device], quiet: true)
+                // (older servers don't know the mark, nor the cleanup that goes by it)
+                err = code == 0 || out.contains("tools are too old") ? nil : m.toolError(server, out)
+            }
+            if let err { failed.append(r); why = why ?? err }
         }
-        let text = label
-        if let cleaned = ServerText.clean(text), !cleaned.isEmpty {
-            _ = await m.runCLI(["label", server, device, ServerText.clean(text) ?? ""], quiet: true)
-            await m.refreshUsage(server)
+        if !failed.isEmpty { await m.refreshUsage(server) }
+        missing = GuestRule.missing(failed, device, m.usageByServer[server], days: days, capGB: capGB)
+        if !missing.isEmpty { error = why }
+        if !labelled, let text = ServerText.clean(label), !text.isEmpty {
+            let err = await m.deviceChange(["label", server, device, text], server: server, label: String(localized: "Saving the label…"))
+            labelled = err == nil
+            if error == nil { error = err }
         }
-        stepText = String(localized: "Making setup link…")
-        let hours = 24
-        let (code, out) = await m.runCLI(["sub", server, "invite", device, "--hours", String(hours)], quiet: true)
-        if code == 0, let addr = SetupLink.address(in: out) { setupLink = addr }
-        working = false
-        if !notes.isEmpty { error = notes.joined(separator: " ") }
+        if setupLink == nil, !missing.contains(.lastDay), !missing.contains(.cap) {
+            stepText = String(localized: "Making setup link…")
+            let (code, out) = await m.runCLI(["sub", server, "invite", device, "--hours", "24"], quiet: true)
+            if code == 0, let addr = SetupLink.address(in: out) { setupLink = addr }
+            // (off is nothing that went wrong; the WireGuard code does then)
+            else if await m.subscription(server).state?.on != false {
+                linkProblem = code == 0 ? String(localized: "The server's answer couldn't be read.") : m.toolError(server, out)
+            }
+        }
         createdName = device
+    }
+
+    private func remove(_ device: String) async {
+        working = true; error = nil
+        stepText = String(localized: "Removing \(device)…")
+        let err = await m.changeDevices(adding: false, [device], on: server)
+        working = false; error = err
+        if err == nil { dismiss() }
+    }
+
+    private func hasProfiles(_ device: String) async -> Bool {
+        let s = server, ip = ServerInfo(name: s).lastIP
+        return await Task.detached { Model.loadDevices(in: Model.findFolder(server: s, lastIP: ip)).contains { $0.name == device } }.value
     }
 }
 
@@ -430,7 +503,8 @@ struct MultiServerLinksSheet: View {
                     .glassButton(prominent: true)
                     if serverCount >= 2, !m.server.isEmpty {
                         Button(syncingSub ? String(localized: "Syncing…") : String(localized: "Sync to \(m.server) Live Sub")) {
-                            Task { await pushAllToPrimary() }
+                            let to = m.server
+                            Task { await pushAllToPrimary(to) }
                         }
                         .glassButton().disabled(syncingSub || m.busy)
                         .help("Pushes \(picked)'s links from every other server into \(m.server)'s auto-updating HTTPS subscription URL.")
@@ -447,8 +521,8 @@ struct MultiServerLinksSheet: View {
         .onChange(of: picked) { copied = false; syncNote = nil }
     }
 
-    private func pushAllToPrimary() async {
-        let other = m.server, device = picked
+    private func pushAllToPrimary(_ other: String) async {
+        let device = picked
         let sources = (byDevice[device] ?? []).map(\.server).filter { $0 != other }
         guard !sources.isEmpty else { return }
         syncingSub = true; syncNote = nil
