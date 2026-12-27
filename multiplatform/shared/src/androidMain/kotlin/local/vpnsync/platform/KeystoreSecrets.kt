@@ -40,6 +40,7 @@ class KeystoreSecrets(file: File, private val alias: String = ALIAS) : Secrets {
     override fun get(account: String): String? = store.get(account)
     override fun set(account: String, value: String) = store.set(account, value)
     override fun remove(account: String) = store.remove(account)
+    override fun accounts(): Set<String> = store.accounts()
     override val where: String get() = tr("Android Keystore")
     override val lost: Boolean get() = store.lost
 

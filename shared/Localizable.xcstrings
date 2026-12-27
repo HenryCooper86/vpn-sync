@@ -31583,12 +31583,12 @@
         }
       }
     },
-    "VPN Sync on your TV can show the servers ticked above, and with a PIN pause devices, restart and update. They take the place of the servers that are on it.": {
+    "VPN Sync on your TV can show how your servers are, and with a PIN pause devices, restart and update.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "电视上的 VPN Sync 可以显示上面勾选的服务器，并在输入 PIN 码后暂停设备、重启和更新。它们会取代电视上已有的服务器。"
+            "value": "电视上的 VPN Sync 可以显示服务器的状态，并在输入 PIN 码后暂停设备、重启和更新。"
           }
         }
       }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import local.vpnsync.model.ServerUpkeep
@@ -24,7 +25,7 @@ import local.vpnsync.ui.server.confirmMessage
 import local.vpnsync.ui.server.confirmTitle
 
 /** A change waiting for the PIN: what it's called, what will happen, and the doing. */
-class TvChange(val server: String, val title: String, val text: String, val button: String, val run: () -> Unit)
+class TvChange(val server: String, val title: String, val text: String, val button: String, val run: () -> Job)
 
 /**
  * The servers' part of the TV app (docs/tv-app.md): which of its screens is open, the PIN, and what may be done. What it
@@ -54,11 +55,14 @@ class TvServers(
     private var live = false
     private val extras = mutableMapOf<String, ServerExtras>()
     private val busy = mutableMapOf<String, MutableState<String?>>()
+    /** The changes that aren't done yet. */
+    private val running = mutableSetOf<Job>()
 
     init {
         // (anyone may look, so nothing is locked: the PIN guards the changes)
         store.lockEnabled = false
         store.locked = false
+        store.keychain.keepOnlyKeysOf(store.servers.map { it.name })
     }
 
     val any: Boolean get() = store.servers.isNotEmpty()
@@ -105,9 +109,10 @@ class TvServers(
     suspend fun take(sent: List<ExportedServer>): Boolean {
         val names = sent.map { it.name }
         if (sent.isEmpty() || names.toSet().size != names.size || sent.any { it.name.isBlank() || it.host.isBlank() || it.user.isBlank() || it.hostKey.isBlank() }) return false
+        stopChanges()
         try { store.importExported(sent) } catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
         for (s in store.servers.toList()) if (s.name !in names) store.remove(s.name)
-        try { pin.clear() } catch (_: Exception) { return false }
+        pin.clear()
         extras.clear(); busy.clear(); focus.clear()
         page = Page.NewPin
         live = true          // (taking them over connects to them: not before their screens are open)
@@ -122,9 +127,16 @@ class TvServers(
         return true
     }
 
+    /**
+     * What's still to be done on the servers that were here isn't: it goes by their names, and the next ones may have the same.
+     * (What a server has begun, it finishes by itself.)
+     */
+    private fun stopChanges() { for (j in running.toList()) j.cancel(); running.clear() }
+
     fun forgetAll() {
+        stopChanges()
         for (s in store.servers.toList()) store.remove(s.name)
-        try { pin.clear() } catch (_: Exception) {}
+        pin.clear()
         extras.clear(); busy.clear(); focus.clear()
         page = null
         follow()
@@ -132,7 +144,13 @@ class TvServers(
 
     // MARK: changes
 
-    fun ask(c: TvChange) { if (busy(c.server).value == null) page?.let { open(Page.Ask(c, it)) } }
+    /** (A second press that comes before the question is on the screen is no second question.) */
+    fun ask(c: TvChange) {
+        val from = page
+        if (from == null || from is Page.Ask || busy(c.server).value != null) return
+        pin.look()
+        open(Page.Ask(c, from))
+    }
 
     var checking: Boolean by mutableStateOf(false); private set
 
@@ -144,7 +162,7 @@ class TvServers(
         store.scope.launch {
             val right = try { withContext(work) { pin.check(typed) } } finally { checking = false }
             // (Back was pressed, or the app left, while it was looked at: then nothing happens)
-            if (right && page === p) { open(p.from); if (busy(p.change.server).value == null) p.change.run() }
+            if (right && page === p) { open(p.from); if (busy(p.change.server).value == null) p.change.run().let { j -> running += j; j.invokeOnCompletion { store.scope.launch { running -= j } } } }
             said(right)
         }
     }

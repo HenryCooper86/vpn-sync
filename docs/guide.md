@@ -267,7 +267,7 @@ server, install its updates. Everything else stays on the phone and the computer
   the PIN. Connect and Disconnect never do.
 - After 5 wrong tries the TV waits a minute, and longer after each further one.
 - Forgot the PIN? Send the servers again and choose a new one. What you send always takes the place of the servers that are on the TV.
-- The TV has the servers' SSH keys then. **Manage Servers → Remove…** takes them off. If a TV with servers on it is lost
+- The TV has the servers' SSH keys then. **Manage Servers → Remove…** takes them off, and needs no PIN. If a TV with servers on it is lost
   or stolen, give those servers new SSH keys.
 
 ### Security audit

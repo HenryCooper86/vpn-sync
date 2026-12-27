@@ -19,6 +19,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -53,7 +54,7 @@ class TvServerPagesTest {
     init { runBlocking { Strings.load() }; Strings.language = Strings.Language.English }
     private val scope = CoroutineScope(Job() + Dispatchers.Main)
     private val store = Store(demo = true, platform = MemoryPlatform())
-    private val pin = TvPin(MemoryPrefs(), MemorySecrets())
+    private val pin = TvPin(MemorySecrets())
     private val m = TvModel(MemoryPrefs(), MemorySecrets(), TvModelTest.FakeTunnel(System::currentTimeMillis), scope, { InetAddress.getByName("127.0.0.1") })
     private val s = TvServers(store, pin, { null })
     @AfterTest fun reset() { store.end(); scope.cancel(); Strings.language = Strings.Language.System }
@@ -123,6 +124,23 @@ class TvServerPagesTest {
         assertTrue(pin.wait in 50..60); picture("tv-pin-wait"); type("0420"); assertIs<TvServers.Page.Ask>(s.page); assertNull(store.toast)
         // (looked at again from the page: the wait is still there)
         runOnIdle { s.back() }; focus("tv-vpn-openvpn"); press(Key.DirectionCenter); focus("tv-key-5"); type("0420"); assertIs<TvServers.Page.Ask>(s.page)
+    }
+
+    @Test fun backIsWhereItWasAsked() = runDesktopComposeUiTest(960, 330) {
+        pin.set("0420"); setContent { Remote { TvApp(m, null, s) } }; runOnIdle { s.open(TvServers.Page.One("Tokyo")) }; focus("tv-vpn-openvpn")
+        waitUntil(timeoutMillis = 5_000) { s.extras("Tokyo").upkeep != null }; waitForIdle()
+        // below the edge
+        repeat(12) { if (!focused("tv-reboot")) press(Key.DirectionDown) }; focus("tv-reboot"); press(Key.DirectionCenter); focus("tv-key-5"); runOnIdle { s.back() }; focus("tv-reboot")
+        // something that's no longer there: the first one
+        runOnIdle { s.open(null) }; waitForIdle(); runOnIdle { s.focus[TvServers.Page.One("Tokyo")] = "tv-gone"; s.open(TvServers.Page.One("Tokyo")) }; focus("tv-vpn-openvpn")
+    }
+
+    @Test fun keysHeldAndQuick() = runDesktopComposeUiTest(960, 540) {
+        pin.set("0420"); setContent { Remote { TvApp(m, null, s) } }; runOnIdle { s.open(TvServers.Page.One("Tokyo")) }; focus("tv-vpn-openvpn"); press(Key.DirectionCenter); focus("tv-key-5")
+        onRoot().performKeyInput { keyDown(Key.Zero); advanceEventTime(3_000); keyUp(Key.Zero) }; waitForIdle()
+        onNodeWithContentDescription("1 of 4 digits").assertExists()
+        onRoot().performKeyInput { for (k in listOf(Key.Four, Key.Two, Key.Zero)) { keyDown(k); keyUp(k) } }
+        focus("tv-vpn-openvpn"); waitUntil(timeoutMillis = 5_000) { store.toast != null }
     }
 
     @Test fun choosingAPin() = runDesktopComposeUiTest(960, 540) {

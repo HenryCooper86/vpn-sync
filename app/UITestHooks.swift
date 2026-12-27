@@ -28,7 +28,7 @@ func openPanelPreview(_ m: Model) {
 }
 @MainActor var panelPreviewWindow: NSWindow?
 
-/// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription|people|label|person|cap|hours|tv|
+/// Test hook: VPNSYNC_PREVIEW=settings|servers|addserver|edit|add|batch|qr|limit|report|subscription|people|label|person|cap|hours|tv|tvservers|
 /// setuplink|split|rekey|backups|restore|doctor|history|reference|stop|static|completion|guestpass|fleet|privacy|audit|provision|multilinks opens that window or sheet (or asks that question, or
 /// does what that Tools item does) a few seconds after launch, for screenshots without clicking. VPNSYNC_PREVIEW_SECOND=PORT: Change Ports… with
 /// a second OpenVPN port as if typed. VPNSYNC_PREVIEW=menu with VPNSYNC_PREVIEW_MENU="Tools>Command Reference…": that item of the menu bar
@@ -45,6 +45,9 @@ func openSheetPreviewIfRequested(_ m: Model) {
         case "settings":
             NotificationCenter.default.post(name: .vpnSyncOpenSettings, object: nil)
         case "servers": m.showServers = true
+        case "tvservers":               // (from Settings, whose window a hook can't press in: in one of its own here)
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SendToTVSheet(manage: true).environmentObject(m)))
+            w.title = "Send Servers to TV"; w.isReleasedWhenClosed = false; w.orderFront(nil)
         case "addserver": m.showAddServer = true
         case "edit": m.editServer = m.server
         case "add": m.showAddDevice = true

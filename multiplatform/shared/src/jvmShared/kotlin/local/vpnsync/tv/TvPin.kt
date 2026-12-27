@@ -8,19 +8,25 @@ import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
-import local.vpnsync.platform.Prefs
 import local.vpnsync.platform.Secrets
 
 /**
  * The PIN that changes to servers ask for on a TV (docs/tv-app.md). Wrong tries are counted before they're looked at and
- * kept, and the wait after too many is measured from this app's own start: neither ending the app nor setting the TV's clock
- * makes it shorter.
+ * kept beside it, and the wait after too many is measured from this app's own start: neither ending the app nor setting the
+ * TV's clock makes it shorter. A try that can't be counted (a full disk) isn't looked at.
  */
-class TvPin(private val prefs: Prefs, private val secrets: Secrets, private val nanos: () -> Long = System::nanoTime) {
+class TvPin(private val secrets: Secrets, private val nanos: () -> Long = System::nanoTime) {
+    private class Kept(val salt: ByteArray, val hash: ByteArray, val wrong: Int)
+
     /** Whether there is one. One that can't be read counts as none, and then nothing can be changed. */
-    var exists: Boolean by mutableStateOf(read() != null); private set
-    private var wrong = prefs.int(WRONG) ?: 0
-    private var began = nanos()
+    var exists: Boolean by mutableStateOf(false); private set
+    @Volatile private var wrong = 0
+    @Volatile private var began = nanos()
+
+    init { look() }
+
+    /** Looks again when none was there: right after the TV starts, its Keystore may not answer yet. */
+    fun look() { if (!exists) read()?.let { wrong = it.wrong; began = nanos(); exists = true } }
 
     /** Seconds until the next try is taken; 0: now. */
     val wait: Int get() {
@@ -32,32 +38,36 @@ class TvPin(private val prefs: Prefs, private val secrets: Secrets, private val 
     fun set(pin: String) {
         require(isOne(pin))
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val b = Base64.getEncoder()
-        secrets.set(ACCOUNT, b.encodeToString(salt) + ":" + b.encodeToString(hash(pin, salt)))
-        count(0)
+        keep(Kept(salt, hash(pin, salt), 0))
         exists = true
     }
 
+    /** None any more. (Where that can't be written down, the next thing that can takes it along.) */
     fun clear() {
-        secrets.remove(ACCOUNT)
-        count(0)
+        try { secrets.remove(ACCOUNT) } catch (_: Exception) {}
+        wrong = 0
         exists = false
     }
 
     /** Whether it's the right one; always no while [wait] isn't over. Takes a moment: on a background thread. */
     @Synchronized fun check(pin: String): Boolean {
+        val k = read() ?: return false
+        if (k.wrong != wrong) { wrong = k.wrong; began = nanos() }
         if (wait > 0) return false
-        val (salt, right) = read() ?: return false
-        count(wrong + 1)
-        if (!MessageDigest.isEqual(hash(pin, salt), right)) return false
-        count(0)
+        try { keep(Kept(k.salt, k.hash, k.wrong + 1)) } catch (_: Exception) { return false }
+        if (!MessageDigest.isEqual(hash(pin, k.salt), k.hash)) return false
+        try { keep(Kept(k.salt, k.hash, 0)) } catch (_: Exception) {}
         return true
     }
 
-    private fun count(n: Int) { wrong = n; prefs.setInt(WRONG, n); began = nanos() }
+    private fun keep(k: Kept) {
+        val b = Base64.getEncoder()
+        secrets.set(ACCOUNT, b.encodeToString(k.salt) + ":" + b.encodeToString(k.hash) + ":" + k.wrong)
+        wrong = k.wrong; began = nanos()
+    }
 
-    private fun read(): Pair<ByteArray, ByteArray>? = try {
-        secrets.get(ACCOUNT)?.split(":")?.takeIf { it.size == 2 }?.let { Base64.getDecoder().decode(it[0]) to Base64.getDecoder().decode(it[1]) }
+    private fun read(): Kept? = try {
+        secrets.get(ACCOUNT)?.split(":")?.takeIf { it.size == 3 }?.let { Kept(Base64.getDecoder().decode(it[0]), Base64.getDecoder().decode(it[1]), it[2].toInt()) }
     } catch (_: Exception) { null }
 
     private fun hash(pin: String, salt: ByteArray): ByteArray =
@@ -69,7 +79,6 @@ class TvPin(private val prefs: Prefs, private val secrets: Secrets, private val 
         /** (a TV is slow, and more wouldn't help 4 digits: the Keystore's care and the wait do) */
         private const val ROUNDS = 20_000
         private const val ACCOUNT = "tv.pin"
-        private const val WRONG = "tv.pin.wrong"
 
         fun isOne(pin: String): Boolean = pin.length == LENGTH && pin.all { it in '0'..'9' }
 

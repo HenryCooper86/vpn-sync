@@ -37,6 +37,8 @@ interface Secrets {
     /** Throws when the store refuses (locked keyring, no Keystore); the caller says so. */
     fun set(account: String, value: String)
     fun remove(account: String)
+    /** The accounts that have a value, where the store can list them. */
+    fun accounts(): Set<String> = emptySet()
     /** Where the secrets are kept, for Settings ("Android Keystore", "Windows Credential Manager", …). */
     val where: String
     /** Set when the system had no keyring and the secrets are in a file only this user can read. */

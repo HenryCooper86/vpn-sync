@@ -53,7 +53,7 @@ object Tv {
         // (without a version it doesn't look for new ones: that is [update]'s)
         val store = Store(platform = platform, appVersion = { "" })
         store.vpnOn = { made?.on == true }
-        servers = TvServers(store, TvPin(platform.prefs, platform.secrets), { made?.takeIf { it.on }?.chosen })
+        servers = TvServers(store, TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
         TvModel(platform.prefs, platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
             otherVpn = { otherVpn(app) }, takeServers = { servers.take(it) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }

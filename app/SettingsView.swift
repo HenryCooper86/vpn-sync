@@ -424,17 +424,17 @@ struct PhoneSettings: View {
             if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).id("error") }
             Section("Android TV and Google TV") {
                 HStack {
-                    Text("VPN Sync on your TV can show the servers ticked above, and with a PIN pause devices, restart and update. They take the place of the servers that are on it.")
+                    Text("VPN Sync on your TV can show how your servers are, and with a PIN pause devices, restart and update.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Send Servers to TV…") { toTV = true }.glassButton().disabled(chosen.isEmpty)
+                    Button("Send Servers to TV…") { toTV = true }.glassButton().disabled(m.servers.isEmpty)
                 }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .frame(height: 460)
-        .sheet(isPresented: $toTV) { SendToTVSheet(servers: chosen.sorted()) }
+        .sheet(isPresented: $toTV) { SendToTVSheet(manage: true) }
         .onAppear { check() }
         .task {
             hasAWS = await PhoneSettings.lightsailKey() != nil

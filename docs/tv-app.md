@@ -68,7 +68,7 @@ Anyone in the room can look; every change asks for a PIN. Connect and Disconnect
 | To do | pause and resume a device, restart a VPN, reboot the server, install updates |
 | Not here | whatever needs typing or a file: adding devices and servers, limits, ports, add-ons, profiles |
 
-The screens are the TV's own (`ui/tv/TvServers.kt`); what they show and do is the phone app's `Store` and `ServerLive`. The TV
+The screens are the TV's own (`ui/tv/TvServerPages.kt`); what they show and do is the phone app's `Store` and `ServerLive`. The TV
 is connected to its servers only while one of these screens is open; a change that has begun is finished all the same.
 
 ### Getting them there

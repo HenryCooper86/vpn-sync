@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import local.vpnsync.Strings
+import local.vpnsync.model.ServerUpkeep
 import local.vpnsync.model.ServiceAction
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
@@ -25,7 +26,7 @@ import local.vpnsync.ui.settings.StoreFixture
 class TvServersTest {
     init { runBlocking { Strings.load() }; Strings.language = Strings.Language.English }
     private val fx = StoreFixture()
-    private val pin = TvPin(MemoryPrefs(), MemorySecrets())
+    private val pin = TvPin(MemorySecrets())
     private var tv: TvEntry? = null
     private val s = TvServers(fx.store, pin, { tv }, work = Dispatchers.Unconfined)
     private val scope = CoroutineScope(Job() + Dispatchers.Default)
@@ -87,6 +88,30 @@ class TvServersTest {
         s.enter(); s.shown(false); assertTrue(fx.connector.opened.none { it.isActive }, "the app is left"); assertNull(s.page)
         s.shown(true); assertTrue(fx.connector.opened.none { it.isActive })
         assertFalse(fx.store.locked)
+    }
+
+    /** Installing takes minutes and goes by the server's name: it doesn't go on, on another one that got the name meanwhile. */
+    @Test fun whatWasRunningEndsWithItsServer() {
+        take("Tokyo"); s.choosePin("0420"); s.enter()
+        fx.connector.takes = { if ("vpn-update security" in it) 400L else 0L }
+        val u = ServerUpkeep(security = 3, programs = listOf(ServerUpkeep.Program("xray", "Xray", "1", "2", newer = true)))
+        assertTrue(s.canUpdate(u)); s.ask(s.updates("Tokyo", u)); s.confirm("0420")
+        assertTrue(commands.any { "vpn-update security" in it })
+        runBlocking { assertTrue(s.take(listOf(exported("Tokyo", host = "198.51.100.7", hostKey = "ssh-ed25519 AAAAother")))); kotlinx.coroutines.delay(700) }
+        assertTrue(commands.none { "vpn-update apply" in it }, "$commands"); assertNull(s.busy("Tokyo").value)
+    }
+
+    @Test fun aSecondPressIsNoSecondQuestion() {
+        take("Tokyo"); s.choosePin("0420"); s.enter(); val live = fx.store.live["Tokyo"]!!
+        repeat(2) { s.ask(s.action(ServiceAction("Tokyo", "reboot", "reboot"), live)) }
+        s.confirm("0420"); assertEquals(TvServers.Page.One("Tokyo"), s.page); assertEquals(1, commands.count { "vpn-service reboot" in it })
+    }
+
+    /** A key whose removal couldn't be written goes when the app starts again. */
+    @Test fun keysOfNoServerGo() {
+        take("Tokyo"); fx.platform.secrets.set("key.Gone", "x"); fx.platform.secrets.set("tv.Gone", "x")
+        TvServers(fx.store, pin, { null })
+        assertNull(fx.platform.secrets.get("key.Gone")); assertEquals("x", fx.platform.secrets.get("tv.Gone")); assertTrue(fx.platform.secrets.get("key.Tokyo") != null)
     }
 
     @Test fun forgotten() {
