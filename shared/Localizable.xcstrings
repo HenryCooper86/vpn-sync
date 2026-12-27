@@ -31532,6 +31532,16 @@
           }
         }
       }
+    },
+    "The TV stays connected to %@ until you change it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你更改之前，电视仍连接到 %@。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

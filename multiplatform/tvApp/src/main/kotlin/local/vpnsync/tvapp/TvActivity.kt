@@ -15,6 +15,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.provider.Settings
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,22 @@ object Tv {
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
 
+    /**
+     * Connects again if it was connected. Whether the TV itself has started since then is what Android's count of its starts
+     * says: BOOT_COMPLETED also comes when nothing has started (an app that was stopped and is opened again), and the app may
+     * be opened before it comes.
+     */
+    fun resume(context: Context) {
+        val m = model(context)
+        val count = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).toString()
+        val before = platform.prefs.string(BOOT)
+        if (before != count) platform.prefs.setString(BOOT, count)
+        // (null: this version's first run, right after the update from one that didn't keep it)
+        val started = before != null && before != count
+        m.resume(tvStarted = started)
+    }
+    private const val BOOT = "tv.boot"
+
     private fun appVersion(app: Context): String =
         try { app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty() } catch (_: PackageManager.NameNotFoundException) { "" }
 
@@ -84,7 +101,7 @@ class TvActivity : FragmentActivity() {
         val ready = mutableStateOf(false)
         lifecycleScope.launch { Tv.words(); ready.value = true }
         setContent { if (ready.value) TvApp(m, Tv.update) }
-        m.resume(tvStarted = false)
+        Tv.resume(this)
     }
 
     override fun onStart() {
@@ -102,10 +119,7 @@ class TvActivity : FragmentActivity() {
 /** The TV started, or this app was updated. */
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED -> Tv.model(context).resume(tvStarted = true)
-            Intent.ACTION_MY_PACKAGE_REPLACED -> Tv.model(context).resume(tvStarted = false)
-        }
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Tv.resume(context)
     }
 }
 
@@ -129,7 +143,7 @@ class ConnectionService : Service() {
         } catch (e: Exception) { Log.w(TAG, "not in the foreground: ${e.javaClass.simpleName}") }
         // (intent null: Android ended the app and starts it again)
         val m = Tv.model(this)
-        if (intent == null) m.resume(tvStarted = false)
+        if (intent == null) Tv.resume(this)
         if (!m.on) { stopSelf(); return START_NOT_STICKY }
         return START_STICKY
     }

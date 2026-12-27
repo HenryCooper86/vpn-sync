@@ -169,6 +169,7 @@ check_apk() {
 	say "ok: $what is signed with the release key, $id, version $version"
 }
 check_apk "VPN-Sync-$version.apk" local.vpnsync.android "the APK"
+# (from 1.20.0 on; releases before it are signed with the script of their own tag)
 check_apk "VPN-Sync-$version-android-tv.apk" local.vpnsync.tv "the TV's APK"
 
 if [ "$mode" = check ]; then

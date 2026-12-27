@@ -71,6 +71,8 @@ class TvModel(
     var atStart: Boolean by mutableStateOf(prefs.bool(AT_START) ?: false); private set
 
     private var wanted: TvEntry? = null
+    /** Whether a person is there, waiting for it; else it was the TV that started, and nobody would try again. */
+    private var pressed = false
     private val work = Channel<Unit>(Channel.CONFLATED)
     private val worker: Job
 
@@ -108,12 +110,14 @@ class TvModel(
 
     /** After the TV started, or Android started the app's process again: up again if it was, without asking anything. */
     fun resume(tvStarted: Boolean) {
-        if (on || prefs.bool(WAS_ON) != true || (tvStarted && !atStart)) return
-        if (chosen != null && tunnel.allowed()) want(chosen)
+        if (on || prefs.bool(WAS_ON) != true) return
+        // (turned off with the TV, then: opening the app later doesn't connect either)
+        if (tvStarted && !atStart) { prefs.setBool(WAS_ON, false); return }
+        if (chosen != null && tunnel.allowed()) want(chosen, pressed = false)
     }
 
-    private fun want(p: TvEntry?) {
-        wanted = p
+    private fun want(p: TvEntry?, pressed: Boolean = true) {
+        wanted = p; this.pressed = pressed
         prefs.setBool(WAS_ON, p != null)
         link = if (p == null) TvLink.Off else TvLink.Connecting
         since = null; stats = null
@@ -149,12 +153,26 @@ class TvModel(
         while (wanted == p && now() < last && waited < CLOCK_MS) { delay(LOOK_MS); waited += LOOK_MS }
     }
 
-    /** Up; a server's name that isn't found is looked up again, since the network may be only just coming. */
+    /**
+     * Up. A server's name that isn't found is looked up again, since the network may be only just coming: after a power cut the
+     * TV is there long before the router, so with nobody waiting it goes on for as long as it's wanted. A busy TV that has only
+     * just started can also be too slow for the tunnel's own service, so that is tried again then too.
+     */
     private suspend fun up(p: TvEntry, conf: String) {
-        var tries = 0
-        while (true) try { tunnel.up(conf); return } catch (e: TvTunnelFailed) {
-            if (e.why != TvTunnelFailed.Why.NoName || ++tries >= NAME_TRIES || wanted != p) throw e
-            delay(NAME_MS)
+        var names = 0; var others = 0
+        val began = now()
+        while (wanted == p) try { tunnel.up(conf); return } catch (e: TvTunnelFailed) {
+            val again = when (e.why) {
+                TvTunnelFailed.Why.NoName -> ++names < NAME_TRIES && now() - began < NAMES_MS || !pressed
+                TvTunnelFailed.Why.Other -> !pressed && ++others < OTHER_TRIES
+                TvTunnelFailed.Why.NotAllowed -> false
+            }
+            if (!again || wanted != p) throw e
+            // (the tunnel to the server before may be a dead one, and names are asked for through it)
+            if (names == 1 && e.why == TvTunnelFailed.Why.NoName) try { tunnel.down() } catch (x: CancellationException) { throw x } catch (_: Exception) {}
+            val pause = if (names >= NAME_TRIES) LATER_MS else NAME_MS
+            var waited = 0L
+            while (wanted == p && waited < pause) { delay(LOOK_MS); waited += LOOK_MS }
         }
     }
 
@@ -162,7 +180,8 @@ class TvModel(
     private suspend fun gaveUp(p: TvEntry, why: TvNote) {
         try { tunnel.down() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
         if (wanted != p) return
-        wanted = null; prefs.setBool(WAS_ON, false)
+        // (what may work the next time is tried again when the TV starts the next time)
+        wanted = null; prefs.setBool(WAS_ON, why == TvNote.NoName || why == TvNote.Failed)
         link = TvLink.Off; since = null; stats = null; endpoint = null; note = why
         keepAlive(false)
     }
@@ -203,7 +222,7 @@ class TvModel(
     }
 
     fun remove(e: TvEntry) {
-        if (wanted == e) want(null)
+        if (wanted == e) want(null) else if (chosen == e && !on) prefs.setBool(WAS_ON, false)
         profiles.remove(e); write()
         try { secrets.remove(ACCOUNT + e.id) } catch (_: Exception) {}
         if (chosen == e) { chosen = profiles.firstOrNull(); prefs.setString(CHOSEN, chosen?.id) }
@@ -270,7 +289,10 @@ class TvModel(
         const val LOOK_MS = 1_000L
         const val CLOCK_MS = 120_000L
         const val NAME_MS = 3_000L
-        const val NAME_TRIES = 5
+        const val NAME_TRIES = 12
+        const val NAMES_MS = 45_000L
+        const val OTHER_TRIES = 5
+        const val LATER_MS = 30_000L
         const val WAS_ON = "tv.on"
         /** When the server last answered: the clock was right then. */
         const val CLOCK = "tv.clock"

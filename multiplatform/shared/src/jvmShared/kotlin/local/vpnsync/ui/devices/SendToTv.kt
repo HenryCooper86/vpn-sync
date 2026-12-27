@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import local.vpnsync.model.DeviceKind
 import local.vpnsync.store.Store
@@ -53,6 +54,11 @@ internal class SendToTvModel(
     var sent by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
 
+    private var job: Job? = null
+    private var closed = false
+    /** On its way to the TV: from here on it can't be taken back. */
+    private var sending = false
+
     val live get() = store.live[server]
     val devices: List<String> get() = live?.devices?.map { it.name }.orEmpty()
     val to: TvAddress? get() = TvAddress.of(at, code)
@@ -76,16 +82,23 @@ internal class SendToTvModel(
         val s = server
         if (!ready) return
         working = true; error = null
-        store.launchChange {
+        job = store.launchChange {
             try {
                 val conf = store.wireGuardProfile(s, d)
                 if (conf == null) { error = tr("%@ has no WireGuard profile, which is what the TV connects with.", live?.title(d) ?: d); return@launchChange }
+                if (closed) return@launchChange
+                sending = true
                 val r = if (store.demo) TvSender.Result.Sent else withContext(store.io) { send(a, TvProfile(s, d, conf)) }
                 if (r == TvSender.Result.Sent) { sent = true; code = ""; sheet?.dismissLabel = tr("Done") }
                 else error = said(r, a)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = said(e) } finally { working = false }
+                // (too late to stop it, so at least it's said)
+                if (closed) store.show(error ?: tr("%@ is on the TV", store.live[s]?.title(d) ?: d))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = said(e) } finally { working = false; sending = false }
         }
     }
+
+    /** The sheet was closed: what isn't on its way yet stays here. */
+    fun close() { closed = true; if (!sending) job?.cancel() }
 
     private fun said(r: TvSender.Result, a: TvAddress): String = when (r) {
         TvSender.Result.Sent -> ""
@@ -114,7 +127,7 @@ internal fun openScannedTv(sheets: Sheets, store: Store, link: String) {
 }
 
 private fun show(sheets: Sheets, m: SendToTvModel) {
-    m.sheet = sheets.show(tr("Send to TV"), dismissLabel = tr("Cancel")) { SendToTvContent(m) }
+    m.sheet = sheets.show(tr("Send to TV"), dismissLabel = tr("Cancel"), onClose = { m.close() }) { SendToTvContent(m) }
 }
 
 @Composable

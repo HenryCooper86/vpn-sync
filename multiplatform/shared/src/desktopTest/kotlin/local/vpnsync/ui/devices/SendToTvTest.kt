@@ -106,6 +106,19 @@ class SendToTvTest {
         } finally { tv.close() }
     }
 
+    @Test fun cancelStopsWhatIsNotOnItsWayYet() = fixture { f ->
+        var sends = 0
+        val m = SendToTvModel(f.store, "Tokyo", "tv", send = { _, _ -> sends++; TvSender.Result.Sent }); m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
+        // (closed while the server is still asked for the profile)
+        f.connector.before = { m.close() }
+        m.go(); assertEquals(0, sends); assertTrue(!m.sent && !m.working)
+        // on its way already: it goes through, and that is said
+        f.connector.before = {}
+        lateinit var n: SendToTvModel
+        n = SendToTvModel(f.store, "Tokyo", "tv", send = { _, _ -> n.close(); TvSender.Result.Sent }); n.at = m.at; n.code = m.code
+        n.go(); assertTrue(n.sent); assertEquals("tv is on the TV", f.store.toast)
+    }
+
     @Test fun whatIsSaidWhenItDoesNotGetThere() = fixture { f ->
         var r = TvSender.Result.NoTV; var sends = 0
         val m = SendToTvModel(f.store, "Tokyo", "tv", send = { _, _ -> sends++; r })

@@ -90,6 +90,17 @@ class TvAppTest {
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == null }; onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Not connected"); onNodeWithTag("tv-picture", useUnmergedTree = true).assertDoesNotExist()
     }
 
+    @Test fun anotherServersProfileWhileConnected() = runDesktopComposeUiTest(960, 540) {
+        m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m) } }
+        focus("tv-press"); press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.on }
+        runOnIdle { m.add() }; waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Waiting }
+        val at = (m.adding as TvModel.Adding.Waiting).at
+        assertEquals(TvSender.Result.Sent, kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { TvSender.send(at, TvProfile("Paris", "tv", CONF)) })
+        waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Got }; focus("tv-done")
+        onNodeWithText("The TV stays connected to Tokyo until you change it.").assertExists(); assertEquals("Tokyo", m.chosen?.server)
+        press(Key.DirectionRight); focus("tv-connect-now"); press(Key.DirectionCenter); waitForIdle(); assertEquals("Paris", m.chosen?.server); assertTrue(m.on)
+    }
+
     @Test fun aNewVersionIsOneMoreRow() = runDesktopComposeUiTest(960, 540) {
         val dir = java.nio.file.Files.createTempDirectory("tvupdate").toFile()
         val way = local.vpnsync.store.FakeInstall("android-tv").apply { readyAnswer = "Allow VPN Sync to install apps, then press Update again." }

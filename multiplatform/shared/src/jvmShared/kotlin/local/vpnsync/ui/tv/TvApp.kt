@@ -176,7 +176,7 @@ private fun TvHome(m: TvModel, update: TvUpdate?, remove: (TvEntry) -> Unit) {
     }
 }
 
-/** A newer version is out: OK updates, and while it's downloading, stops that. */
+/** A newer version is out: OK updates, and while it's busy, stops that. */
 @Composable
 private fun TvUpdateRow(u: TvUpdate, modifier: Modifier) {
     val v = u.version ?: return
@@ -195,7 +195,7 @@ private fun TvUpdateRow(u: TvUpdate, modifier: Modifier) {
             val small = if (now?.busy == true) (now as? Updating.Downloading)?.let { d -> d.total?.takeIf { it > 0 }?.let { "${d.done * 100 / it}%" } } else u.note(v)
             if (small != null) Text(small, fontSize = 14.sp, lineHeight = 18.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
         }
-        if (now !is Updating.Installing) Text(if (now?.busy == true) tr("Cancel") else tr("Update"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (now?.busy == true) tr("Cancel") else tr("Update"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -264,8 +264,12 @@ private fun TvAdd(m: TvModel, a: TvModel.Adding) {
                 Text(tr("Good for 10 minutes, and for one profile."), Modifier.padding(top = 14.dp), fontSize = 15.sp, color = palette.secondary)
             }
         }
-        is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), when (m.link) { TvLink.Connected -> tr("It's connected as %@.", a.entry.device); TvLink.Off -> tr("Ready to connect as %@.", a.entry.device); else -> tr("Connecting…") }) {
-            if (m.on) TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), main = true, size = 22)
+        is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), if (m.on && m.chosen != a.entry) tr("The TV stays connected to %@ until you change it.", m.chosen?.server ?: "") else when (m.link) { TvLink.Connected -> tr("It's connected as %@.", a.entry.device); TvLink.Off -> tr("Ready to connect as %@.", a.entry.device); else -> tr("Connecting…") }) {
+            if (m.on && m.chosen != a.entry) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), size = 22)
+                TvButton(tr("Connect"), "power", { m.stopAdding(); m.choose(a.entry); if (!m.on) m.connect() }, Modifier.testTag("tv-connect-now"), main = true, size = 22)
+            }
+            else if (m.on) TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), main = true, size = 22)
             else TvButton(tr("Connect"), "power", { m.stopAdding(); m.connect() }, Modifier.focusRequester(first()).testTag("tv-connect-now"), main = true, size = 22)
         }
         TvModel.Adding.Over -> Message("clock", palette.warning, tr("This code is used up"), tr("A code is good for 10 minutes and a few tries.")) {

@@ -20,7 +20,11 @@ every kind of TV processor. The app keeps one tunnel up at a time.
 
 What the screen says comes from the tunnel, not from the button: **Connected** only after the server has answered (a
 handshake), **No answer** when it hasn't within 15 seconds, or when the last answer is older than 3 minutes.
-While there is no answer the TV's traffic isn't let out past the VPN: it stays up until Disconnect is pressed.
+While there is no answer the TV's traffic isn't let out past the VPN: it stays up until Disconnect is pressed. Changing the
+server takes one tunnel down before the other is up; the new server's name is looked up before that, once: when
+it isn't found, the old tunnel may be the reason. When it can't connect at
+all, the VPN is off and the screen says so. After the TV starts it goes on trying for as long as the server's name isn't found:
+the router may need longer to start than the TV.
 
 ## Getting a profile onto the TV
 

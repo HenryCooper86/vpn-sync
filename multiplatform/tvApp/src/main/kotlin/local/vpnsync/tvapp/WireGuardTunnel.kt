@@ -33,8 +33,12 @@ class WireGuardTunnel(private val app: Context, private val bridge: ActivityBrid
 
     override suspend fun up(conf: String): Unit = withContext(Dispatchers.IO) {
         try {
-            backend.setState(tunnel, Tunnel.State.UP, Config.parse(conf.byteInputStream()))
+            val c = Config.parse(conf.byteInputStream())
+            // (the library takes down what is up before it looks up the name; the name found here it keeps for a minute)
+            if (c.peers.any { p -> p.endpoint.isPresent && !p.endpoint.get().resolved.isPresent }) throw TvTunnelFailed(TvTunnelFailed.Why.NoName)
+            backend.setState(tunnel, Tunnel.State.UP, c)
         } catch (e: CancellationException) { throw e
+        } catch (e: TvTunnelFailed) { throw e
         } catch (e: BackendException) {
             throw TvTunnelFailed(when (e.reason) {
                 BackendException.Reason.VPN_NOT_AUTHORIZED -> TvTunnelFailed.Why.NotAllowed

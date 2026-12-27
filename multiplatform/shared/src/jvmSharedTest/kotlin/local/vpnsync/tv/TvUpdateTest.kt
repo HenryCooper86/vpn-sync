@@ -60,7 +60,9 @@ class TvUpdateTest : StoreTest() {
         assertEquals(listOf(base + "SHA256SUMS", base + "SHA256SUMS.sig", base + name), downloads.asked)
         assertContentEquals(apk, install.given.single().bytes); assertEquals(name, install.given.single().name)
         assertIs<Updating.Installing>(u.updating); assertFalse(dir.exists())
-        u.press(); advanceUntilIdle(); assertEquals(1, install.given.size, "not twice")
+        // (Android's question went away without an answer: Cancel, and once more)
+        u.press(); advanceUntilIdle(); assertNull(u.updating); assertEquals(1, install.given.size)
+        u.press(); advanceUntilIdle(); assertEquals(2, install.given.size)
     }
 
     @Test fun pressedAgainItStopsAndOnceMoreItStartsAnew() = storeTest {

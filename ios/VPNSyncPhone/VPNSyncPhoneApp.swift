@@ -124,7 +124,7 @@ struct RootView: View {
         if await clear() { importing = true }
     }
 
-    private struct TvSend: Identifiable { let server: String, to: TvAddress; var id: String { to.at + to.code } }
+    private struct TvSend: Identifiable { let server: String, to: TvAddress; let id = UUID() }
 
     private func showTV() async {
         guard let to = store.pendingTV, !store.locked, let first = store.servers.first?.name, await clear() else { return }

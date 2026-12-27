@@ -82,18 +82,40 @@ class TvModelTest {
 
     @Test fun aNameIsLookedUpAgainWhileTheNetworkComes() = test { f ->
         repeat(3) { f.tunnel.fail += TvTunnelFailed.Why.NoName }
-        f.m.connect(); advanceTimeBy(10_000); assertEquals(TvLink.Connected, f.m.link); assertEquals(listOf("fail", "fail", "fail", "up"), f.tunnel.log)
-        f.m.disconnect(); runCurrent(); repeat(9) { f.tunnel.fail += TvTunnelFailed.Why.NoName }
-        f.m.connect(); advanceTimeBy(20_000); assertEquals(TvLink.Off, f.m.link); assertEquals(TvNote.NoName, f.m.note)
+        f.m.connect(); advanceTimeBy(10_000); assertEquals(TvLink.Connected, f.m.link); assertEquals(listOf("fail", "down", "fail", "fail", "up"), f.tunnel.log)
+        f.m.disconnect(); runCurrent(); repeat(20) { f.tunnel.fail += TvTunnelFailed.Why.NoName }
+        f.m.connect(); advanceTimeBy(40_000); assertEquals(TvLink.Off, f.m.link); assertEquals(TvNote.NoName, f.m.note)
         f.tunnel.fail.clear(); f.tunnel.fail += TvTunnelFailed.Why.Other; f.m.connect(); runCurrent(); assertEquals(TvNote.Failed, f.m.note)
+    }
+
+    @Test fun afterAPowerCutItGoesOnUntilTheRouterIsThere() = runTest {
+        val f = Fx(this); f.two(); f.m.connectAtStart(true); f.m.connect(); runCurrent()
+        fun again() = Fx(this, f.prefs, f.secrets)
+        val g = again(); repeat(25) { g.tunnel.fail += TvTunnelFailed.Why.NoName }
+        g.m.resume(tvStarted = true); advanceTimeBy(300_000); assertEquals(TvLink.Connecting, g.m.link)
+        advanceTimeBy(200_000); assertEquals(TvLink.Connected, g.m.link)
+        // Disconnect while it waits: at once, and nothing comes up after it
+        val h = again(); repeat(25) { h.tunnel.fail += TvTunnelFailed.Why.NoName }
+        h.m.resume(tvStarted = true); advanceTimeBy(60_000); h.m.disconnect(); advanceTimeBy(60_000); assertEquals(TvLink.Off, h.m.link); assertTrue("up" !in h.tunnel.log)
+        // a slow start is tried again; one that fails for good isn't the end of connecting at the start
+        f.prefs.setBool("tv.on", true)
+        val i = again(); repeat(3) { i.tunnel.fail += TvTunnelFailed.Why.Other }
+        i.m.resume(tvStarted = true); advanceTimeBy(12_000); assertEquals(TvLink.Connected, i.m.link)
+        val j = again(); repeat(9) { j.tunnel.fail += TvTunnelFailed.Why.Other }
+        j.m.resume(tvStarted = true); advanceTimeBy(60_000); assertEquals(TvNote.Failed, j.m.note); assertEquals(true, j.prefs.bool("tv.on"))
+        again().let { it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Connected, it.m.link) }
+        // but not to another server once the one that failed is removed
+        j.m.remove(j.m.profiles[0]); assertEquals(false, j.prefs.bool("tv.on"))
     }
 
     @Test fun whenTheTvStarts() = runTest {
         val f = Fx(this); f.two(); f.m.connect(); runCurrent()
         fun again() = Fx(this, f.prefs, f.secrets)
-        // not asked for: the TV starts without it; the app itself, opened again or after Android ended it, goes on
-        again().let { it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Off, it.m.link) }
+        // the app itself, opened again or after Android ended it, goes on; the TV starts without it when that isn't asked for,
+        // and then opening the app doesn't connect either
         again().let { it.m.resume(tvStarted = false); runCurrent(); assertEquals(TvLink.Connected, it.m.link) }
+        again().let { it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Off, it.m.link); it.m.resume(tvStarted = false); runCurrent(); assertEquals(TvLink.Off, it.m.link) }
+        f.prefs.setBool("tv.on", true)
         f.m.connectAtStart(true)
         again().let { assertTrue(it.m.atStart); it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Connected, it.m.link) }
         // no question from nowhere

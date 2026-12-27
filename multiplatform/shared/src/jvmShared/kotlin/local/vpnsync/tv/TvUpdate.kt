@@ -54,10 +54,12 @@ class TvUpdate(
         scope.launch { askLatest(transport, io)?.let { prefs.setString(SEEN, it); newest = it } }
     }
 
-    /** Update, or Cancel while it can still be stopped. */
+    /**
+     * Update, or Cancel while it's busy. Also while installing: Android's question can go away without an answer (Home, then the
+     * app again), and nothing would ever come after it. An install that Android has begun it finishes all the same.
+     */
     fun press() {
         val u = updating
-        if (u is Updating.Installing) return
         if (u?.busy == true) { job.cancel(); updating = null; return }
         val v = version ?: return
         val name = way.fileName(v) ?: return

@@ -73,7 +73,9 @@ final class TvSender: @unchecked Sendable {
                 write()
             case .waiting:
                 // iOS asks once whether the app may use the local network, and the connection waits for the yes
-                if c.currentPath?.unsatisfiedReason == .localNetworkDenied { asked = true } else if !asked { end(.answer(.noTV)) }
+                if c.currentPath?.unsatisfiedReason == .localNetworkDenied { asked = true }
+                // (allowed by now, and still waiting: the TV refuses, or has gone)
+                else if !asked || c.currentPath?.status == .satisfied { end(.answer(.noTV)) }
             case .failed: end(.answer(wrote ? .unknown : .noTV))
             default: break
             }

@@ -90,7 +90,8 @@ class AndroidSelfUpdate(context: Context, private val bridge: ActivityBridge, pr
                 }
             }
         } catch (e: CancellationException) {
-            if (!committed) runCatching { installer.abandonSession(id) }
+            // (also one Android still asks about; one it's already installing it goes on with)
+            runCatching { installer.abandonSession(id) }
             throw e
         } catch (e: java.io.IOException) {
             if (!committed) runCatching { installer.abandonSession(id) }
