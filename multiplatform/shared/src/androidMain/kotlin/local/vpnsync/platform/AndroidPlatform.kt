@@ -33,7 +33,7 @@ import local.vpnsync.tr
  * files are the app's private storage, the secrets are in [KeystoreSecrets], and what needs an activity (file
  * pickers, the unlock prompt) goes through [bridge].
  */
-class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBridge()) : Platform {
+class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBridge(), kind: String = "android") : Platform {
     private val app: Context = context.applicationContext
 
     override val os = "android"
@@ -53,7 +53,7 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
     override val systemIsChinese: Boolean get() = app.resources.configuration.locales[0].language == "zh"
 
     /** The Update button: Android's package installer takes the APK (AndroidUpdate.kt). */
-    override val selfUpdate: SelfUpdate = AndroidSelfUpdate(app, bridge)
+    override val selfUpdate: SelfUpdate = AndroidSelfUpdate(app, bridge, kind)
 
     /**
      * What kind of network this is and, for Wi-Fi and Ethernet, its router's address: "Wi-Fi 192.168.1.1",

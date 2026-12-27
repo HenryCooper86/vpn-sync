@@ -81,7 +81,13 @@ else
 fi
 exit 0
 AS
-	chmod +x "$t/sdk/build-tools/$v/apksigner"
+	cat > "$t/sdk/build-tools/$v/aapt2" <<'AA'
+#!/bin/bash
+# what an APK here says it is: its file's own "id version"
+read -r id v < "$3"
+echo "package: name='$id' versionCode='10203' versionName='$v' platformBuildVersionName='17'"; echo "sdkVersion:'26'"
+AA
+	chmod +x "$t/sdk/build-tools/$v/apksigner" "$t/sdk/build-tools/$v/aapt2"
 done
 chmod +x "$t/bin/gh"
 export ANDROID_HOME=$t/sdk
@@ -115,10 +121,11 @@ release_dir() {
 	mkdir -p "$d"
 	make_app "$w" "${2:-local.vpn-sync}" "${3:-$ver}"
 	ditto -c -k --keepParent "$w/VPN Sync.app" "$d/VPN-Sync-$ver.zip"
-	for f in dmg apk windows-x64.msi linux-x64.deb linux-x64.rpm linux-x64.tar.gz; do
-		case $f in dmg|apk) n=VPN-Sync-$ver.$f ;; *) n=VPN-Sync-$ver-$f ;; esac
+	for f in dmg windows-x64.msi linux-x64.deb linux-x64.rpm linux-x64.tar.gz; do
+		case $f in dmg) n=VPN-Sync-$ver.$f ;; *) n=VPN-Sync-$ver-$f ;; esac
 		echo "content of $n" > "$d/$n"
 	done
+	echo "local.vpnsync.android $ver" > "$d/VPN-Sync-$ver.apk"; echo "local.vpnsync.tv $ver" > "$d/VPN-Sync-$ver-android-tv.apk"
 	sums "$d"
 }
 release_dir "$t/base"
@@ -205,6 +212,9 @@ fresh; FAKE_APK_FAIL=1 run "an APK that doesn't verify" 1 "APK's signature isn't
 fresh; FAKE_APK_TWO=1 FAKE_APK_CERT=$good_cert run "an APK with two signers" 1 "exactly one signer" v$ver; no_upload "apk two"
 fresh; FAKE_APK_OLD=1 FAKE_APK_TWO=1 FAKE_APK_CERT=$good_cert run "two signers, as older apksigner says it" 1 "exactly one signer" v$ver; no_upload "apk two old"
 fresh; FAKE_APK_OLD=1 run "one signer, as older apksigner says it" 0 "signed with the release key" --check v$ver
+fresh; rm "$FAKE_GH_DIR/VPN-Sync-$ver-android-tv.apk"; sums "$FAKE_GH_DIR"; run "no TV app" 1 "no VPN-Sync-$ver-android-tv.apk on the release" v$ver; no_upload "no tv"
+fresh; cp "$FAKE_GH_DIR/VPN-Sync-$ver.apk" "$FAKE_GH_DIR/VPN-Sync-$ver-android-tv.apk"; sums "$FAKE_GH_DIR"; run "the phone's app as the TV's" 1 "the TV's APK isn't local.vpnsync.tv" v$ver; no_upload "tv mix-up"
+fresh; echo "local.vpnsync.tv 1.2.2" > "$FAKE_GH_DIR/VPN-Sync-$ver-android-tv.apk"; sums "$FAKE_GH_DIR"; run "an older TV app" 1 "version $ver" v$ver; no_upload "tv version"
 # Java: the Mac's java stub, which only says there is none, first on the PATH; a JDK in $JAVA_HOME
 mkdir -p "$t/stub" "$t/jdk/bin"
 printf '#!/bin/sh\necho "Unable to locate a Java Runtime." >&2\nexit 1\n' > "$t/stub/java"

@@ -42,6 +42,7 @@ import local.vpnsync.tv.TvModel
 import local.vpnsync.tv.TvModelTest
 import local.vpnsync.tv.TvProfile
 import local.vpnsync.tv.TvSender
+import local.vpnsync.tv.TvUpdate
 
 /** The TV app with nothing but a remote: arrows, OK and (on Android) Back. */
 @OptIn(ExperimentalTestApi::class)
@@ -87,6 +88,18 @@ class TvAppTest {
         // connected, the app's own picture is there in place of an icon
         picture("tv-connected")
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == null }; onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Not connected"); onNodeWithTag("tv-picture", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun aNewVersionIsOneMoreRow() = runDesktopComposeUiTest(960, 540) {
+        val dir = java.nio.file.Files.createTempDirectory("tvupdate").toFile()
+        val way = local.vpnsync.store.FakeInstall("android-tv").apply { readyAnswer = "Allow VPN Sync to install apps, then press Update again." }
+        val u = TvUpdate(MemoryPrefs(), way, dir, "1.20.0", scope).also { it.newest = "1.21.0" }
+        m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m, u) } }
+        focus("tv-press"); press(Key.DirectionRight); repeat(4) { press(Key.DirectionDown) }; focus("tv-update"); onNodeWithText("VPN Sync 1.21.0 is out", useUnmergedTree = true).assertExists()
+        press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { u.updating is local.vpnsync.store.Updating.Stopped }; focus("tv-update")
+        onNodeWithText("Allow VPN Sync to install apps, then press Update again.", useUnmergedTree = true).assertExists()
+        javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", java.io.File("build/snapshots/tv-update.png").apply { parentFile.mkdirs() })
+        dir.deleteRecursively()
     }
 
     @Test fun anotherAppsVpnIsSaidBeforeACodeIsShown() = runDesktopComposeUiTest(960, 540) {

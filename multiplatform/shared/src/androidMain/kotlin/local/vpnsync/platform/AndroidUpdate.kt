@@ -20,7 +20,7 @@ import local.vpnsync.model.SignedRelease
 import local.vpnsync.tr
 
 /**
- * The Update button on Android: the checked APK goes to Android's own package installer (a PackageInstaller session),
+ * The Update button on Android ([kind] "android-tv": the TV app, whose file is another): the checked APK goes to Android's own package installer (a PackageInstaller session),
  * which wants the same signing key as the installed app and a higher version, and asks the person to confirm. Android
  * ends the app while it replaces it and doesn't open the new one (an install the app asked for itself has no Open
  * button, tried on an API 37 emulator): the person opens it again from the launcher.
@@ -28,10 +28,10 @@ import local.vpnsync.tr
  * The first time, Android asks to let VPN Sync install apps: [note] says so before Update is pressed, [ready] opens
  * that switch in Settings, and the person presses Update again.
  */
-class AndroidSelfUpdate(context: Context, private val bridge: ActivityBridge) : SelfUpdate {
+class AndroidSelfUpdate(context: Context, private val bridge: ActivityBridge, private val kind: String = "android") : SelfUpdate {
     private val app: Context = context.applicationContext
 
-    override fun fileName(version: String): String? = SignedRelease.fileFor(version, "android", null)
+    override fun fileName(version: String): String? = SignedRelease.fileFor(version, kind, null)
 
     override fun note(version: String): String? =
         if (app.packageManager.canRequestPackageInstalls()) null

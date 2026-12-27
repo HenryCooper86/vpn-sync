@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -29,22 +30,28 @@ import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
 import local.vpnsync.tv.TvAddress
 import local.vpnsync.tv.TvModel
+import local.vpnsync.tv.TvUpdate
 import local.vpnsync.ui.tv.TvApp
 
 /** The app's one model: the activity comes and goes, the connection stays. Made on the main thread, by whatever is first. */
 object Tv {
     private var made: TvModel? = null
     lateinit var platform: AndroidPlatform private set
+    lateinit var update: TvUpdate private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun model(context: Context): TvModel = made ?: run {
         val app = context.applicationContext
-        platform = AndroidPlatform(app).also { Platforms.current = it }
+        platform = AndroidPlatform(app, kind = "android-tv").also { Platforms.current = it }
+        update = TvUpdate(platform.prefs, platform.selfUpdate, platform.cacheDir, appVersion(app), scope)
         Strings.systemIsChinese = platform.systemIsChinese
         TvModel(platform.prefs, platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
             otherVpn = { otherVpn(app) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
+
+    private fun appVersion(app: Context): String =
+        try { app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty() } catch (_: PackageManager.NameNotFoundException) { "" }
 
     /** This TV's address on the home network, also while the VPN is up. */
     private fun homeAddress(app: Context): InetAddress? {
@@ -76,8 +83,13 @@ class TvActivity : FragmentActivity() {
         Strings.systemIsChinese = resources.configuration.locales[0].language == "zh"
         val ready = mutableStateOf(false)
         lifecycleScope.launch { Tv.words(); ready.value = true }
-        setContent { if (ready.value) TvApp(m) }
+        setContent { if (ready.value) TvApp(m, Tv.update) }
         m.resume(tvStarted = false)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Tv.update.check()
     }
 
     override fun onStop() {

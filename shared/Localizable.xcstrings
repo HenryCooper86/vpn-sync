@@ -31522,6 +31522,16 @@
           }
         }
       }
+    },
+    "VPN Sync %@ is out": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync %@ 已发布"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
