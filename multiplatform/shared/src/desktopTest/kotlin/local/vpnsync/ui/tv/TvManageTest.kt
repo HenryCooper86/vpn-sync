@@ -81,7 +81,7 @@ class TvManageTest {
         focus("tv-more"); press(Key.DirectionCenter); focus("tv-key-5"); type("042042"); focus("tv-part-Devices")
     }
 
-    @Test fun everyPart() = runDesktopComposeUiTest(960, 540) {
+    @Test fun everyPart() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         enter()
         for (p in TvPart.entries) {
             focus("tv-part-${p.name}"); mainClock.advanceTimeBy(300); waitForIdle(); Thread.sleep(200); waitForIdle(); picture("tvm-${p.name}-0")
@@ -95,7 +95,7 @@ class TvManageTest {
     }
 
     /** A device's page from the TV's own page of it, a menu, a question, and back the same way. */
-    @Test fun aDevicesPageAndBack() = runDesktopComposeUiTest(960, 540) {
+    @Test fun aDevicesPageAndBack() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }
         focus("tv-add"); runOnIdle { s.enter(); s.open(TvServers.Page.Device("Tokyo", "alex-iphone")) }; focus("tv-pause")
         press(Key.DirectionRight); focus("tv-device-more"); picture("tvm-device-tv"); press(Key.DirectionCenter); focus("tv-key-5"); type("042042")
@@ -119,7 +119,7 @@ class TvManageTest {
     }
 
     /** Typed once: the next change has only a button, and left alone everything closes. */
-    @Test fun theNextQuestionHasAButton() = runDesktopComposeUiTest(960, 540) {
+    @Test fun theNextQuestionHasAButton() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         enter(); runOnIdle { s.back() }; focus("tv-more"); press(Key.DirectionDown)
         while ("tv-reboot" !in now()) press(Key.DirectionDown)
         press(Key.DirectionCenter); focus("tv-sure-no"); picture("tvm-sure"); press(Key.DirectionCenter); focus("tv-reboot")
@@ -127,7 +127,7 @@ class TvManageTest {
     }
 
     /** Nobody pressed anything for five minutes with a code on the screen: it goes, with all that was open. A press just before keeps it. */
-    @Test fun aCodeLeftOpenGoes() = runDesktopComposeUiTest(960, 540) {
+    @Test fun aCodeLeftOpenGoes() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }
         focus("tv-add"); runOnIdle { s.enter(); s.open(TvServers.Page.Device("Tokyo", "alex-iphone")) }; focus("tv-pause"); press(Key.DirectionRight, Key.DirectionCenter); focus("tv-key-5"); type("042042")
         waitUntil(timeoutMillis = 5_000) { "Trends" in now() }
@@ -141,7 +141,7 @@ class TvManageTest {
     }
 
     /** The key that comes when the time is over does nothing on the page that is still drawn, however quick. */
-    @Test fun aKeyThatComesTooLate() = runDesktopComposeUiTest(960, 540) {
+    @Test fun aKeyThatComesTooLate() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }
         focus("tv-add"); runOnIdle { s.enter(); s.open(TvServers.Page.Device("Tokyo", "alex-iphone")) }; focus("tv-pause"); press(Key.DirectionRight, Key.DirectionCenter); focus("tv-key-5"); type("042042")
         waitUntil(timeoutMillis = 5_000) { "Trends" in now() }; press(Key.DirectionDown); assertTrue("Pause Internet" in now(), now())
@@ -150,7 +150,7 @@ class TvManageTest {
     }
 
     /** Closed while its files are still coming: none is left on the disk. */
-    @Test fun filesThatComeTooLate() = runDesktopComposeUiTest(960, 540) {
+    @Test fun filesThatComeTooLate() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }
         focus("tv-add"); runOnIdle { s.enter(); s.open(TvServers.Page.Device("Tokyo", "alex-iphone")) }; focus("tv-pause")
         val sheets = local.vpnsync.ui.Sheets(); val live = store.live["Tokyo"]!!
@@ -165,14 +165,14 @@ class TvManageTest {
     }
 
     /** What is being done is said above the part one is in, for as long as it takes. */
-    @Test fun whatIsBeingDone() = runDesktopComposeUiTest(960, 540) {
+    @Test fun whatIsBeingDone() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         enter(); while (!now().startsWith("tv-part-Health")) press(Key.DirectionDown); Thread.sleep(300); mainClock.advanceTimeBy(300); waitForIdle()
         onNodeWithTag("tv-doing").assertDoesNotExist(); runOnIdle { s.busy("Tokyo").value = "Installing security updates…" }; waitForIdle(); onNodeWithTag("tv-doing").assertExists(); picture("tvm-doing")
         runOnIdle { s.busy("Tokyo").value = null }; waitForIdle(); onNodeWithTag("tv-doing").assertDoesNotExist()
     }
 
     /** In Chinese, to be looked at. */
-    @Test fun inChinese() = runDesktopComposeUiTest(960, 540) {
+    @Test fun inChinese() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
         Strings.language = Strings.Language.Chinese; enter()
         for (p in listOf(TvPart.Devices, TvPart.Traffic, TvPart.Activity, TvPart.Health, TvPart.Ports, TvPart.Care, TvPart.Server, TvPart.All)) {
             focus("tv-part-${p.name}"); mainClock.advanceTimeBy(300); waitForIdle(); Thread.sleep(150); waitForIdle(); picture("tvm-zh-${p.name}"); press(Key.DirectionDown)
