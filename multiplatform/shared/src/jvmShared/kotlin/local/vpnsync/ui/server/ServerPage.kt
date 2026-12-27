@@ -108,20 +108,7 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
     val actions = remember(name) { ServerActions(store, name, live, busy) }
     val desktop = Platforms.isSet && Platforms.current.os != "android"
 
-    // like the Mac at launch: check once when the server is first opened
-    LaunchedEffect(name) { if (live.lastCheck == null && !live.checking && live.checkError == null) actions.runCheck() }
-    // a first check that failed (just after waking, say): again once the connection is back
-    LaunchedEffect(live.link) {
-        if (live.link == ServerLive.Link.Live && live.lastCheck == null && !live.checking && live.checkError != null) actions.runCheck()
-    }
-    LaunchedEffect(name) { store.refreshInstance(name) }
-    // once it answers, again on another network, and when its stream says something else
-    LaunchedEffect(live.link == ServerLive.Link.Live, live.recheck, live.upkeep?.summary) {
-        if (live.link == ServerLive.Link.Live) { extras.load(name, store); care.load(name, store) }
-    }
-    LaunchedEffect(name, store.canPower(name)) { store.refreshAllowance(name) }
-    // each time the server is opened, and again on another network
-    LaunchedEffect(live.recheck, live.ports.isEmpty()) { if (live.ports.isNotEmpty()) live.checkReach() }
+    ServerLoads(store, name, live, extras, care, actions)
     // Ctrl+R/N/1/2/3 on a computer, taken at the root (see WindowKeys). Not with a sheet or a question open, and not with
     // Alt: Windows reports AltGr as Ctrl+Alt, and AltGr+N or +1 types a letter on some keyboards.
     val windowKeys = LocalWindowKeys.current
@@ -186,6 +173,25 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
         }
     }
     }
+}
+
+/** What a server's page reads when it's opened, and when things change. */
+@Composable
+internal fun ServerLoads(store: Store, name: String, live: ServerLive, extras: ServerExtras, care: ServerCare, actions: ServerActions) {
+    // like the Mac at launch: check once when the server is first opened
+    LaunchedEffect(name) { if (live.lastCheck == null && !live.checking && live.checkError == null) actions.runCheck() }
+    // a first check that failed (just after waking, say): again once the connection is back
+    LaunchedEffect(live.link) {
+        if (live.link == ServerLive.Link.Live && live.lastCheck == null && !live.checking && live.checkError != null) actions.runCheck()
+    }
+    LaunchedEffect(name) { store.refreshInstance(name) }
+    // once it answers, again on another network, and when its stream says something else
+    LaunchedEffect(live.link == ServerLive.Link.Live, live.recheck, live.upkeep?.summary) {
+        if (live.link == ServerLive.Link.Live) { extras.load(name, store); care.load(name, store) }
+    }
+    LaunchedEffect(name, store.canPower(name)) { store.refreshAllowance(name) }
+    // each time the server is opened, and again on another network
+    LaunchedEffect(live.recheck, live.ports.isEmpty()) { if (live.ports.isNotEmpty()) live.checkReach() }
 }
 
 /** Devices · Traffic · Activity (3). */

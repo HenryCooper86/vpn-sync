@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.selection.SelectionContainer
+import local.vpnsync.ui.Selectable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
@@ -145,7 +145,7 @@ internal fun ExportContent(m: ExportModel, onDone: () -> Unit) {
         }
         Section(tr("Passphrase"), footer = tr("Type it on the other device when it opens the file. It isn't kept anywhere: write it down before you close this.")) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SelectionContainer(Modifier.weight(1f)) {
+                Selectable(Modifier.weight(1f)) {
                     Text(m.passphrase, Modifier.testTag("passphrase"), fontFamily = FontFamily.Monospace, fontSize = 20.sp, fontWeight = FontWeight.Medium)
                 }
                 IconButton(

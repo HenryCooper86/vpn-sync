@@ -1,5 +1,8 @@
 package local.vpnsync.tvapp
 
+import local.vpnsync.platform.MemoryPrefs
+import android.view.WindowManager.LayoutParams
+import androidx.compose.runtime.LaunchedEffect
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +11,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
@@ -28,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
 import local.vpnsync.platform.AndroidPlatform
+import local.vpnsync.platform.MemorySecrets
 import local.vpnsync.platform.Platforms
 import local.vpnsync.store.Store
 import local.vpnsync.tv.TvAddress
@@ -44,6 +49,10 @@ object Tv {
     lateinit var update: TvUpdate private set
     lateinit var servers: TvServers private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** The made-up servers, for pictures and tests: debug builds, `--ez demo true`. Their PIN is 042042. */
+    var demo = false
+        // (Android's word that the TV has started comes before the activity, and has made one with the real ones)
+        set(on) { if (on != field && made != null) { servers.store.end(); made = null }; field = on }
 
     fun model(context: Context): TvModel = made ?: run {
         val app = context.applicationContext
@@ -51,10 +60,10 @@ object Tv {
         update = TvUpdate(platform.prefs, platform.selfUpdate, platform.cacheDir, appVersion(app), scope)
         Strings.systemIsChinese = platform.systemIsChinese
         // (without a version it doesn't look for new ones: that is [update]'s)
-        val store = Store(platform = platform, appVersion = { "" })
+        val store = Store(demo = demo, platform = platform, appVersion = { "" })
         store.vpnOn = { made?.on == true }
-        servers = TvServers(store, TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
-        TvModel(platform.prefs, platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
+        servers = TvServers(store, if (demo) TvPin(MemorySecrets()).apply { set("042042") } else TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
+        TvModel(if (demo) MemoryPrefs() else platform.prefs, if (demo) MemorySecrets() else platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
             otherVpn = { otherVpn(app) }, takeServers = { servers.take(it) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
@@ -102,13 +111,19 @@ object Tv {
 class TvActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getBooleanExtra("demo", false)) Tv.demo = true
         val m = Tv.model(this)
         Tv.platform.bridge.attach(this)
         // (Android makes this anew when the TV's language changes, while the connection keeps the app)
         Strings.systemIsChinese = resources.configuration.locales[0].language == "zh"
         val ready = mutableStateOf(false)
         lifecycleScope.launch { Tv.words(); ready.value = true }
-        setContent { if (ready.value) TvApp(m, Tv.update, Tv.servers) }
+        setContent {
+            // while everything is open a private key may be on the screen, as a code: in no screenshot, recording or list of recent apps
+            val secret = Tv.servers.unlocked && !Tv.demo
+            LaunchedEffect(secret) { if (secret) window.addFlags(LayoutParams.FLAG_SECURE) else window.clearFlags(LayoutParams.FLAG_SECURE) }
+            if (ready.value) TvApp(m, Tv.update, Tv.servers)
+        }
         Tv.resume(this)
     }
 

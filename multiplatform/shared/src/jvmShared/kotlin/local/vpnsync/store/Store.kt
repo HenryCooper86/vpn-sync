@@ -242,6 +242,8 @@ class Store(
         private set
 
     /** Where a device's profiles are downloaded to (cleared at start and in the background: they hold private keys). */
+    /** Whose files are in [profilesDir]: the device page that is open. */
+    internal var profilesOf: Any? = null
     val profilesDir: File get() = File(demoDir ?: platform.cacheDir, "profiles")
 
     init {
@@ -526,13 +528,22 @@ class Store(
      * server tool stops halfway, or the steps after it are missing (a guest without its last day). With the end of the last
      * change the connections close, unless the app is back and open by then. Reading isn't a change.
      */
-    suspend fun <T> changing(what: suspend () -> T): T = withContext(main + ChangeStep) {
-        changes += 1
-        try { what() } finally {
-            changes -= 1
-            if (changes == 0 && (quiet || locked)) closeConnections()
+    suspend fun <T> changing(what: suspend () -> T): T {
+        val job = currentCoroutineContext()[Job]
+        return withContext(main + ChangeStep) {
+            changes += 1
+            job?.let { changing += it }
+            try { what() } finally {
+                changes -= 1
+                job?.let { changing -= it }
+                if (changes == 0 && (quiet || locked)) closeConnections()
+            }
         }
     }
+    private val changing = mutableListOf<Job>()
+
+    /** What isn't done yet isn't: the servers are about to be others, perhaps of the same names (the TV). */
+    internal fun stopChanges() { for (j in changing.toList()) j.cancel() }
 
     /** The same in a job of its own, for a button: what went wrong is said in a toast. */
     internal fun launchChange(what: suspend () -> Unit): Job = scope.launch {

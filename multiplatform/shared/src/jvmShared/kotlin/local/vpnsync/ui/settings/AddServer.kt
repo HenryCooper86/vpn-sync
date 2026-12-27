@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
+import local.vpnsync.ui.Selectable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -199,7 +199,7 @@ private fun HostKeyStep(m: AddServerModel, s: NewServer, onDone: (needsSetUp: Bo
         )
         Card(padding = 14.dp) {
             Text(s.hostKeyType, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SelectionContainer {
+            Selectable {
                 Text(s.fingerprint, Modifier.padding(top = 4.dp).testTag("fingerprint"), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium))
             }
             Text("${s.user}@${s.host}:${s.port}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -364,7 +364,7 @@ private fun Ready(m: AutoConnectModel, link: String, who: String) {
     val store = m.store
     Card(padding = 20.dp) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (m.showCode) QRImage(link, maxWidth = 240.dp)
+            if (m.showCode || store.platform.tv) QRImage(link, maxWidth = 240.dp)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(tr("The link is ready"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 Text(tr("It works for 24 hours and opens once. Send it only to %@: it holds the device's keys.", who),
@@ -377,8 +377,8 @@ private fun Ready(m: AutoConnectModel, link: String, who: String) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (store.canShareText) SecondButton("share", tr("Share…"), true) { store.shareText(link) }
-                SecondButton("copy", tr("Copy Link"), true) { store.copySecret(link, tr("Setup link copied")) }
-                if (!m.showCode) SecondButton("qr-code", tr("Show QR Code"), true) { m.showCode = true }
+                if (!store.platform.tv) SecondButton("copy", tr("Copy Link"), true) { store.copySecret(link, tr("Setup link copied")) }
+                if (!m.showCode && !store.platform.tv) SecondButton("qr-code", tr("Show QR Code"), true) { m.showCode = true }
             }
         }
     }

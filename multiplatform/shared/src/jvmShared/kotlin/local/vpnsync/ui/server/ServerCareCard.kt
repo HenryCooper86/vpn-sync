@@ -102,11 +102,14 @@ internal fun ServerCareCard(store: Store, server: String, live: ServerLive, care
             tr("Dynamic DNS"), ddnsText(care), if (care.ddnsNote == null) secondaryColor else p.warning,
             if (care.ddnsNow == null) tr("Set Up…") else tr("Manage…"), !busy, "care-ddns",
         ) { openCare(CareSheet.ddns, sheets, store, server, live, care) }
-        CardDivider()
-        CareRow(
-            tr("Backup"), tr("An encrypted copy of the server's keys and devices, to keep in a safe place."), secondaryColor,
-            tr("Back Up…"), !busy, "care-backup",
-        ) { openCare(CareSheet.backup, sheets, store, server, live, care) }
+        // (a backup is a file to put away safely, and a TV has no place for one)
+        if (!store.platform.tv) {
+            CardDivider()
+            CareRow(
+                tr("Backup"), tr("An encrypted copy of the server's keys and devices, to keep in a safe place."), secondaryColor,
+                tr("Back Up…"), !busy, "care-backup",
+            ) { openCare(CareSheet.backup, sheets, store, server, live, care) }
+        }
     }
 }
 

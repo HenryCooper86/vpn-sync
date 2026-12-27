@@ -1,5 +1,8 @@
 package local.vpnsync.tv
 
+import androidx.compose.runtime.mutableStateMapOf
+import local.vpnsync.store.startAfresh
+import local.vpnsync.store.ServerCare
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,8 +34,41 @@ import local.vpnsync.ui.server.confirmButtonTitle
 import local.vpnsync.ui.server.confirmMessage
 import local.vpnsync.ui.server.confirmTitle
 
-/** A change waiting for the PIN: what it's called, what will happen, and the doing. */
-class TvChange(val server: String, val title: String, val text: String, val button: String, val run: () -> Job)
+/** A change waiting for the PIN: what it's called, what will happen, and the doing. [opens]: it only opens pages, also while something is being done. */
+class TvChange(val server: String, val title: String, val text: String, val button: String, val opens: Boolean = false, val run: () -> Job?)
+
+/** Updates that are being installed on [server]: the parts, how far it is and what came of each. Kept until it was looked at. */
+class TvWork(val server: String, names: List<String>, private val clock: () -> Long) {
+    enum class State { Waits, Works, Done, Failed }
+    inner class Step(val name: String) {
+        var state: State by mutableStateOf(State.Waits); internal set
+        /** What came of it. */
+        var note: String? by mutableStateOf(null); internal set
+        /** What it's at, where that's known. */
+        var now: () -> String? by mutableStateOf({ null }); internal set
+        internal var began = 0L
+        internal var end: Long? = null
+        val seconds: Long get() = ((end ?: clock()) - began).coerceAtLeast(0) / 1000
+    }
+    val steps = names.map { Step(it) }
+    var ended: Boolean by mutableStateOf(false); internal set
+    /** The one it's at, from 1. */
+    val at: Int get() = steps.count { it.state != State.Waits }.coerceAtLeast(1)
+    val allDone: Boolean get() = steps.all { it.state == State.Done }
+
+    internal suspend fun step(i: Int, what: suspend (Step) -> String): Boolean {
+        val s = steps[i]
+        s.began = clock(); s.state = State.Works
+        try { s.note = what(s); s.end = clock(); s.state = State.Done } catch (e: CancellationException) { throw e } catch (e: Exception) { s.note = local.vpnsync.store.said(e); s.end = clock(); s.state = State.Failed }
+        return s.state == State.Done
+    }
+}
+
+/** The parts of [TvServers.Page.Manage], in the order they're listed. */
+enum class TvPart { Devices, Traffic, Activity, Health, Ports, Care, Server, All }
+
+/** How long the PIN stays good while nobody presses anything. */
+private const val LEFT = 5 * 60_000L
 
 /**
  * The servers' part of the TV app (docs/tv-app.md): which of its screens is open, the PIN, and what may be done. What it
@@ -43,16 +79,26 @@ class TvServers(
     /** The TV's own connection, for what to warn of. */
     private val tv: () -> TvEntry?,
     private val work: CoroutineDispatcher = Dispatchers.Default,
+    /** Milliseconds that only go forward. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     sealed class Page {
         object All : Page()
         data class One(val server: String) : Page()
         data class Device(val server: String, val device: String) : Page()
         class Ask(val change: TvChange, val from: Page) : Page()
+        /** Everything the other apps do, on their own pages; on [device]'s when that's what was asked for. Only once the PIN was typed. */
+        class Manage(val server: String, val device: String?, val from: Page) : Page() { var part: TvPart by mutableStateOf(TvPart.Devices) }
+        /** How far the updates of a server are. */
+        data class Work(val server: String) : Page()
         /** Right after servers came, and only then. */
         object NewPin : Page()
         object Forget : Page()
     }
+
+    /** The PIN was typed: nothing asks for it again until the servers' screens close, or for a while nobody pressed anything. */
+    var unlocked: Boolean by mutableStateOf(false); private set
+    private var pressed = 0L
 
     /** null: the TV app's own first screen. */
     var page: Page? by mutableStateOf(null); private set
@@ -61,7 +107,10 @@ class TvServers(
     private var front = true
     private var live = false
     private val extras = mutableMapOf<String, ServerExtras>()
+    private val care = mutableMapOf<String, ServerCare>()
     private val busy = mutableMapOf<String, MutableState<String?>>()
+    /** The updates being installed, or installed and not looked at yet. */
+    val works = mutableStateMapOf<String, TvWork>()
     /** The changes that aren't done yet. */
     private val running = mutableSetOf<Job>()
 
@@ -75,18 +124,47 @@ class TvServers(
     val any: Boolean get() = store.servers.isNotEmpty()
 
     fun extras(server: String): ServerExtras = extras.getOrPut(server) { ServerExtras() }
+    fun care(server: String): ServerCare = care.getOrPut(server) { ServerCare() }
     fun busy(server: String): MutableState<String?> = busy.getOrPut(server) { mutableStateOf(null) }
     /** What's being done on it, for its pages: also an update of its tools that began before the app was started again. */
     fun doing(server: String): String? = busy(server).value ?: if (store.setups[server]?.active == true) tr("Updating the server tools on %@…", server) else null
 
     // MARK: the screens
 
-    fun open(p: Page?) { page = p; follow() }
+    fun open(p: Page?) {
+        page = p
+        if (p == null) unlocked = false
+        follow()
+    }
+
+    /** A key was pressed on the servers' screens. (One that comes too late is asked for the PIN like any other.) */
+    fun touched() { lockIfLeft(); pressed = clock() }
+
+    /** Left alone for [LEFT]: the PIN is needed again. (What is being done goes on, and the server's own page says so.) */
+    fun lockIfLeft() {
+        val p = page
+        if (!unlocked || clock() - pressed < LEFT) return
+        unlocked = false
+        if (p is Page.Manage) open(p.from)
+    }
+
+    /** Asks for the PIN, unless it was typed already, and opens everything there is to do on [server], or for its [device]. */
+    fun manage(server: String, device: String? = null) {
+        val from = page
+        if (from == null || from is Page.Ask) return
+        val to = Page.Manage(server, device, from)
+        lockIfLeft()
+        if (unlocked) return open(to)
+        pin.look()
+        open(Page.Ask(TvChange(server, tr("Manage %@", server), tr("Devices, limits, traffic, updates and the rest. The PIN is good until you leave your servers, or for 5 minutes without pressing anything."), tr("Go On"), opens = true) { open(to); null }, from))
+    }
 
     fun back() = open(when (val p = page) {
+        is Page.Work -> { if (works[p.server]?.ended == true) works.remove(p.server); Page.One(p.server) }
         is Page.One -> if (store.servers.size > 1) Page.All else null
         is Page.Device -> Page.One(p.server)
         is Page.Ask -> p.from
+        is Page.Manage -> p.from
         Page.Forget -> store.servers.singleOrNull()?.let { Page.One(it.name) } ?: Page.All
         Page.All, Page.NewPin, null -> null
     })
@@ -97,7 +175,7 @@ class TvServers(
     /** The app is on the screen, or no longer: then the servers' screens close, and what was typed is gone. */
     fun shown(yes: Boolean) {
         front = yes
-        if (!yes) page = null
+        if (!yes) { page = null; unlocked = false }
         follow()
     }
 
@@ -121,9 +199,12 @@ class TvServers(
         stopChanges()
         try { store.importExported(sent) } catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
         for (s in store.servers.toList()) if (s.name !in names) store.remove(s.name)
+        // (one of the same name isn't the same server: nothing of the old one's devices and traffic)
+        for (n in names) store.startAfresh(n)
         pin.clear()
-        extras.clear(); busy.clear(); focus.clear()
+        extras.clear(); care.clear(); busy.clear(); focus.clear()
         page = Page.NewPin
+        unlocked = false
         live = true          // (taking them over connects to them: not before their screens are open)
         follow()
         return true
@@ -140,14 +221,14 @@ class TvServers(
      * What's still to be done on the servers that were here isn't: it goes by their names, and the next ones may have the same.
      * (What a server has begun, it finishes by itself.)
      */
-    private fun stopChanges() { for (j in running.toList()) j.cancel(); running.clear(); for (s in store.servers) store.forgetSetup(s.name) }
+    private fun stopChanges() { for (j in running.toList()) j.cancel(); running.clear(); works.clear(); store.stopChanges(); for (s in store.servers) store.forgetSetup(s.name) }
 
     fun forgetAll() {
         stopChanges()
         for (s in store.servers.toList()) store.remove(s.name)
         pin.clear()
-        extras.clear(); busy.clear(); focus.clear()
-        page = null
+        extras.clear(); care.clear(); busy.clear(); focus.clear()
+        page = null; unlocked = false
         follow()
     }
 
@@ -157,7 +238,8 @@ class TvServers(
     fun ask(c: TvChange) {
         val from = page
         if (from == null || from is Page.Ask || doing(c.server) != null) return
-        pin.look()
+        lockIfLeft()
+        if (!unlocked) pin.look()
         open(Page.Ask(c, from))
     }
 
@@ -171,9 +253,21 @@ class TvServers(
         store.scope.launch {
             val right = try { withContext(work) { pin.check(typed) } } finally { checking = false }
             // (Back was pressed, or the app left, while it was looked at: then nothing happens)
-            if (right && page === p) { open(p.from); if (doing(p.change.server) == null) p.change.run().let { j -> running += j; j.invokeOnCompletion { store.scope.launch { running -= j } } } }
+            if (right && page === p) { unlocked = true; pressed = clock(); go(p) }
             said(right)
         }
+    }
+
+    /** The PIN was typed before: the question is answered with a button. */
+    fun yes() {
+        val p = page as? Page.Ask ?: return
+        lockIfLeft()
+        if (unlocked) go(p)
+    }
+
+    private fun go(p: Page.Ask) {
+        open(p.from)
+        if (p.change.opens || doing(p.change.server) == null) p.change.run()?.let { j -> running += j; j.invokeOnCompletion { store.scope.launch { running -= j } } }
     }
 
     fun pause(server: String, device: String, live: ServerLive, on: Boolean): TvChange {
@@ -218,22 +312,32 @@ class TvServers(
             ),
             tr("Install")) {
             val b = busy(server); val x = extras(server)
+            val programs = u.programs.filter { it.newer }
+            val tools = oldTools(u); val security = (u.security ?: 0) > 0
+            val w = TvWork(server, listOfNotNull(tr("Server tools").takeIf { tools }, tr("Security updates").takeIf { security }) + programs.map { it.name }, clock)
+            works[server] = w
+            open(Page.Work(server))
+            b.value = tr("Installing updates…")
             store.launchChange {
                 try {
-                    val said = mutableListOf<String>()
-                    if (oldTools(u)) said += updateTools(server)
-                    b.value = tr("Installing updates…")
-                    if ((u.security ?: 0) > 0) said += x.installSecurity(server, store)
-                    if (u.programs.any { it.newer }) said += x.updateAll(server, store)
-                    store.show(said.joinToString(" "))
+                    var i = 0
+                    // (without the tools of this version the rest isn't begun)
+                    val go = !tools || w.step(i++) { updateTools(server, it) }
+                    if (go) {
+                        if (security) w.step(i++) { x.securityNow(server, store) }
+                        for (p in programs) w.step(i++) { x.updateNow(p.id, server, store) }
+                    }
+                    w.ended = true
+                    // (whoever looks at it reads it there)
+                    if (page != Page.Work(server)) store.show(w.steps.mapNotNull { it.note }.joinToString(" "))
                 } finally { b.value = null }
             }
         }
 
     /** Returns what to say; throws when they weren't installed. The server does it by itself, also when the TV is turned off. */
-    private suspend fun updateTools(server: String): String {
-        busy(server).value = tr("Updating the server tools on %@…", server)
+    private suspend fun updateTools(server: String, step: TvWork.Step): String {
         val r = store.startSetUp(server, SetupCommand.toolsOnly)
+        step.now = { if (r.phase == SetupRun.Phase.Reconnecting) tr("Reconnecting") else r.output.lastOrNull { it.startsWith("==> ") }?.drop(4) }
         r.watching += 1             // (its end is said here)
         try { r.job?.join() } finally { r.watching -= 1 }
         if (r.phase != SetupRun.Phase.Finished) throw StoreError.Failed(r.error ?: tr("Setup didn't finish."))

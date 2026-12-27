@@ -204,9 +204,9 @@ private object BetweenWithGap : Arrangement.Horizontal {
 
 /** The best server from here, with its answer time and blocked ports; opens that server. */
 @Composable
-private fun BestRightNow(best: ServerRank, onClick: () -> Unit) {
+internal fun BestRightNow(best: ServerRank, onClick: (() -> Unit)?) {
     val ms = best.latencyMs?.let { "$it ms" } ?: "–"
-    Card(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick), radius = 16.dp, padding = 12.dp) {
+    Card(if (onClick != null) Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick) else Modifier, radius = 16.dp, padding = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LucideIcon("checkmark.seal", size = 22.dp, tint = palette.online)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -216,7 +216,7 @@ private fun BestRightNow(best: ServerRank, onClick: () -> Unit) {
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            LucideIcon("chevron.right", size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onClick != null) LucideIcon("chevron.right", size = 14.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

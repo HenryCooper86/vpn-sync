@@ -82,7 +82,9 @@ fun TvApp(m: TvModel, update: TvUpdate? = null, servers: TvServers? = null) {
             val page = servers?.page
             // (gone or never sent: no button)
             val manage = servers?.takeIf { it.any }?.let { s -> { s.enter() } }
-            TvScreen {
+            // (what's managed has pages that go to the edges, and leaves the room itself)
+            if (adding == null && servers != null && page is TvServers.Page.Manage) TvServerPages(servers, page)
+            else TvScreen {
                 when {
                     adding != null -> { BackPress { m.stopAdding() }; TvAdd(m, adding) }
                     servers != null && page != null -> TvServerPages(servers, page)

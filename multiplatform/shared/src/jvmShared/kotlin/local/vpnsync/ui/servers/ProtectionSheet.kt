@@ -3,6 +3,7 @@ package local.vpnsync.ui.servers
 // Am I Protected? (app/ProtectionSheet.swift): one answer about this device, the way its traffic takes, and what leaks,
 // with what to do about it. What the answers mean is in model/Protection.kt, how they're found in probe/ProtectionCheck.kt.
 
+import local.vpnsync.ui.LocalRemote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -91,6 +92,7 @@ internal class ProtectionModel(
     }
 
     fun copyResolver() {
+        if (store.platform.tv) return
         store.platform.copy(Protection.resolver)
         if (!android) sheets.toast(tr("Copied"))       // (Android says so itself)
     }
@@ -118,8 +120,8 @@ internal fun androidx.compose.foundation.layout.ColumnScope.ProtectionContent(m:
     LaunchedEffect(m.asked) { m.check() }
     val wide = LocalWide.current
     val found = m.found
-    // (a phone's page is filled, the button at its foot; a dialog is as high as what's in it)
-    Column(Modifier.fillMaxWidth().weight(1f, fill = !wide).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 14.dp)) {
+    // (a phone's page is filled, the button at its foot; a dialog is as high as what's in it; on a TV the page scrolls)
+    Column(if (LocalRemote.current) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f, fill = !wide).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 14.dp)) {
         Hero(m, wide)
         if (wide) RouteCard(found, m.android)
         Card(Modifier.alpha(if (found == null) 0.5f else 1f), padding = 0.dp) {

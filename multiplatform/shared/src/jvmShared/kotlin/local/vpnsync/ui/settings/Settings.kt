@@ -121,7 +121,9 @@ internal fun SettingsContent(store: Store) {
     run {
         val sheets = LocalSheets.current
         Column {
-            ServersSection(store, sheets)
+            // (the TV gets its servers sent, has its PIN instead of the lock, and its own Update button)
+            val tv = store.platform.tv
+            if (!tv) ServersSection(store, sheets)
             if (store.awsKey != null) {
                 Section(
                     "Lightsail",
@@ -154,7 +156,7 @@ internal fun SettingsContent(store: Store) {
                     )
                 }
             }
-            LockSection(store)
+            if (!tv) LockSection(store)
             Section(tr("Usage limits")) {
                 ChoiceRow(tr("Warn at")) {
                     Choices(listOf(0, 50, 70, 80, 90), store.warnAt, { if (it == 0) tr("Off") else "$it%" }) { store.warnAt = it }
@@ -171,12 +173,12 @@ internal fun SettingsContent(store: Store) {
                     }) { store.language = it }
                 }
             }
-            Section(footer = tr("Once a day, while VPN Sync is open, it asks GitHub for the number of the newest release. Nothing else is sent. Off: it never asks.")) {
+            if (!tv) Section(footer = tr("Once a day, while VPN Sync is open, it asks GitHub for the number of the newest release. Nothing else is sent. Off: it never asks.")) {
                 SettingsRow(tr("Check for new versions"), icon = "arrow.up", trailing = {
                     Switch(store.checkNewVersions, { store.setCheckNewVersions(it) })
                 })
             }
-            Section {
+            if (!tv) Section {
                 // (a page of the website: the mark at its end says it opens outside the app)
                 SettingsRow(tr("Privacy"), icon = "shield-check", onClick = { store.platform.openUrl(websiteUrl("privacy/")) }, trailing = {
                     LucideIcon("external-link", size = 16.dp, tint = MaterialTheme.colorScheme.outline)

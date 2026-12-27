@@ -5,6 +5,7 @@
 // the remote is. Nothing moves or grows, so names and numbers stay in their columns.
 package local.vpnsync.ui.tv
 
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -58,7 +59,7 @@ import local.vpnsync.ui.palette
 @Composable
 internal fun TvPress(
     onClick: () -> Unit, modifier: Modifier = Modifier, fill: Color = palette.pill, ink: Color = MaterialTheme.colorScheme.onSurface,
-    radius: Dp = 16.dp, edge: Boolean = true, role: Role = Role.Button, middle: Boolean = false,
+    radius: Dp = 16.dp, edge: Boolean = true, role: Role = Role.Button, middle: Boolean = false, low: Boolean = false,
     content: @Composable RowScope.(focused: Boolean) -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -69,7 +70,7 @@ internal fun TvPress(
         modifier.clip(shape).background(if (focused) Color.White else fill)
             .border(1.dp, if (focused) Color.White else if (edge) palette.rim else Color.Transparent, shape)
             .onFocusChanged { focused = it.isFocused }.clickable(source, null, role = role, onClick = onClick)
-            .heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 9.dp),
+            .heightIn(min = if (low) 38.dp else 52.dp).padding(horizontal = if (low) 14.dp else 20.dp, vertical = if (low) 6.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (middle) Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(14.dp),
     ) {
@@ -151,3 +152,7 @@ internal val FOCUS_INK = Color(0xFF16142D)
 internal fun TvScreen(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.padding(horizontal = 48.dp, vertical = 27.dp)) { WithRoom(content) }
 }
+
+/** Something is going on: in the colour of the words beside it, so it's seen on white too. */
+@Composable
+internal fun TvSpinner(size: Dp) = CircularProgressIndicator(Modifier.size(size), strokeWidth = 3.dp, color = LocalContentColor.current, trackColor = LocalContentColor.current.copy(alpha = 0.22f))

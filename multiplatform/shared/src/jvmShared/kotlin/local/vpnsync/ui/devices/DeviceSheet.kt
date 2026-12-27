@@ -2,12 +2,13 @@
 // subscription address and setup link, Replace Keys, Lost Device and Remove (DeviceSheet in DeviceViews.swift).
 package local.vpnsync.ui.devices
 
+import kotlinx.coroutines.Job
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.selection.SelectionContainer
+import local.vpnsync.ui.Selectable
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,7 +60,7 @@ import local.vpnsync.ui.traffic.TrendsCard
 internal fun openDevice(sheets: Sheets, store: Store, server: String, device: String, live: ServerLive): DeviceSheetModel {
     val m = DeviceSheetModel(sheets, store, server, device, live)
     // the profile files hold private keys: they are deleted when the sheet closes, not when its content is composed again
-    m.me = sheets.open(live.title(device), onClose = { Profiles.clear(store.profilesDir) }) { DeviceSheetContent(m) }
+    m.me = sheets.open(live.title(device), onClose = { m.closed() }) { DeviceSheetContent(m) }
     return m
 }
 
@@ -73,26 +74,39 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
     val sub = DeviceSubscription()
     val setup = DeviceSetupLink()
     private var started = false
+    private var closed = false
+    private var loading: Job? = null
+
+    /** What's still on its way isn't fetched or written any more. */
+    fun closed() {
+        closed = true
+        loading?.cancel()
+        if (store.profilesOf == null || store.profilesOf === this) { Profiles.clear(store.profilesDir); store.profilesOf = null }
+    }
+
+    /** Fetches the files, and what [then] does, for as long as the page is open. */
+    fun load(then: suspend () -> Unit = {}): Job? = if (closed) null else store.launchWork { loadFiles(); then() }.also { loading = it }
 
     /** Loads what the sheet shows, once: the profiles, the subscription address and the setup link. */
     fun start() {
         if (started) return
         started = true
-        store.launchWork { loadAll() }
+        load { loadSubscription() }
     }
 
-    suspend fun loadAll() {
-        started = true
-        loadFiles()
-        loadSubscription()
-    }
+    suspend fun loadAll() { started = true; load { loadSubscription() }?.join() }
 
-    suspend fun loadFiles() {
+    private suspend fun loadFiles() {
+        store.profilesOf = this
         loadingFiles = true; filesError = null
         try { files = Profiles.fetch(device, server, store) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { filesError = said(e) }
-        finally { loadingFiles = false }
+        finally {
+            loadingFiles = false
+            // (a file that was being written as the page closed is there only now)
+            if (closed && (store.profilesOf == null || store.profilesOf === this)) { Profiles.clear(store.profilesDir); store.profilesOf = null }
+        }
     }
 
     suspend fun loadSubscription() {
@@ -146,9 +160,8 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
                 }
                 files = emptyList()
                 // (the new profiles hold keys: not on this device while the app is away or locked)
-                store.awaitFront()
-                loadFiles()
-                loadSubscription()
+                if (!closed) store.awaitFront()
+                load { loadSubscription() }?.join()
             } finally { rekeying = false }
         }
     }
@@ -178,7 +191,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
     val ready = !store.inBackground && !store.locked
     LaunchedEffect(ready) {
         if (!ready) { wasAway = true; return@LaunchedEffect }
-        if (wasAway && !m.loadingFiles && !m.rekeying && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
+        if (wasAway && !m.loadingFiles && !m.rekeying && (m.files.isEmpty() || m.files.any { !it.url.exists() })) m.load()
         wasAway = false
     }
     BusyOverlay(m.busy || m.rekeying) {
@@ -203,7 +216,7 @@ private fun DeviceHeader(live: ServerLive, n: String) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             DeviceAvatar(live.kind(n), live.isOnline(n), size = 52.dp, name = n)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (live.title(n) != n) SelectionContainer { Text(n, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (live.title(n) != n) Selectable { Text(n, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text(live.via(n) ?: tr("Not connected"), fontSize = 15.sp)
                 live.devInfo[n]?.let { info -> Text(clientLine(info.platform, info.app), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 val r = live.rates[n]
@@ -231,7 +244,7 @@ private fun ConnectionSection(live: ServerLive, n: String) {
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                     c.server?.let { Text(tr("server %@", it), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                SelectionContainer { Text(tr("From %@", c.from), fontSize = 15.sp) }
+                Selectable { Text(tr("From %@", c.from), fontSize = 15.sp) }
                 c.vpnIP?.let { Text(tr("VPN address %@", it), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -308,7 +321,8 @@ private fun ProfilesSection(m: DeviceSheetModel) {
     val sheets = LocalSheets.current
     FormSection(
         header = tr("Profiles"),
-        footer = tr("Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket."),
+        footer = if (store.platform.tv) tr("Scan a code with the device that uses it: WireGuard's in the WireGuard app, Reality's in V2Box, Streisand, FoXray or Shadowrocket. OpenVPN has no code: its file comes with the setup link below.")
+            else tr("Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket."),
     ) {
         if (m.loadingFiles) row { ProgressRow(tr("Getting profiles…")) }
         m.filesError?.let { e -> row { NoteRow(e, palette.danger) } }
@@ -340,7 +354,7 @@ private fun ProfilesSection(m: DeviceSheetModel) {
                 else IconAction("square.and.arrow.down", tr("Save %@", f.name)) { store.shareFile(f) }
             }
         }
-        if (m.files.any { it.url.extension == "conf" && it.addon == null }) row {
+        if (!store.platform.tv && m.files.any { it.url.extension == "conf" && it.addon == null }) row {
             ActionRow(tr("Send to TV…"), "tv") { openSendToTv(sheets, store, m.server, m.device) }
         }
     }

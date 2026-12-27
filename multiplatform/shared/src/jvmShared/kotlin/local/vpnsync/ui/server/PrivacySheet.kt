@@ -3,6 +3,7 @@ package local.vpnsync.ui.server
 // Privacy & Protection, one sheet for each server (app/PrivacySheet.swift): what devices can reach and what is kept about
 // them (vpn-privacy) on the Privacy tab, how the server itself is secured (the audit, in ServerCareCard.kt) on Security.
 
+import local.vpnsync.ui.LocalRemote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -223,7 +224,8 @@ private fun <T> ChoiceMenu(what: String, options: List<Pair<T, String>>, selecte
             { open = true }, enabled = enabled, contentPadding = PaddingValues(start = 12.dp, end = 10.dp),
             colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = palette.pill, contentColor = palette.accentInk),
             border = androidx.compose.foundation.BorderStroke(1.dp, palette.rim),
-            modifier = Modifier.height(32.dp).testTag(tag).semantics { contentDescription = what },
+            // (as wide as the row with a remote: the arrows go down to what's under the switch they come from)
+            modifier = (if (LocalRemote.current) Modifier.fillMaxWidth() else Modifier).height(32.dp).testTag(tag).semantics { contentDescription = what },
         ) {
             Text(title, fontSize = 14.sp)
             Box(Modifier.size(6.dp))
