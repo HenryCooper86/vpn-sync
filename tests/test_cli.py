@@ -6483,6 +6483,15 @@ class LostAnswers(CLI_):
             self.assertEqual([len(os.listdir(d + "/" + k)) for k in ("OpenVPN", "WireGuard")], [6, 6])
         self.assertFalse([f for f in os.listdir(d) if f.startswith(".new")]); self.assertFalse(os.path.exists(self.conf + "/tokyo.syncing"))
 
+    def test_one_winner_when_mkdir_says_yes_to_all(self):
+        """Ubuntu 26.04's mkdir tells several at once that each has made the folder: still only one has it."""
+        src = open(CLI).read(); i = src.index('\none_file() {'); fns = src[i:src.index("\nsync_server() {", i)]
+        p = self.slow("mkdir", '/bin/mkdir "$@" 2>/dev/null; [ -d "$1" ]\n'); inside = self.home + "/inside"; log = self.home + "/log"
+        script = 'set -u; CONFIG_DIR=$1 S_NAME=x\n' + fns + '\nsleep() { command sleep 0.02; }\nfor i in 1 2 3 4 5 6 7 8; do ( for j in 1 2 3 4 5; do sync_lock || { echo "rc $?"; exit; }\n' \
+            '( set -C; : > "$2" ) 2>/dev/null || echo two; sync_mine || echo lost; rm -f "$2"; echo had >> "$3"; one_folder_off "$SYNC_LOCK"; done ) & done; wait\n'
+        r = subprocess.run(["/bin/bash", "-c", script, "x", self.conf, inside, log], env={"PATH": p + "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
+        self.assertEqual((r.stdout, r.stderr), ("", "")); self.assertEqual(self.get(log).split(), ["had"] * 40); self.assertFalse([f for f in os.listdir(self.conf) if f.startswith("x.syncing")])
+
     def test_an_older_sync_doesnt_undo_a_rekey(self):
         self.server("tokyo"); self.ssh(self.profiles({"phone": "OLD"})); self.assertEqual(self.run_cli("tokyo")[0], 0)
         old = os.path.join(self.tmp.name, "old.tgz"); shutil.copy(os.path.join(self.tmp.name, "p.tgz"), old); began = self.home + "/began"
@@ -6504,11 +6513,11 @@ class LostAnswers(CLI_):
 
     def test_the_next_syncs_lock_isnt_taken_for_the_dead_one(self):
         """Three at once: the first ends while the third looks at its lock, and by then the second has it."""
-        src = open(CLI).read(); i = src.index('SYNC_LOCK="" SYNC_ME=""'); fns = src[i:src.index("\nsync_server() {", i)]
+        src = open(CLI).read(); i = src.index('\none_file() {'); fns = src[i:src.index("\nsync_server() {", i)]
         d = self.conf + "/x.syncing"; os.makedirs(d); self.put(d + "/pid", "111 first\n")
         # (the first is gone by the time it's asked for, and the second's lock is there)
         script = 'set -u; CONFIG_DIR=$1 S_NAME=x VPNSYNC_SYNC_WAIT=2\n' + fns + '\nkill() { echo "222 second" > "$CONFIG_DIR/x.syncing/pid"; [ "$2" = 222 ]; }\nsync_who() { [ "$1" = 222 ] && echo "222 second" || echo "$1 me"; }\n' \
-            'mv() { [ "$1" != "$CONFIG_DIR/x.syncing" ] || echo "taken away"; command mv "$@"; }\nrm() { [ "$2" != "$CONFIG_DIR/x.syncing" ] || echo "taken away"; command rm "$@"; }\nsync_lock; echo "rc $?"\n'
+            'mv() { [ "$1" != "$CONFIG_DIR/x.syncing" ] || echo "taken away"; command mv "$@"; }\nrm() { case "$2" in "$CONFIG_DIR/x.syncing/"*) echo "taken away" ;; esac; command rm "$@"; }\nsync_lock; echo "rc $?"\n'
         r = subprocess.run(["/bin/bash", "-c", script, "x", self.conf], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout, "rc 1\n", r.stderr); self.assertEqual(self.get(d + "/pid"), "222 second\n"); self.assertEqual([f for f in os.listdir(self.conf) if f.startswith("x.syncing")], ["x.syncing"])
 
