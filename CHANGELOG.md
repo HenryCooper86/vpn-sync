@@ -1,10 +1,11 @@
 # Release notes
 
-## Not released yet
+## 1.21.1 (27 December 2026)
 
+- On the TV, **Install Updates** brings the server tools too. It said "Server tools to update" and had no way to do it.
 - `vpn-sync` on Ubuntu 26.04: syncs of one server at the same moment could still get in each other's way and stop with "another
   sync took over" or "couldn't write". Ubuntu's new `mkdir` can tell two programs that each has made the same folder; the locks of
-  syncs and of backups no longer rely on it. Macs weren't affected.
+  syncs and of backups no longer rely on it. Macs weren't affected. The server tools stay at 1.21.0.
 
 ## 1.21.0 (27 December 2026)
 

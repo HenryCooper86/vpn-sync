@@ -179,7 +179,7 @@ private fun attention(live: ServerLive): String? {
 private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
     val name = page.server
     val x = s.extras(name)
-    val busy = s.busy(name).value
+    val busy = s.doing(name)
     // (the live stream only counts the newer versions; what they are takes a reading)
     LaunchedEffect(live.link == ServerLive.Link.Live, live.upkeep?.summary) { if (live.link == ServerLive.Link.Live) x.loadUpkeep(name, s.store) }
     val u = ServerUpkeep.newest(live.upkeep, live.upkeepTime, x.upkeep, x.upkeepTime)
@@ -220,8 +220,7 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
                         Item(s, page, "tv-updates", false, { s.ask(s.updates(name, u)) }) { focused ->
                             LucideIcon("arrow-up", size = 22.dp)
                             TvName(tr("Install Updates"))
-                            val n = (u.security ?: 0) + u.programs.count { it.newer }
-                            Text("$n", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (focused) LocalContentColor.current else palette.warning)
+                            Text("${s.toInstall(u)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (focused) LocalContentColor.current else palette.warning)
                         }
                     }
                     key("reboot") {
@@ -288,7 +287,7 @@ private fun Device(s: TvServers, page: TvServers.Page.Device, live: ServerLive) 
     val u = live.usage?.usage?.get(n) ?: DeviceUsage()
     val limit = live.usage?.limits?.get(n)
     val pause = live.usage?.paused?.get(n)
-    val busy = s.busy(page.server).value
+    val busy = s.doing(page.server)
     Column(Modifier.fillMaxSize()) {
         Header(live.title(n), busy ?: pause?.label ?: if (live.isOnline(n)) tr("Connected") else seen(live, n), "tv-device-state",
             if (busy != null) palette.accentInk else if (pause != null) palette.warning else palette.secondary, lead = { DeviceAvatar(live.kind(n), live.isOnline(n), size = 60.dp, name = n) })

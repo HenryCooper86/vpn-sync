@@ -65,7 +65,7 @@ Anyone in the room can look; every change asks for a PIN. Connect and Disconnect
 | | |
 |---|---|
 | To see | each server: whether it answers, its VPNs, who is connected, traffic, updates that wait; each device: how it's connected, what it used, its limit |
-| To do | pause and resume a device, restart a VPN, reboot the server, install updates |
+| To do | pause and resume a device, restart a VPN, reboot the server, install updates (the server tools the app has with it first, then security updates and newer programs) |
 | Not here | whatever needs typing or a file: adding devices and servers, limits, ports, add-ons, profiles |
 
 The screens are the TV's own (`ui/tv/TvServerPages.kt`); what they show and do is the phone app's `Store` and `ServerLive`. The TV

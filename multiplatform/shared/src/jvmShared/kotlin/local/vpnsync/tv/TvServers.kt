@@ -10,14 +10,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import local.vpnsync.model.ServerTools
 import local.vpnsync.model.ServerUpkeep
 import local.vpnsync.model.ServiceAction
+import local.vpnsync.model.SetupCommand
+import local.vpnsync.model.StoreError
+import local.vpnsync.model.sentences
 import local.vpnsync.ssh.ExportedServer
 import local.vpnsync.store.ServerExtras
 import local.vpnsync.store.ServerLive
+import local.vpnsync.store.SetupRun
 import local.vpnsync.store.Store
+import local.vpnsync.store.forgetSetup
 import local.vpnsync.store.importExported
 import local.vpnsync.store.remove
+import local.vpnsync.store.startSetUp
 import local.vpnsync.tr
 import local.vpnsync.ui.server.ServerActions
 import local.vpnsync.ui.server.confirmButtonTitle
@@ -69,6 +76,8 @@ class TvServers(
 
     fun extras(server: String): ServerExtras = extras.getOrPut(server) { ServerExtras() }
     fun busy(server: String): MutableState<String?> = busy.getOrPut(server) { mutableStateOf(null) }
+    /** What's being done on it, for its pages: also an update of its tools that began before the app was started again. */
+    fun doing(server: String): String? = busy(server).value ?: if (store.setups[server]?.active == true) tr("Updating the server tools on %@…", server) else null
 
     // MARK: the screens
 
@@ -131,7 +140,7 @@ class TvServers(
      * What's still to be done on the servers that were here isn't: it goes by their names, and the next ones may have the same.
      * (What a server has begun, it finishes by itself.)
      */
-    private fun stopChanges() { for (j in running.toList()) j.cancel(); running.clear() }
+    private fun stopChanges() { for (j in running.toList()) j.cancel(); running.clear(); for (s in store.servers) store.forgetSetup(s.name) }
 
     fun forgetAll() {
         stopChanges()
@@ -147,7 +156,7 @@ class TvServers(
     /** (A second press that comes before the question is on the screen is no second question.) */
     fun ask(c: TvChange) {
         val from = page
-        if (from == null || from is Page.Ask || busy(c.server).value != null) return
+        if (from == null || from is Page.Ask || doing(c.server) != null) return
         pin.look()
         open(Page.Ask(c, from))
     }
@@ -162,7 +171,7 @@ class TvServers(
         store.scope.launch {
             val right = try { withContext(work) { pin.check(typed) } } finally { checking = false }
             // (Back was pressed, or the app left, while it was looked at: then nothing happens)
-            if (right && page === p) { open(p.from); if (busy(p.change.server).value == null) p.change.run().let { j -> running += j; j.invokeOnCompletion { store.scope.launch { running -= j } } } }
+            if (right && page === p) { open(p.from); if (doing(p.change.server) == null) p.change.run().let { j -> running += j; j.invokeOnCompletion { store.scope.launch { running -= j } } } }
             said(right)
         }
     }
@@ -194,22 +203,41 @@ class TvServers(
     }
 
     /** Whether there's something [updates] would install. */
-    fun canUpdate(u: ServerUpkeep?): Boolean = u != null && ((u.security ?: 0) > 0 || u.programs.any { it.newer })
+    fun canUpdate(u: ServerUpkeep?): Boolean = u != null && toInstall(u) > 0
 
-    /** The security updates and the newer programs, one after the other. */
+    /** How many things that is: the server tools count as one. */
+    fun toInstall(u: ServerUpkeep): Int = (u.security ?: 0) + u.programs.count { it.newer } + (if (oldTools(u)) 1 else 0)
+    private fun oldTools(u: ServerUpkeep) = u.toolsState == ServerTools.State.older
+
+    /** The server tools (this app has them with it), the security updates and the newer programs, one after the other. */
     fun updates(server: String, u: ServerUpkeep): TvChange =
         TvChange(server, tr("Install the updates on %@?", server),
-            tr("Security updates and newer VPN programs. Devices may drop for a few seconds and reconnect on their own. The server isn't restarted. It can take a few minutes."),
+            sentences(
+                if (oldTools(u)) tr("Updating the server tools puts this app's version of VPN Sync's tools on %@. The VPNs and their devices stay as they are.", server) else "",
+                if ((u.security ?: 0) > 0 || u.programs.any { it.newer }) tr("Security updates and newer VPN programs. Devices may drop for a few seconds and reconnect on their own. The server isn't restarted. It can take a few minutes.") else "",
+            ),
             tr("Install")) {
             val b = busy(server); val x = extras(server)
-            b.value = tr("Installing updates…")
             store.launchChange {
                 try {
                     val said = mutableListOf<String>()
+                    if (oldTools(u)) said += updateTools(server)
+                    b.value = tr("Installing updates…")
                     if ((u.security ?: 0) > 0) said += x.installSecurity(server, store)
                     if (u.programs.any { it.newer }) said += x.updateAll(server, store)
                     store.show(said.joinToString(" "))
                 } finally { b.value = null }
             }
         }
+
+    /** Returns what to say; throws when they weren't installed. The server does it by itself, also when the TV is turned off. */
+    private suspend fun updateTools(server: String): String {
+        busy(server).value = tr("Updating the server tools on %@…", server)
+        val r = store.startSetUp(server, SetupCommand.toolsOnly)
+        r.watching += 1             // (its end is said here)
+        try { r.job?.join() } finally { r.watching -= 1 }
+        if (r.phase != SetupRun.Phase.Finished) throw StoreError.Failed(r.error ?: tr("Setup didn't finish."))
+        extras(server).loadUpkeep(server, store)
+        return tr("The server tools on %@ are now %@.", server, ServerTools.version)
+    }
 }

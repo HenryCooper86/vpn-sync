@@ -165,6 +165,9 @@ internal fun Store.resumeSetups() {
 /** The setups going on (or ended and not yet seen) are forgotten with their server. */
 internal fun Store.dropSetup(name: String) { setups.remove(name)?.job?.cancel() }
 
+/** The same, and it isn't followed again at the next start either: another server may have that name by then. */
+internal fun Store.forgetSetup(name: String) { dropSetup(name); prefs.remove(pendingKey(name)) }
+
 /** Starts the run and waits for its end: the outcome, or throws with the words to show. */
 suspend fun Store.setUpServer(name: String, arguments: List<String>, client: String? = null, onLine: (String) -> Unit): SetupOutcome = withContext(main) {
     val r = startSetUp(name, arguments, client, onLine)
