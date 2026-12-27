@@ -265,7 +265,7 @@ flowchart LR
     pr["Pull request"] --> ci["Tests workflow"]
     ci --> m["main<br/>(pull requests only,<br/>required checks passing)"]
     m --> rel["GitHub release vX.Y.Z"]
-    rel --> rw["Release workflow:<br/>Mac zip and dmg, APK,<br/>Windows msi, Linux deb, rpm,<br/>tar.gz (x64, arm64), SHA256SUMS"]
+    rel --> rw["Release workflow:<br/>Mac zip and dmg, APKs (phone, TV),<br/>Windows msi, Linux deb, rpm,<br/>tar.gz (x64, arm64), SHA256SUMS"]
     rw -.->|updated from it| site["Website download pages"]
     rw -.->|updated from it| brew["Homebrew tap"]
     m --> mac["Your Mac: install-mac.sh"]
@@ -295,8 +295,8 @@ match `ServerTools.swift`, the apps share the server tools' major and minor and 
 `CHANGELOG.md` has a section for each.
 
 **A release** is published on GitHub with the changelog section as its notes. `.github/workflows/release.yml` then
-builds and attaches the files: the Mac app as a zip and a dmg (signed ad hoc, so macOS asks once), the Android APK
-(signed with VPN Sync's own key, kept in GitHub secrets, so updates install over the old one), the Windows `.msi`,
+builds and attaches the files: the Mac app as a zip and a dmg (signed ad hoc, so macOS asks once), the Android APKs
+for phones and TVs (signed with VPN Sync's own key, kept in GitHub secrets, so updates install over the old one), the Windows `.msi`,
 and for Linux `.deb`, `.rpm` and `.tar.gz` for x64 and arm64, then one `SHA256SUMS` over all of them. It checks that
 the tag matches the app's version before it builds anything.
 

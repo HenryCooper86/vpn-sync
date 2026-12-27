@@ -228,6 +228,7 @@ struct DeviceSheet: View {
     @State private var automatic = false
     @State private var choosingSites = false
     @State private var twoServers = false
+    @State private var toTV = false
     @State private var rekeying = false
     @State private var problem: String?
     /// Only when that's certain: the keys are still the old ones.
@@ -294,6 +295,7 @@ struct DeviceSheet: View {
             .sheet(isPresented: $editingLastDay) { LastDaySheet(server: server, target: .device(n), live: live) }
             .sheet(item: $editing) { DeviceRuleSheet(rule: $0, server: server, device: n, live: live) }
             .sheet(isPresented: $automatic) { AutoConnectSheet(server: server, device: n, title: live.title(n), kind: live.kind(n), person: live.usage?.person[n], setup: setup) }
+            .sheet(isPresented: $toTV) { SendToTVSheet(server: server, device: n) }
             .sheet(isPresented: $lostDevice) { LostDeviceSheet(server: server, device: n, live: live) }
             .alert(notReplaced ? String(localized: "The keys weren't replaced") : String(localized: "Replace Keys"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -312,7 +314,8 @@ struct DeviceSheet: View {
             }
             .task { openRequestedRule() }
             #if DEBUG
-            .task {   // test hook: -device NAME -chooseSites YES, -twoServers YES
+            .task {   // test hook: -device NAME -chooseSites YES, -twoServers YES, -toTV YES
+                if UserDefaults.standard.bool(forKey: "toTV") { try? await Task.sleep(nanoseconds: 1_500_000_000); toTV = true }
                 if UserDefaults.standard.bool(forKey: "twoServers") { try? await Task.sleep(nanoseconds: 1_500_000_000); twoServers = true }
                 if UserDefaults.standard.bool(forKey: "chooseSites") { try? await Task.sleep(nanoseconds: 1_500_000_000); choosingSites = true }
             }
@@ -406,6 +409,7 @@ struct DeviceSheet: View {
                         .accessibilityLabel("Share \(f.name)")
                 }
             }
+            if files.contains(where: \.isWireGuard) { Button("Send to TV…", systemImage: "tv") { toTV = true } }
         } header: { Text("Profiles") } footer: {
             Text("Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket.")
         }

@@ -1,4 +1,4 @@
-# A published release gets the apps to download, built here: the Mac app (zip and DMG), the Android APK, the Windows
+# A published release gets the apps to download, built here: the Mac app (zip and DMG), the Android APKs (phone and TV), the Windows
 # .msi and the Linux .deb, .rpm and .tar.gz (x64 and arm64), with one SHA256SUMS file for all of them at the end.
 # The Mac app is signed ad hoc (there is no Developer ID certificate), so macOS asks the person to allow it once; the
 # .msi isn't signed (SmartScreen warns); the APK is signed with VPN Sync's own release key from the secrets.
@@ -175,7 +175,7 @@ jobs:
           umask 077
           printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "VPNSYNC_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-      - name: The APK
+      - name: The APKs, for phones and for the TV
         working-directory: multiplatform
         env:
           VPNSYNC_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.VPNSYNC_ANDROID_KEYSTORE_PASSWORD }}
@@ -184,17 +184,18 @@ jobs:
         run: |
           # (what was downloaded stays: a try after a minute goes on from there)
           for try in 1 2 3; do
-            ./gradlew --console=plain :androidApp:assembleRelease && exit 0
+            ./gradlew --console=plain :androidApp:assembleRelease :tvApp:assembleRelease && exit 0
             [ $try = 3 ] || { echo "::warning::the build failed (try $try): again in a minute"; sleep 60; }
           done
           exit 1
-      - name: Its signature, and onto the release
+      - name: Their signatures, and onto the release
         run: |
-          apk=multiplatform/androidApp/build/outputs/apk/release/androidApp-release.apk
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          "$tools/apksigner" verify --print-certs "$apk"
-          mkdir release && cp "$apk" "release/VPN-Sync-$version.apk"
-          gh release upload "$TAG" "release/VPN-Sync-$version.apk" --clobber --repo "$GITHUB_REPOSITORY"
+          mkdir release
+          cp multiplatform/androidApp/build/outputs/apk/release/androidApp-release.apk "release/VPN-Sync-$version.apk"
+          cp multiplatform/tvApp/build/outputs/apk/release/tvApp-release.apk "release/VPN-Sync-$version-android-tv.apk"
+          for apk in release/*.apk; do "$tools/apksigner" verify --print-certs "$apk"; done
+          gh release upload "$TAG" release/*.apk --clobber --repo "$GITHUB_REPOSITORY"
       - name: The key goes
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"

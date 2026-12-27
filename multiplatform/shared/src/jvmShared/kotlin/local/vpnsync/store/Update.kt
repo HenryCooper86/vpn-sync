@@ -9,12 +9,15 @@ package local.vpnsync.store
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import local.vpnsync.cloud.Downloads
 import local.vpnsync.cloud.TooLarge
 import local.vpnsync.model.SignedRelease
 import local.vpnsync.platform.SelfUpdate
@@ -64,7 +67,11 @@ fun Store.startUpdate() {
     if (locked || ended || updating?.busy == true) return
     val name = way.fileName(v) ?: return
     updating = Updating.Downloading(v, 0, null)
-    updateJob = scope.launch { update(v, way, name) }
+    val work = UpdateWork(way, updateDir, downloads, updateKeys, appVersion(), scope, io, { updating }, { updating = it }) {
+        // a server being set up is let finish first: the app closes when it's installed
+        while (setups.values.any { it.active }) delay(1.seconds)
+    }
+    updateJob = scope.launch { work.update(v, name) }
 }
 
 /** Stops a download or its check, and deletes what was downloaded. Once the installer has it, it goes on. */
@@ -76,88 +83,97 @@ fun Store.cancelUpdate() {
     updating = null
 }
 
-private suspend fun Store.update(v: String, way: SelfUpdate, name: String) {
-    val dir = updateDir
-    try {
-        way.ready()?.let { updating = Updating.Stopped(v, it); return }
-        val outcome = fetchAndCheck(v, name, dir)
-        val (file, sha) = when (outcome) {
-            is Fetched.Ready -> outcome.file to outcome.sha256
-            is Fetched.Stop -> { updating = Updating.Stopped(v, outcome.message); return }
-        }
-        // a server being set up is let finish first: the app closes when it's installed
-        while (setups.values.any { it.active }) delay(1.seconds)
-        updating = Updating.Installing(v)
-        val installed = try { way.install(file, v, sha) } catch (e: CancellationException) { throw e } catch (e: UpdateFailed) {
-            updating = Updating.Stopped(v, e.message ?: couldNotInstall()); return
-        } catch (_: Exception) {
-            updating = Updating.Stopped(v, couldNotInstall()); return
-        }
-        // (installed: the app is being ended and opens again; not: the person said no to the system's question)
-        if (!installed) updating = null
-    } finally {
-        withContext(NonCancellable + io) { dir.deleteRecursively() }
-    }
-}
-
 private sealed class Fetched {
     class Ready(val file: File, val sha256: String) : Fetched()
     class Stop(val message: String) : Fetched()
 }
 
-private suspend fun Store.fetchAndCheck(v: String, name: String, dir: File): Fetched {
-    val failed = Fetched.Stop(tr("The download failed. Check the connection and try again."))
-    val notReady = Fetched.Stop(tr("The update to %@ isn't ready yet. Try again in a while.", v))
-    val notTheRelease = Fetched.Stop(tr("The download isn't the signed release, so it wasn't installed."))
-
-    // the signed list and its signature: small, in memory
-    suspend fun small(file: String, max: Int): Pair<Int, ByteArray>? {
-        val url = SignedRelease.url(v, file) ?: return null
-        val out = ByteArrayOutputStream()
-        return try {
-            val status = withContext(io) { downloads.get(url, out, max.toLong()) }
-            status to out.toByteArray()
-        } catch (e: CancellationException) { throw e } catch (_: TooLarge) { -1 to ByteArray(0) } catch (_: IOException) { null }
+/**
+ * The work itself, for the app's store and for the TV app (tv/TvUpdate.kt), so there is one way an update is checked:
+ * signed by one of [keys], newer than [mine], and the file is the signed one. [say] is told where it is; [settled] waits
+ * for what the install mustn't cut off.
+ */
+internal class UpdateWork(
+    private val way: SelfUpdate, private val dir: File, private val downloads: Downloads, private val keys: List<String>, private val mine: String,
+    private val scope: CoroutineScope, private val io: CoroutineContext, private val now: () -> Updating?, private val say: (Updating?) -> Unit,
+    private val settled: suspend () -> Unit = {},
+) {
+    suspend fun update(v: String, name: String) {
+        try {
+            way.ready()?.let { say(Updating.Stopped(v, it)); return }
+            val outcome = fetchAndCheck(v, name)
+            val (file, sha) = when (outcome) {
+                is Fetched.Ready -> outcome.file to outcome.sha256
+                is Fetched.Stop -> { say(Updating.Stopped(v, outcome.message)); return }
+            }
+            settled()
+            say(Updating.Installing(v))
+            val installed = try { way.install(file, v, sha) } catch (e: CancellationException) { throw e } catch (e: UpdateFailed) {
+                say(Updating.Stopped(v, e.message ?: couldNotInstall())); return
+            } catch (_: Exception) {
+                say(Updating.Stopped(v, couldNotInstall())); return
+            }
+            // (installed: the app is being ended and opens again; not: the person said no to the system's question)
+            if (!installed) say(null)
+        } finally {
+            withContext(NonCancellable + io) { dir.deleteRecursively() }
+        }
     }
-    val (sumsStatus, sums) = small("SHA256SUMS", SignedRelease.maxSums) ?: return failed
-    if (sumsStatus == 404) return notReady
-    val (sigStatus, sig) = small("SHA256SUMS.sig", SignedRelease.maxSig) ?: return failed
-    if (sigStatus == 404) return notReady
-    if (sumsStatus == -1 || sigStatus == -1) return Fetched.Stop(tr("This update isn't signed by VPN Sync, so it wasn't installed."))
-    if (sumsStatus != 200 || sigStatus != 200) return failed
-    val sha = when (val c = SignedRelease.check(sums, sig, v, appVersion(), name, updateKeys)) {
-        is SignedRelease.Checked.Good -> c.sha256
-        is SignedRelease.Checked.Bad -> return Fetched.Stop(when (c.why) {
-            SignedRelease.Refused.Unsigned -> tr("This update isn't signed by VPN Sync, so it wasn't installed.")
-            SignedRelease.Refused.NotListed, SignedRelease.Refused.NotNewer -> couldNotInstall()
-        })
-    }
 
-    // the app's own file, as it comes
-    val url = SignedRelease.url(v, name) ?: return failed
-    val file = File(dir, name)
-    val status = try {
-        withContext(io) {
-            dir.deleteRecursively()
-            dir.mkdirs()            // (in the app's own cache, which only this user can read)
-            var shown = -1L
-            file.outputStream().buffered().use { out ->
-                downloads.get(url, out, SignedRelease.maxDownload) { done, total ->
-                    // (a step the bar shows: each percent, or each megabyte when the size isn't known)
-                    val step = if (total != null && total > 0) done * 100 / total else done / (1024 * 1024)
-                    if (step != shown) {
-                        shown = step
-                        scope.launch { if (updating is Updating.Downloading) updating = Updating.Downloading(v, done, total) }
+    private suspend fun fetchAndCheck(v: String, name: String): Fetched {
+        val failed = Fetched.Stop(tr("The download failed. Check the connection and try again."))
+        val notReady = Fetched.Stop(tr("The update to %@ isn't ready yet. Try again in a while.", v))
+        val notTheRelease = Fetched.Stop(tr("The download isn't the signed release, so it wasn't installed."))
+
+        // the signed list and its signature: small, in memory
+        suspend fun small(file: String, max: Int): Pair<Int, ByteArray>? {
+            val url = SignedRelease.url(v, file) ?: return null
+            val out = ByteArrayOutputStream()
+            return try {
+                val status = withContext(io) { downloads.get(url, out, max.toLong()) }
+                status to out.toByteArray()
+            } catch (e: CancellationException) { throw e } catch (_: TooLarge) { -1 to ByteArray(0) } catch (_: IOException) { null }
+        }
+        val (sumsStatus, sums) = small("SHA256SUMS", SignedRelease.maxSums) ?: return failed
+        if (sumsStatus == 404) return notReady
+        val (sigStatus, sig) = small("SHA256SUMS.sig", SignedRelease.maxSig) ?: return failed
+        if (sigStatus == 404) return notReady
+        if (sumsStatus == -1 || sigStatus == -1) return Fetched.Stop(tr("This update isn't signed by VPN Sync, so it wasn't installed."))
+        if (sumsStatus != 200 || sigStatus != 200) return failed
+        val sha = when (val c = SignedRelease.check(sums, sig, v, mine, name, keys)) {
+            is SignedRelease.Checked.Good -> c.sha256
+            is SignedRelease.Checked.Bad -> return Fetched.Stop(when (c.why) {
+                SignedRelease.Refused.Unsigned -> tr("This update isn't signed by VPN Sync, so it wasn't installed.")
+                SignedRelease.Refused.NotListed, SignedRelease.Refused.NotNewer -> couldNotInstall()
+            })
+        }
+
+        // the app's own file, as it comes
+        val url = SignedRelease.url(v, name) ?: return failed
+        val file = File(dir, name)
+        val status = try {
+            withContext(io) {
+                dir.deleteRecursively()
+                dir.mkdirs()            // (in the app's own cache, which only this user can read)
+                var shown = -1L
+                file.outputStream().buffered().use { out ->
+                    downloads.get(url, out, SignedRelease.maxDownload) { done, total ->
+                        // (a step the bar shows: each percent, or each megabyte when the size isn't known)
+                        val step = if (total != null && total > 0) done * 100 / total else done / (1024 * 1024)
+                        if (step != shown) {
+                            shown = step
+                            scope.launch { if (now() is Updating.Downloading) say(Updating.Downloading(v, done, total)) }
+                        }
                     }
                 }
             }
-        }
-    } catch (e: CancellationException) { throw e } catch (_: TooLarge) { return notTheRelease } catch (_: IOException) { return failed }
-    if (status == 404) return notReady
-    if (status != 200) return failed
+        } catch (e: CancellationException) { throw e } catch (_: TooLarge) { return notTheRelease } catch (_: IOException) { return failed }
+        if (status == 404) return notReady
+        if (status != 200) return failed
 
-    updating = Updating.Checking(v)
-    val got = try { withContext(io) { SignedRelease.sha256(file) } } catch (e: CancellationException) { throw e } catch (_: IOException) { return failed }
-    if (got != sha) return notTheRelease
-    return Fetched.Ready(file, sha)
+        say(Updating.Checking(v))
+        val got = try { withContext(io) { SignedRelease.sha256(file) } } catch (e: CancellationException) { throw e } catch (_: IOException) { return failed }
+        if (got != sha) return notTheRelease
+        return Fetched.Ready(file, sha)
+    }
 }

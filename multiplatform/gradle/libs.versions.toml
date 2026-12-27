@@ -13,6 +13,8 @@ javaKeyring = "1.0.4"
 activityCompose = "1.13.0"
 biometric = "1.4.0"
 coreKtx = "1.19.1"
+# (WireGuard's own, for the TV app: the VPN service and WireGuard in user space; Apache 2.0)
+wireguard = "1.0.20260102"
 junit = "4.13.2"
 
 [libraries]
@@ -32,6 +34,7 @@ java-keyring = { module = "com.github.javakeyring:java-keyring", version.ref = "
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+wireguard-tunnel = { module = "com.wireguard.android:tunnel", version.ref = "wireguard" }
 junit = { module = "junit:junit", version.ref = "junit" }
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose" }

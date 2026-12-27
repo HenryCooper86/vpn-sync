@@ -1208,6 +1208,7 @@ struct DeviceRow: View {
                     Button("Internet Hours…") { m.open(.hours, device.name) }
                     Button("Choose Sites…") { m.open(.sites, device.name) }
                     Button("Two Servers in a Row…") { m.open(.two, device.name) }
+                    if device.wg != nil { Button("Send to TV…") { m.open(.tv, device.name) } }
                     Divider()
                     Button("Last 24 Hours…") { m.reportTarget = ReportTarget(server: m.server, device: device.name) }
                     Button("Show in Finder") {

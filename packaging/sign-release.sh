@@ -1,6 +1,6 @@
 #!/bin/bash
 # Signs a release for the apps' Update button (docs/updates.md), after checking what is on it. Run it on the maintainer's Mac
-# once the release workflow is done. It needs the gh command (logged in), jq, codesign, and the Android SDK's apksigner
+# once the release workflow is done. It needs the gh command (logged in), jq, codesign, and the Android SDK's apksigner and aapt2
 # (with Java: $JAVA_HOME's, or Android Studio's when there is no other).
 #   packaging/sign-release.sh vX.Y.Z           check the release, sign its SHA256SUMS, upload SHA256SUMS.sig, check that again
 #   packaging/sign-release.sh --check vX.Y.Z   every check, and nothing is signed or uploaded
@@ -16,7 +16,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=HenryCooper86/vpn-sync
 keyfile=${VPNSYNC_UPDATE_KEY:-$HOME/.config/vpn-sync/update-signing/key}
 keys_list=${VPNSYNC_UPDATE_KEYS_FILE:-$here/update-keys.txt}
-# the certificate of the APK's release key (SHA-256)
+# the certificate of the APKs' release key (SHA-256)
 apk_cert=ea4e673172a7487334fe493dbd06de43cb1e453ae8887709fadd64be274236cd
 
 usage() { echo "usage: sign-release.sh [--check] vX.Y.Z | --new-key | --public" >&2; exit 64; }
@@ -132,15 +132,14 @@ plist=$app/Contents/Info.plist
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version" ] || die "the Mac app's version isn't $version"
 say "ok: the Mac app is whole, local.vpn-sync, version $version"
 
-# --- the Android app
-apk=$dl/VPN-Sync-$version.apk
-[ -f "$apk" ] || die "no VPN-Sync-$version.apk on the release"
+# --- the Android apps
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 newest=""
 for d in "$sdk"/build-tools/*/; do [ -d "$d" ] && printf '%s\n' "$(basename "$d")"; done | sort -V | tail -n 1 > "$tmp/newest" || true
 newest=$(cat "$tmp/newest")
 apksigner=$sdk/build-tools/$newest/apksigner
-if [ -z "$newest" ] || [ ! -x "$apksigner" ]; then die "no apksigner under $sdk/build-tools"; fi
+aapt2=$sdk/build-tools/$newest/aapt2
+if [ -z "$newest" ] || [ ! -x "$apksigner" ] || [ ! -x "$aapt2" ]; then die "no apksigner and aapt2 under $sdk/build-tools"; fi
 # (apksigner is a Java program, and the Mac's own java is only a stub until a JDK is installed: then $JAVA_HOME's,
 # or the one Android Studio brings)
 if ! java -version > /dev/null 2>&1; then
@@ -152,16 +151,26 @@ if ! java -version > /dev/null 2>&1; then
 	done
 	java -version > /dev/null 2>&1 || say "sign-release.sh: no Java for apksigner: install Android Studio or a JDK, or set JAVA_HOME"
 fi
-"$apksigner" verify --print-certs "$apk" > "$tmp/apk.out" 2>&1 || { cat "$tmp/apk.out" >&2; die "the APK's signature isn't good"; }
-# (apksigner writes "V2 Signer: certificate SHA-256 digest: …", a line per signing scheme, or in older versions
-# "Signer #1 certificate SHA-256 digest: …"; as "<signer> <digest>", the scheme left out, one line each)
-grep -E '^(V[0-9.]+ )?Signer( #[0-9]+)?:? certificate SHA-256 digest: [0-9a-f]{64}$' "$tmp/apk.out" \
-	| sed -E 's/^(V[0-9.]+ )?(Signer( #[0-9]+)?):? certificate SHA-256 digest: /\2 /' | sort -u > "$tmp/apk-signers" || true
-[ "$(awk '{ $NF = ""; print }' "$tmp/apk-signers" | sort -u | wc -l | tr -d ' ')" = 1 ] || die "the APK doesn't have exactly one signer"
-awk '{ print $NF }' "$tmp/apk-signers" | sort -u > "$tmp/apk-certs"
-[ "$(wc -l < "$tmp/apk-certs" | tr -d ' ')" = 1 ] || die "the APK doesn't have exactly one signer"
-[ "$(cat "$tmp/apk-certs")" = "$apk_cert" ] || die "the APK isn't signed with the release key (certificate $(cat "$tmp/apk-certs"))"
-say "ok: the APK is signed with the release key"
+check_apk() {
+	local apk="$dl/$1" id="$2" what="$3"
+	[ -f "$apk" ] || die "no $1 on the release"
+	"$apksigner" verify --print-certs "$apk" > "$tmp/apk.out" 2>&1 || { cat "$tmp/apk.out" >&2; die "$what's signature isn't good"; }
+	# (apksigner writes "V2 Signer: certificate SHA-256 digest: …", a line per signing scheme, or in older versions
+	# "Signer #1 certificate SHA-256 digest: …"; as "<signer> <digest>", the scheme left out, one line each)
+	grep -E '^(V[0-9.]+ )?Signer( #[0-9]+)?:? certificate SHA-256 digest: [0-9a-f]{64}$' "$tmp/apk.out" \
+		| sed -E 's/^(V[0-9.]+ )?(Signer( #[0-9]+)?):? certificate SHA-256 digest: /\2 /' | sort -u > "$tmp/apk-signers" || true
+	[ "$(awk '{ $NF = ""; print }' "$tmp/apk-signers" | sort -u | wc -l | tr -d ' ')" = 1 ] || die "$what doesn't have exactly one signer"
+	awk '{ print $NF }' "$tmp/apk-signers" | sort -u > "$tmp/apk-certs"
+	[ "$(wc -l < "$tmp/apk-certs" | tr -d ' ')" = 1 ] || die "$what doesn't have exactly one signer"
+	[ "$(cat "$tmp/apk-certs")" = "$apk_cert" ] || die "$what isn't signed with the release key (certificate $(cat "$tmp/apk-certs"))"
+	# (a mix-up of the two would put the phone's app on TVs)
+	"$aapt2" dump badging "$apk" > "$tmp/apk.badging" 2>/dev/null || die "couldn't read $what"
+	grep -q "^package: name='$id' .*versionName='$version'" "$tmp/apk.badging" || die "$what isn't $id, version $version"
+	say "ok: $what is signed with the release key, $id, version $version"
+}
+check_apk "VPN-Sync-$version.apk" local.vpnsync.android "the APK"
+# (from 1.20.0 on; releases before it are signed with the script of their own tag)
+check_apk "VPN-Sync-$version-android-tv.apk" local.vpnsync.tv "the TV's APK"
 
 if [ "$mode" = check ]; then
 	say "Checked $tag: everything is as it should be. Nothing was signed or uploaded (--check)."

@@ -108,6 +108,20 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 - 第二台服务器上的设备是为此创建的，关闭时会删除。原来就有的设备会保留。
 - 在第一台服务器上移除设备或更换它的密钥时，第二台上也会一并处理。如果那台连不上，会告诉你：在你处理之前，它在那里的密钥仍然有效。访客通行证自动到期后，`vpn-sync two-servers <server>` 会显示第二台上还留着什么，`off <device>` 会清除它。
 
+### 发送到电视
+
+Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装)）让电视自己用 WireGuard 连接。不必用遥控器输入密钥，就能把设备的配置放到电视上：
+
+1. 在电视上打开 VPN Sync，选择**从手机或电脑添加**。它会显示一个地址、一个代码和一个二维码。
+2. 在装有 VPN Sync 的 iPhone 或 Android 手机上，用相机扫描二维码，选择设备，然后点按**发送**。或者对设备选择**发送到电视…**（Mac、Windows 和 Linux 上在它的 **…** 菜单里；手机上在它的配置文件处），输入地址和代码。在终端里：`vpn-sync to-tv <server> <device>`。
+3. 在电视上按**连接**。第一次时，Android 会在电视上询问是否允许 VPN Sync 设置 VPN。
+
+- 给电视单独建一个设备：两台设备不能同时使用同一个配置。
+- 两边必须在同一个网络上，发送时电视上的其他 VPN 应用必须关闭，否则 Android 会挡住配置。iPhone 会询问一次是否允许 VPN Sync 使用本地网络。
+- 配置直接发送到电视，并用代码加密。代码只能用一次，10 分钟内有效。
+- 使用更强伪装的设备不能发送：电视应用还不支持它。
+- 电视卖掉或丢失时：和其他设备一样，用 **更换密钥…** 或 **移除设备…**。
+
 ### 安全审计
 
 **安全**（**工具 → 隐私与防护…** 的第二个标签页，或 `vpn-sync audit <server>`）检查 SSH 的密码登录和 root 登录、fail2ban、自动更新、谁能读取 VPN 密钥和机密、密钥有多旧，以及哪些 TCP 端口对互联网开放。它本身不会改动任何东西。如果 Reality 不在 TCP 443 上、伪装成了苹果的网站，或内核开启了 MPTCP，它也会指出。这里没有任何 VPN 需要 MPTCP：2026 年 12 月公布的一个漏洞（CVE-2026-98432）可能让陌生人经由它在装有旧版 Xray 的服务器上取得 root 权限。
@@ -384,6 +398,7 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
+vpn-sync to-tv <server> <device> [ADDRESS] its WireGuard profile, to the VPN Sync app on a TV
 vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync reality <server> sites [HOST...] [--json]    从服务器试连几个网站，看哪些适合让 Reality 伪装，最快的在前
@@ -540,6 +555,7 @@ cd vpn-sync
 | 隔离设备、加密 DNS、少留日志、隐藏服务商的内部地址 | **工具 → 隐私与防护…** | *服务器* → 隐私 | `vpn-sync privacy` |
 | 通过 VPN 访问家里的东西 | **工具 → 访问家里…** | *服务器* → 访问家里 | `vpn-sync at-home` |
 | 从一台服务器进，从另一台出 | 设备的 **…** 菜单 → **两台服务器串联…** | *服务器* → 两台服务器 | `vpn-sync two-servers` |
+| 把配置发送到电视 | 设备的 **…** 菜单 → **发送到电视…** | *设备* → 发送到电视… | `vpn-sync to-tv` |
 | AmneziaWG 更强的伪装 | **工具 → 更强的伪装…** | *服务器* → 伪装 | `vpn-sync disguise` |
 | 设备上哪些网站使用 VPN | 设备的 **…** 菜单 → **选择网站…** | *服务器* → 订阅 | `sub sites` |
 | 安全审计、安全加固 | **工具 → 隐私与防护… → 安全** | *服务器* → 安全检查… | `vpn-sync audit`、`audit --harden` |
@@ -595,8 +611,8 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
 - **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌或密钥的 Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云。没有给令牌或密钥的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。开启 IPv6 后，服务器还会经 IPv6 向公共地址服务（api6.ipify.org，其次是 ipv6.icanhazip.com）询问自己的 IPv6 地址。
-- **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。Android、Windows 和 Linux 应用的做法相同：打开时每天询问一次，开关在**设置 → 检查新版本**；它的示例从不询问。iPhone 和 iPad 应用从不询问。
-- **更新：** 在你按下新版本旁的**更新**之前，什么都不会下载。按下后，应用从 github.com 下载该发布版的文件列表及其签名，然后下载它自己的文件。只有当列表由 VPN Sync 的密钥签名、且文件与列表中的一致时才会安装；否则删除文件并说明原因。在 Mac 上，应用替换自身后重新打开。在 Android 上，Android 会先询问（第一次还会请你允许 VPN Sync 安装应用），之后需要你自己重新打开应用。在 Windows 上，应用关闭、安装更新后重新打开。在 Linux 上，`.deb` 或 `.rpm` 会要求输入密码；`.tar.gz` 的文件夹会被替换。不能替换自身的副本（放在“下载”文件夹或磁盘映像中的 Mac 应用、以其他方式安装的 Linux 应用）只有**发布页面**。iPhone 和 iPad 应用没有更新按钮。
+- **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。Android、Windows 和 Linux 应用的做法相同：打开时每天询问一次，开关在**设置 → 检查新版本**；它的示例从不询问。iPhone 和 iPad 应用从不询问。电视应用在你打开它时询问，每天最多一次；它没有这个开关。
+- **更新：** 在你按下新版本旁的**更新**之前，什么都不会下载。按下后，应用从 github.com 下载该发布版的文件列表及其签名，然后下载它自己的文件。只有当列表由 VPN Sync 的密钥签名、且文件与列表中的一致时才会安装；否则删除文件并说明原因。在 Mac 上，应用替换自身后重新打开。在 Android 上，Android 会先询问（第一次还会请你允许 VPN Sync 安装应用），之后需要你自己重新打开应用；在电视上，VPN 会断开片刻，然后自己恢复。在 Windows 上，应用关闭、安装更新后重新打开。在 Linux 上，`.deb` 或 `.rpm` 会要求输入密码；`.tar.gz` 的文件夹会被替换。不能替换自身的副本（放在“下载”文件夹或磁盘映像中的 Mac 应用、以其他方式安装的 Linux 应用）只有**发布页面**。iPhone 和 iPad 应用没有更新按钮。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
 - **设备上的记录：** 出问题时（命令失败、连接被拒绝、备份没有做成），应用会向这台 Mac 或 iPhone 的系统日志写一行。服务器名称在那里标为私密，不会写入任何密钥、口令或地址。没有任何内容离开设备。在 Mac 上：`log show --last 1h --info --predicate 'subsystem == "local.vpn-sync"'`，或用“控制台”。在 iPhone 上：用线缆连接的 Mac 上的“控制台”，在搜索栏中输入 `subsystem:local.vpnsync.phone`。
 - **密钥：** 在 Mac 上保存在 `~/.config/vpn-sync/`，仅你可读；Lightsail 密钥和各服务商的令牌保存在钥匙串，令牌通过输入交给 curl，从不出现在它的命令行里。在 Linux 上它们保存在桌面的钥匙环，没有钥匙环时保存在只有你能读的文件里（[在 Linux 上](#在-linux-上)）。从 Mac 应用导出到其他设备时，只有你勾选了（**包含 Lightsail 密钥**、**包含 Hetzner 令牌**等）才会带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认会带上已保存的，加 `--no-key` 则不带。在 iPhone 或 iPad 上保存在钥匙串，仅限该设备；Face ID 锁定的是应用，而不是钥匙串中的项目。

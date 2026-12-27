@@ -22,6 +22,8 @@ final class Store: ObservableObject {
     @Published var warnAt = Sample.chosen ? 80 : usageWarnAt { didSet { if !Sample.chosen { UserDefaults.standard.set(warnAt, forKey: "usageWarnAt") } } }
     /// A .vpnsync file waiting for its passphrase.
     @Published var pendingImport: Data?
+    /// A TV's QR code opened the app.
+    @Published var pendingTV: TvAddress?
     /// A one-line message at the bottom of the screen ("tv is paused.").
     @Published var toast: String?
     /// Cloud instance state per server (when the export included its key or token).

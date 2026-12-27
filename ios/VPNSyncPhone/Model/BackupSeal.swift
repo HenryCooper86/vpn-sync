@@ -22,28 +22,37 @@ enum BackupSeal {
     /// `tarGz` sealed with `passphrase`. Throws when what the server sent isn't a whole backup. `salt`: only for tests.
     static func seal(_ tarGz: Data, passphrase: String, salt: Data? = nil) throws -> Data {
         guard isWholeBackup(tarGz) else { throw Failure.notWhole }
+        return try sealed(BackupFile.magic, rounds: BackupFile.rounds, tarGz, passphrase: passphrase, salt: salt)
+    }
+
+    /// The format itself, under any first line: what goes to a TV is sealed so too (TvSender.swift).
+    static func sealed(_ magic: Data, rounds: Int, _ data: Data, passphrase: String, salt: Data? = nil) throws -> Data {
         let salt = salt ?? random(16)
-        let (password, macKey) = try keys(passphrase, salt)
-        let body = BackupFile.magic + salt + (try openssl(encrypt: true, password: password, tarGz))
+        let (password, macKey) = try keys(passphrase, salt, rounds)
+        let body = magic + salt + (try openssl(encrypt: true, password: password, data))
         return body + hmac(macKey, body)
+    }
+
+    static func opened(_ magic: Data, rounds: Int, _ file: Data, passphrase: String) throws -> Data {
+        let n = magic.count, file = Data(file)
+        guard file.starts(with: magic), file.count >= n + 48 else { throw Failure.notABackup }
+        let body = Data(file.prefix(file.count - 32)), tag = Data(file.suffix(32))
+        let (password, macKey) = try keys(passphrase, Data(body.dropFirst(n).prefix(16)), rounds)
+        guard constantTime(hmac(macKey, body), tag) else { throw Failure.wrongPassphrase }
+        return try openssl(encrypt: false, password: password, Data(body.dropFirst(n + 16)))
     }
 
     /// The tar.gz in a sealed file; throws when the passphrase is wrong or the file isn't whole.
     static func open(_ file: Data, passphrase: String) throws -> Data {
-        let n = BackupFile.magic.count
-        guard file.starts(with: BackupFile.magic), file.count >= n + 48 else { throw Failure.notABackup }
-        let body = file.prefix(file.count - 32), tag = file.suffix(32)
-        let (password, macKey) = try keys(passphrase, Data(body.dropFirst(n).prefix(16)))
-        guard constantTime(hmac(macKey, Data(body)), Data(tag)) else { throw Failure.wrongPassphrase }
-        let out = try openssl(encrypt: false, password: password, Data(body.dropFirst(n + 16)))
+        let out = try opened(BackupFile.magic, rounds: BackupFile.rounds, file, passphrase: passphrase)
         guard isWholeBackup(out) else { throw Failure.notWhole }
         return out
     }
 
     // MARK: the keys, the cipher
 
-    private static func keys(_ passphrase: String, _ salt: Data) throws -> (password: Data, macKey: Data) {
-        let k = try pbkdf2(Data(passphrase.utf8), salt, rounds: BackupFile.rounds, count: 64)
+    private static func keys(_ passphrase: String, _ salt: Data, _ rounds: Int) throws -> (password: Data, macKey: Data) {
+        let k = try pbkdf2(Data(passphrase.utf8), salt, rounds: rounds, count: 64)
         return (Data(k.prefix(32).map { String(format: "%02x", $0) }.joined().utf8), Data(k.suffix(32)))
     }
 

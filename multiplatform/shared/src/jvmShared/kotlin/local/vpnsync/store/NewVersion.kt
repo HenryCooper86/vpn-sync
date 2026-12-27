@@ -4,6 +4,7 @@ package local.vpnsync.store
 // GitHub's public list of releases for the newest one's number, and sends nothing else: no query, no token, a plain
 // User-Agent. The switch is in Settings; the sample (the demo store) never asks. The last answer is kept in between.
 
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import local.vpnsync.cloud.CloudRequest
+import local.vpnsync.cloud.CloudTransport
 import local.vpnsync.model.VersionCheck
 
 private const val askedKey = "newVersionAskedAt"
@@ -21,7 +23,7 @@ private const val dismissedKey = "newVersionDismissed"
 private const val dayMs = 24L * 3600 * 1000
 
 /** The newest release's number ("1.12.0"), or null when it can't be had (no answer, a text that isn't one). */
-internal suspend fun Store.askLatest(): String? {
+internal suspend fun askLatest(transport: CloudTransport, io: CoroutineContext): String? {
     val answer = try {
         withContext(io) {
             transport.send(CloudRequest(
@@ -46,7 +48,7 @@ suspend fun Store.checkLatest() {
     val at = prefs.string(askedKey)?.toLongOrNull()
     if (at != null && now - at in 0 until dayMs) return
     prefs.setString(askedKey, now.toString())
-    val v = askLatest()
+    val v = askLatest(transport, io)
     if (v != null && checkNewVersions) { prefs.setString(seenKey, v); newestSeen = v }
 }
 

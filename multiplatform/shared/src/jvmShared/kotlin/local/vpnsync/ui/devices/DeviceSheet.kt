@@ -340,6 +340,9 @@ private fun ProfilesSection(m: DeviceSheetModel) {
                 else IconAction("square.and.arrow.down", tr("Save %@", f.name)) { store.shareFile(f) }
             }
         }
+        if (m.files.any { it.url.extension == "conf" && it.addon == null }) row {
+            ActionRow(tr("Send to TV…"), "tv") { openSendToTv(sheets, store, m.server, m.device) }
+        }
     }
 }
 

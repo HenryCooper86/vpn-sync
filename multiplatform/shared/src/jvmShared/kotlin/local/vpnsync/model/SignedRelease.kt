@@ -107,11 +107,12 @@ object SignedRelease {
         return sha256Of(sums, name)?.let { Checked.Good(it) } ?: Checked.Bad(Refused.NotListed)
     }
 
-    /** The release's file for an app on [os] ("android", "windows", "linux") and [arch] ("x64", "arm64"), or null. */
+    /** The release's file for an app on [os] ("android", "android-tv", "windows", "linux") and [arch] ("x64", "arm64"), or null. */
     fun fileFor(version: String, os: String, arch: String?, linuxKind: String? = null): String? {
         val v = VersionCheck.number(version) ?: return null
         return when (os) {
             "android" -> "VPN-Sync-$v.apk"
+            "android-tv" -> "VPN-Sync-$v-android-tv.apk"
             "windows" -> if (arch == "x64") "VPN-Sync-$v-windows-x64.msi" else null
             "linux" -> if (arch in setOf("x64", "arm64") && linuxKind in setOf("deb", "rpm", "tar.gz")) "VPN-Sync-$v-linux-$arch.$linuxKind" else null
             else -> null

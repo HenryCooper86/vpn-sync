@@ -234,6 +234,24 @@ it opens; the second sees the sites and only the first server's address. Sites s
   reached, you're told: its keys there still work until you do it. After a guest pass that ended by itself,
   `vpn-sync two-servers <server>` shows what's left on the second one, and `off <device>` clears it.
 
+### Send to TV
+
+VPN Sync for Android TV and Google TV ([how to install it](../README.md#install)) connects the TV itself, with WireGuard. A device's profile gets there without typing
+a key with the remote:
+
+1. On the TV, open VPN Sync and choose **Add from Phone or Computer**. It shows an address, a code and a QR code.
+2. On an iPhone or an Android phone that has VPN Sync, scan the QR code with the camera, choose the device and press
+   **Send**. Or choose **Send to TV…** for the device (in its **…** menu on the Mac, Windows and Linux; with its profiles
+   on a phone) and type the address and the code. In a terminal: `vpn-sync to-tv <server> <device>`.
+3. On the TV, press **Connect**. The first time, Android asks there whether VPN Sync may set up a VPN.
+
+- Give the TV a device of its own: two can't use one profile at the same time.
+- Both must be on the same network, and any other VPN app on the TV must be off while you send: Android keeps the profile
+  from arriving otherwise. An iPhone asks once whether VPN Sync may use the local network.
+- The profile goes straight to the TV, encrypted with the code. A code works once, for 10 minutes.
+- A device with the stronger disguise can't be sent: the TV app doesn't have it yet.
+- For a TV that is sold or lost: **Replace Keys…** or **Remove Device…**, as for any device.
+
 ### Security audit
 
 **Security** (the second tab of **Tools → Privacy & Protection…**, or `vpn-sync audit <server>`) checks SSH password and root logins, fail2ban,
@@ -808,6 +826,7 @@ vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has interne
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
+vpn-sync to-tv <server> <device> [ADDRESS] its WireGuard profile, to the VPN Sync app on a TV
 vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync reality <server> sites [HOST...] [--json]    which sites Reality could look like, tried from the server, quickest first
@@ -1075,6 +1094,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Devices apart, encrypted DNS, fewer logs, the provider's address hidden | **Tools → Privacy & Protection…** | *server* → Privacy | `vpn-sync privacy` |
 | Things at home, through the VPN | **Tools → Reach Home…** | *server* → Reach Home | `vpn-sync at-home` |
 | In through one server, out through another | the device's **…** menu → **Two Servers in a Row…** | *server* → Two Servers | `vpn-sync two-servers` |
+| Its profile to a TV | the device's **…** menu → **Send to TV…** | *device* → Send to TV… | `vpn-sync to-tv` |
 | AmneziaWG's stronger disguise | **Tools → Stronger Disguise…** | *server* → Disguise | `vpn-sync disguise` |
 | Which sites use the VPN on a device | the device's **…** menu → **Choose Sites…** | *server* → Subscriptions | `sub sites` |
 | Security audit, safe hardening | **Tools → Privacy & Protection… → Security** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
@@ -1150,12 +1170,13 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   turns it off: the app doesn't ask, and the commands it runs for you don't either. In a terminal,
   `vpn-sync version --latest` and `vpn-sync doctor` ask when you run them; `doctor` gives up after 3 seconds, and
   says nothing when it can't ask. The Android, Windows and Linux app asks the same way, once a day while it is
-  open, and has the same switch in **Settings → Check for new versions**; its sample never asks. The iPhone and iPad app never asks.
+  open, and has the same switch in **Settings → Check for new versions**; its sample never asks. The TV app asks when
+  you open it, once a day at most; it has no switch. The iPhone and iPad app never asks.
 - **Update:** nothing is downloaded until you press **Update** beside a newer version. Then the app downloads from
   github.com the release's list of files and its signature, and then its own file. It installs that file only when the
   list is signed with VPN Sync's key and the file is the one listed; otherwise it deletes it and says why. On a Mac the
   app replaces itself and opens again. On Android, Android asks first (the first time also to let VPN Sync install
-  apps), and you open the app again yourself. On Windows the app closes, installs the update and opens again. On Linux
+  apps), and you open the app again yourself; on a TV its VPN is off for a moment and comes back by itself. On Windows the app closes, installs the update and opens again. On Linux
   the `.deb` or `.rpm` asks for your password; a `.tar.gz` folder is replaced. A copy that can't replace itself (a Mac
   app in Downloads or on the disk image, a Linux app installed another way) has only **Release Page**. The iPhone and
   iPad app has no Update button.

@@ -30962,6 +30962,586 @@
           }
         }
       }
+    },
+    "%@ is on this TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已添加到这台电视"
+          }
+        }
+      }
+    },
+    "%@ isn't answering. Until it does, or you disconnect, this TV has no internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有应答。在它应答或您断开连接之前，这台电视无法上网。"
+          }
+        }
+      }
+    },
+    "A code is good for 10 minutes and a few tries.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码 10 分钟内有效，只能尝试几次。"
+          }
+        }
+      }
+    },
+    "Add from Phone or Computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从手机或电脑添加"
+          }
+        }
+      }
+    },
+    "Android didn't let VPN Sync connect. Press Connect and say yes to its question.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 没有允许 VPN Sync 连接。请按“连接”，并在系统询问时选择同意。"
+          }
+        }
+      }
+    },
+    "Another VPN app took over, or Android ended the connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用接管了连接，或 Android 结束了连接。"
+          }
+        }
+      }
+    },
+    "Asked for the address and the code? Type these:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要输入地址和代码时，请输入："
+          }
+        }
+      }
+    },
+    "Connect When the TV Starts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视启动时连接"
+          }
+        }
+      }
+    },
+    "Connect it to Wi-Fi or a cable first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先连接 Wi-Fi 或网线。"
+          }
+        }
+      }
+    },
+    "Everything on this TV goes through %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视的所有流量都经过 %@。"
+          }
+        }
+      }
+    },
+    "Good for 10 minutes, and for one profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 分钟内有效，只能用于一个配置。"
+          }
+        }
+      }
+    },
+    "It's connected as %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已以 %@ 的身份连接。"
+          }
+        }
+      }
+    },
+    "New Code": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新代码"
+          }
+        }
+      }
+    },
+    "No Answer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有应答"
+          }
+        }
+      }
+    },
+    "Put this TV on your VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让这台电视使用您的 VPN"
+          }
+        }
+      }
+    },
+    "Ready to connect as %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以用 %@ 的身份连接了。"
+          }
+        }
+      }
+    },
+    "Remove %@ from this TV?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台电视移除 %@？"
+          }
+        }
+      }
+    },
+    "Scan the code, or choose Send to TV for a device there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描二维码，或在其中为某个设备选择“发送到电视”。"
+          }
+        }
+      }
+    },
+    "Send a profile to this TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向这台电视发送配置"
+          }
+        }
+      }
+    },
+    "The TV forgets the profile of %@. The device stays on the server: remove it there too if this TV is leaving the house.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视会删除 %@ 的配置。该设备仍保留在服务器上：如果这台电视要送人或转卖，请在服务器上也移除它。"
+          }
+        }
+      }
+    },
+    "The connection couldn't be started. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法启动连接，请重试。"
+          }
+        }
+      }
+    },
+    "The server's name wasn't found. Is the TV online?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到服务器的名称。电视联网了吗？"
+          }
+        }
+      }
+    },
+    "This TV isn't on a home network": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视没有连接到家庭网络"
+          }
+        }
+      }
+    },
+    "This TV uses the internet without %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视上网时没有经过 %@。"
+          }
+        }
+      }
+    },
+    "This code is used up": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此代码已失效"
+          }
+        }
+      }
+    },
+    "This profile can't be read any more. Send it to the TV again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法再读取此配置，请重新发送到电视。"
+          }
+        }
+      }
+    },
+    "Use a phone or computer with VPN Sync, on the same network as this TV.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用装有 VPN Sync 的手机或电脑，并与这台电视连接同一网络。"
+          }
+        }
+      }
+    },
+    "Your phone or computer sends the TV its own profile. Nothing to type here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机或电脑会把专属配置发送给电视，这里无需输入任何内容。"
+          }
+        }
+      }
+    },
+    "as %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作为 %@"
+          }
+        }
+      }
+    },
+    "Another VPN app is on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用正在运行"
+          }
+        }
+      }
+    },
+    "While it's on, Android lets nothing from your network through to VPN Sync. Turn it off in that app, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它运行时，Android 不会让你的网络中的任何内容到达 VPN Sync。请在那个应用里断开它，然后再试。"
+          }
+        }
+      }
+    },
+    "Send to TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送到电视"
+          }
+        }
+      }
+    },
+    "Send to TV…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送到电视…"
+          }
+        }
+      }
+    },
+    "Whose profile": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁的配置"
+          }
+        }
+      }
+    },
+    "The TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送"
+          }
+        }
+      }
+    },
+    "Address, like %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址，例如 %@"
+          }
+        }
+      }
+    },
+    "Code, like %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码，例如 %@"
+          }
+        }
+      }
+    },
+    "Address on the TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上的地址"
+          }
+        }
+      }
+    },
+    "Code on the TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上的代码"
+          }
+        }
+      }
+    },
+    "That isn't an address on a home network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是家庭网络中的地址。"
+          }
+        }
+      }
+    },
+    "On the TV, open VPN Sync and choose Add from Phone or Computer. It shows both. Send only to your own TV: the profile is a key to your VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电视上打开 VPN Sync，选择“从手机或电脑添加”，它会显示这两项。只发送给你自己的电视：配置就是你的 VPN 的钥匙。"
+          }
+        }
+      }
+    },
+    "%@ is connected with WireGuard right now. If that isn't this TV, send another device's profile: two can't use one at the same time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在正通过 WireGuard 连接。如果那不是这台电视，请发送另一台设备的配置：两台设备不能同时使用同一个配置。"
+          }
+        }
+      }
+    },
+    "%@ is on the TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已在电视上"
+          }
+        }
+      }
+    },
+    "Press Connect on the TV. The first time, Android asks there whether VPN Sync may set up a VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在电视上按“连接”。第一次连接时，Android 会在电视上询问是否允许 VPN Sync 设置 VPN。"
+          }
+        }
+      }
+    },
+    "The TV has its own copy now. Nothing was kept on this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视现在有自己的副本。这台设备上没有保留任何内容。"
+          }
+        }
+      }
+    },
+    "%@ has no WireGuard profile, which is what the TV connects with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有 WireGuard 配置，而电视是用它来连接的。"
+          }
+        }
+      }
+    },
+    "No TV answered at %@. Its code must still be on the screen, both must be on the same network, and any other VPN app on the TV must be off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有电视回应。代码必须仍显示在屏幕上，两台设备必须在同一网络中，电视上的其他 VPN 应用必须关闭。"
+          }
+        }
+      }
+    },
+    "A VPN is on here too: turn it off while you send.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备上也开着 VPN：发送时请先关闭它。"
+          }
+        }
+      }
+    },
+    "That isn't the code on the TV. After 10 wrong ones the TV needs a new code.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是电视上的代码。输错 10 次后，电视需要新的代码。"
+          }
+        }
+      }
+    },
+    "This profile has the stronger disguise, which the TV app can't use yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个配置使用了更强的伪装，电视应用暂时还不支持。"
+          }
+        }
+      }
+    },
+    "The TV didn't take the profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视没有接受这个配置。"
+          }
+        }
+      }
+    },
+    "The connection to the TV broke off, so it isn't known whether it has the profile. Look at the TV.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与电视的连接中断了，无法确定它是否已收到配置。请查看电视。"
+          }
+        }
+      }
+    },
+    "That isn't the code of a TV on your network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是你网络中某台电视的代码。"
+          }
+        }
+      }
+    },
+    "Add your server to this app first, then scan the TV's code again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先把你的服务器添加到这个应用，然后再扫描电视上的代码。"
+          }
+        }
+      }
+    },
+    "VPN Sync may not use your local network, where the TV is. Allow it in Settings → Privacy & Security → Local Network, then send again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 无法使用你的本地网络，而电视就在那里。请在“设置”→“隐私与安全性”→“本地网络”中允许它，然后再次发送。"
+          }
+        }
+      }
+    },
+    "VPN Sync %@ is out": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync %@ 已发布"
+          }
+        }
+      }
+    },
+    "The TV stays connected to %@ until you change it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你更改之前，电视仍连接到 %@。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

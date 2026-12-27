@@ -73,6 +73,7 @@ Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Make C
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Choose Sites…;Everything;Save	vpn-sync sub Tokyo sites living-room-tv	vpn-sync sub Tokyo sites living-room-tv everything
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Two Servers in a Row…;Send Setup Link	vpn-sync two-servers Tokyo status	vpn-sync two-servers Tokyo on living-room-tv Frankfurt
 Menu after Show QR code for alex-iphone|More for alex-iphone;choose:Two Servers in a Row…;Use One Server…;Use One Server	vpn-sync two-servers Tokyo off alex-iphone
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Send to TV…;Address on the TV=192.168.1.20:47800;Code on the TV=7K2M-9QXA-4TBE;Send	vpn-sync to-tv Tokyo living-room-tv 192.168.1.20:47800
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Device Type > Mac	saves deviceKinds={ "Tokyo/living-room-tv" = mac; }	menus: vpn-sync prefs kind Tokyo living-room-tv mac
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Pin to Top	saves pinned=Tokyo/living-room-tv	menus: vpn-sync prefs pin Tokyo living-room-tv
 

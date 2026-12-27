@@ -135,6 +135,13 @@ func readImport(_ url: URL) -> Data? {
 }
 
 extension Store {
+    /// The QR code of VPN Sync on a TV.
+    func startTV(_ url: URL) {
+        guard let to = TvAddress(link: url) else { show(String(localized: "That isn't the code of a TV on your network.")); return }
+        guard !servers.isEmpty else { show(String(localized: "Add your server to this app first, then scan the TV's code again.")); return }
+        pendingTV = to
+    }
+
     func startImport(_ url: URL) {
         pendingImport = readImport(url)
         if pendingImport == nil {

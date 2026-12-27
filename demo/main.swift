@@ -329,6 +329,8 @@ case "disguise":
     }
     let new = FileManager.default.fileExists(atPath: renewed)
     DemoData.disguise(s, stronger: on, old: before != nil && !new, renewed: new).forEach { say($0) }
+case "to-tv":
+    say("\(args.count > 3 ? args[2] : "tv") is on the TV now: press Connect there")
 case "two-servers":
     // two servers in a row: the phone goes in through the first server and out of the second already
     guard let s = server(after: 1), DemoData.server(s) != nil else { exit(1) }

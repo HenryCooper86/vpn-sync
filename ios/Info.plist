@@ -35,6 +35,19 @@
 			</dict>
 		</dict>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>local.vpnsync.tv</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vpnsync</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>To send a device's profile to VPN Sync on your TV, straight over your own network.</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 </dict>

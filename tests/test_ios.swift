@@ -1,6 +1,8 @@
 // Tests for the iPhone app's own logic that need no screen and no server:  tests/test_ios.sh
 // (compiled with the iPhone sources that are Foundation only, and shared/)
 import Foundation
+import CryptoKit
+import Network
 
 var failed = 0
 func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok   \(what)") } else { print("FAIL \(what): got \(a), expected \(b)"); failed += 1 } }
@@ -23,6 +25,7 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         disguise()
         twoServers()
         backupFile()
+        television()
         print(failed == 0 ? "all passed" : "\(failed) failed"); exit(failed == 0 ? 0 : 1)
     }
 
@@ -667,6 +670,77 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
             check("\(tool) is too old on \(DemoAnswers.oldTools)", r.tooOld(tool, command.split(separator: " ").dropFirst().first.map(String.init) ?? ""), true)
         }
         check("its wording", toolsTooOld("Oregon"), "Oregon's tools are too old for this. Run Set Up for it on the Mac.")
+    }
+
+    // MARK: Send to TV
+
+    /// A message to a TV made with Python and openssl, as the command makes them.
+    static let toTV = "VlBOU1lOQy1UViAxCgABAgMEBQYHCAkKCwwNDg9TYWx0ZWRfXx3LyGL2uY+4olSluZq9ucK9WChMMqTGRyWD9fOdxHQHCFgy5gA3rxKEGSEZWOXU/seS/Jvztv6ixRMrMUgS8F6BlJUEq6M/e/kCzeqozPUOY080fiibZqBY2hLUZcvE8Ob0AHs="
+
+    /// A TV that takes one request and answers as told, on this computer.
+    static func tv(_ answer: @escaping (Data) -> Data) -> (NWListener, UInt16) {
+        let l = try! NWListener(using: .tcp, on: .any), up = DispatchSemaphore(value: 0)
+        l.newConnectionHandler = { c in
+            c.start(queue: .global())
+            func more(_ got: Data) {
+                c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { d, _, over, _ in
+                    let all = got + (d ?? Data())
+                    // (a request is told whole as an answer is: by its Content-Length)
+                    if let end = all.range(of: Data("\r\n\r\n".utf8)), let n = String(decoding: all[..<end.lowerBound], as: UTF8.self).components(separatedBy: "Content-Length: ").last?.components(separatedBy: "\r\n").first.flatMap({ Int($0) }), all[end.upperBound...].count >= n {
+                        c.send(content: answer(Data(all[end.upperBound...])), completion: .contentProcessed { _ in c.cancel() })
+                    } else if !over { more(all) }
+                }
+            }
+            more(Data())
+        }
+        l.stateUpdateHandler = { if case .ready = $0 { up.signal() } }
+        l.start(queue: .global()); up.wait()
+        return (l, l.port!.rawValue)
+    }
+
+    static func television() {
+        let code = "7K2M9QXA4TBE"
+        // what is typed, and what the QR code says
+        check("a code as typed", ["7k2m-9qxa-4tbe", " 7K2M 9QXA 4TBE ", "7K2M9QXA4TB", "7K2M9QXA4TBU", ""].map(TvAddress.code), [code, code, nil, nil, nil])
+        check("O is 0, I and L are 1", TvAddress.code("oOiI-lL00-1111"), "001111001111")
+        check("home networks only", ["192.168.1.20", "10.0.0.7:5000", "172.16.0.1", "172.31.9.9", "169.254.3.4", " 192.168.1.20:47800 "].map { TvAddress(at: $0, code: code)?.at },
+              ["192.168.1.20:47800", "10.0.0.7:5000", "172.16.0.1:47800", "172.31.9.9:47800", "169.254.3.4:47800", "192.168.1.20:47800"])
+        for bad in ["8.8.8.8", "203.0.113.9:47800", "172.32.0.1", "172.15.0.1", "127.0.0.1", "192.168.1.300", "192.168.1", "192.168.1.20:0", "192.168.1.20:70000", "192.168.1.20:", "192.168.1.20:1:2", "tv.local", "", "192.168.1.-1", "::1", "192.168.1.٢"] {
+            check("not to \(bad)", TvAddress(at: bad, code: code)?.at, nil)
+        }
+        check("typed whole and wrong", ["8.8.8.8", "192.168.1.", "192.168", "192.168.1.20"].map(TvAddress.isWrong), [true, false, false, false])
+        let link = { TvAddress(link: URL(string: $0)!) }
+        check("the QR code", link("vpnsync://tv?at=192.168.1.20:47800&code=7K2M9QXA4TBE"), TvAddress(host: "192.168.1.20", port: 47800, code: code))
+        check("shown as on the TV", link("VPNSYNC://tv?at=192.168.1.20:47800&code=7K2M9QXA4TBE")?.shownCode, "7K2M-9QXA-4TBE")
+        check("another's link", ["https://tv?at=192.168.1.20&code=7K2M9QXA4TBE", "vpnsync://other?at=192.168.1.20&code=7K2M9QXA4TBE", "vpnsync://tv?at=8.8.8.8&code=7K2M9QXA4TBE", "vpnsync://tv?at=192.168.1.20", "vpnsync://tv"].map { link($0) == nil }, [true, true, true, true, true])
+        // the seal
+        let made = Data(base64Encoded: toTV)!
+        let plain = (try? BackupSeal.opened(TvSeal.ask, rounds: TvSeal.rounds, made, passphrase: code)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+        check("the command's message opens", plain, ["server": "Tokyo", "device": "tv", "conf": "[Interface]\n"])
+        check("not with another code", (try? BackupSeal.opened(TvSeal.ask, rounds: TvSeal.rounds, made, passphrase: "7K2M9QXA4TBF")) == nil, true)
+        let conf = "[Interface]\nPrivateKey = SECRETKEY\n"
+        let m = try! TvSeal.seal(server: "Tokyo", device: "tv", conf: conf, code: code)
+        check("nothing of it can be read", m.range(of: Data("SECRETKEY".utf8)) == nil && m.starts(with: TvSeal.ask), true)
+        let reply = { (m: Data, said: String, code: String) in try! BackupSeal.sealed(TvSeal.reply, rounds: TvSeal.rounds, Data((SHA256.hash(data: m).map { String(format: "%02x", $0) }.joined() + " " + said).utf8), passphrase: code) }
+        check("its answers", ["ok", "Disguised", "NotWhole"].map { TvSeal.answer(200, reply(m, $0, code), to: m, code: code) }, [.sent, .disguised, .notTaken])
+        check("not to another message, nor from who hasn't the code, nor nothing", [reply(made, "ok", code), reply(m, "ok", "AAAAAAAAAAAA"), Data("ok".utf8), Data()].map { TvSeal.answer(200, $0, to: m, code: code) }, [.unknown, .unknown, .unknown, .unknown])
+        check("by its number", [403, 404, 500].map { TvSeal.answer($0, Data(), to: m, code: code) }, [.wrongCode, .noTV, .noTV])
+        // what the command says, for the Mac
+        check("the command's words", ["tv is on the TV now: press Connect there", "vpn-sync: that isn't the code on the TV; look again", "vpn-sync: no TV waits at 192.168.1.20", "vpn-sync: lost the connection to the TV; it", "vpn-sync: this profile has the stronger disguise, which the TV app can't use yet", "vpn-sync: can't reach Tokyo"].map { TvAnswer(command: $0) }, [.sent, .wrongCode, .noTV, .unknown, .disguised, nil])
+        // over the network
+        let http = { (status: String, body: Data) in Data("HTTP/1.1 \(status)\r\nContent-Type: application/octet-stream\r\ncontent-length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + body }
+        func send(_ port: UInt16, wait: TimeInterval = 5) -> TvSender.Outcome? {
+            let done = DispatchSemaphore(value: 0); nonisolated(unsafe) var o: TvSender.Outcome?
+            Task.detached { o = try? await TvSender.send(TvAddress(host: "127.0.0.1", port: port, code: code), server: "Tokyo", device: "tv", conf: conf, connect: 3, answer: wait); done.signal() }
+            done.wait(); return o
+        }
+        nonisolated(unsafe) var got: [String: String]?
+        var t = tv { m in got = (try? BackupSeal.opened(TvSeal.ask, rounds: TvSeal.rounds, m, passphrase: code)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }; return http("200 OK", reply(m, "ok", code)) }
+        check("sent", send(t.1), .answer(.sent)); check("and what", got, ["server": "Tokyo", "device": "tv", "conf": conf]); t.0.cancel()
+        t = tv { _ in http("403 Forbidden", Data()) }; check("a wrong code", send(t.1), .answer(.wrongCode)); t.0.cancel()
+        t = tv { m in Data(http("200 OK", reply(m, "ok", code)).dropLast(5)) }; check("an answer that breaks off", send(t.1), .answer(.unknown)); t.0.cancel()
+        t = tv { _ in Data() }; check("none", send(t.1, wait: 1), .answer(.unknown)); let gone = t.1; t.0.cancel(); usleep(200_000)
+        check("nobody there", send(gone), .answer(.noTV))
     }
 
     // MARK: the backup file

@@ -257,7 +257,7 @@ servers, ported, with no network: for pictures and for the UI tests.
   the Swift code wrote opens here, and one written here opens in Swift), host key pinning and jump connections
   against a local `sshd` in a container.
 - A UI test on the desktop in demo mode that opens every screen.
-- CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APK, the `.msi` and the Linux packages on
+- CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
 
 ## Installing
@@ -267,7 +267,7 @@ SmartScreen warns, since it isn't signed; More info → Run anyway), the `.deb`,
 `vpn-sync-app/vpn-sync-app`). One SHA256SUMS covers every file of the release. The version is the Mac app's
 (`app/Info.plist`); the Gradle build reads it there.
 
-The APK is signed with VPN Sync's own release key so updates install over the old version. The key lives in the
+The APKs are signed with VPN Sync's own release key so updates install over the old version. The key lives in the
 repository's Actions secrets — `VPNSYNC_ANDROID_KEYSTORE_BASE64` (the keystore, base64),
 `VPNSYNC_ANDROID_KEYSTORE_PASSWORD`, `VPNSYNC_ANDROID_KEY_ALIAS`, `VPNSYNC_ANDROID_KEY_PASSWORD` — with a copy kept
 somewhere safe outside GitHub: losing it means users must uninstall to update. Without them the release's Android

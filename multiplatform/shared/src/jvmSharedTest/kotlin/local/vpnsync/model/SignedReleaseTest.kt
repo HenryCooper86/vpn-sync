@@ -129,6 +129,7 @@ class SignedReleaseTest {
 
     @Test fun eachSystemsFile() {
         assertEquals("VPN-Sync-1.15.0.apk", SignedRelease.fileFor("1.15.0", "android", null))
+        assertEquals("VPN-Sync-1.15.0-android-tv.apk", SignedRelease.fileFor("1.15.0", "android-tv", null))
         assertEquals("VPN-Sync-1.15.0-windows-x64.msi", SignedRelease.fileFor("1.15.0", "windows", "x64"))
         assertNull(SignedRelease.fileFor("1.15.0", "windows", "arm64"))
         assertEquals("VPN-Sync-1.15.0-linux-arm64.deb", SignedRelease.fileFor("1.15.0", "linux", "arm64", "deb"))

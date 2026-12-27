@@ -1,0 +1,149 @@
+package local.vpnsync.tv
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import local.vpnsync.platform.MemoryPrefs
+import local.vpnsync.platform.MemorySecrets
+
+/** What the TV app says and does about its connection, on a made-up tunnel and clock. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class TvModelTest {
+    /** A tunnel that answers when [answers] says so. */
+    class FakeTunnel(val now: () -> Long) : TvTunnel {
+        var may = true; var says = true; var asked = 0
+        var answers = true; var up: String? = null; var slow = 0L
+        val log = mutableListOf<String>(); val fail = ArrayDeque<TvTunnelFailed.Why>()
+        private var answered = 0L
+        override fun allowed() = may
+        override suspend fun ask(): Boolean { asked++; may = says; return says }
+        override suspend fun up(conf: String) {
+            delay(slow)
+            fail.removeFirstOrNull()?.let { log += "fail"; throw TvTunnelFailed(it) }
+            up = conf; answered = 0; log += "up"
+        }
+        override suspend fun down() { up = null; log += "down" }
+        override suspend fun stats(): TvStats? { if (up == null) return null; if (answers) answered = now(); return TvStats(1, 2, answered) }
+    }
+
+    private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {
+        var offset = 1_800_000_000_000L
+        val now = { scope.testScheduler.currentTime + offset }
+        val tunnel = FakeTunnel(now); val alive = mutableListOf<Boolean>()
+        val m = TvModel(prefs, secrets, tunnel, scope.backgroundScope, { null }, now, { alive += it })
+        fun two() { m.keep(TvProfile("Tokyo", "tv", CONF)); m.keep(TvProfile("Paris", "tv", CONF.replace("203.0.113.7", "203.0.113.8"))); m.choose(m.profiles[0]) }
+    }
+
+    private fun test(body: suspend TestScope.(Fx) -> Unit) = runTest { val f = Fx(this); f.two(); body(f) }
+
+    @Test fun onAndOff() = test { f ->
+        assertEquals(TvLink.Off, f.m.link)
+        f.m.press(); runCurrent()
+        assertEquals(TvLink.Connected, f.m.link); assertEquals("203.0.113.7:443", f.m.endpoint); assertEquals(true, f.prefs.bool("tv.on")); assertEquals(listOf(true), f.alive)
+        f.m.press(); runCurrent()
+        assertEquals(TvLink.Off, f.m.link); assertNull(f.tunnel.up); assertEquals(false, f.prefs.bool("tv.on")); assertEquals(listOf(true, false), f.alive); assertNull(f.m.note)
+    }
+
+    @Test fun connectedIsOnlySaidWhenTheServerAnswered() = test { f ->
+        f.tunnel.answers = false; f.m.connect(); advanceTimeBy(14_000); assertEquals(TvLink.Connecting, f.m.link)
+        advanceTimeBy(2_000); assertEquals(TvLink.NoAnswer, f.m.link); assertNotNull(f.tunnel.up)          // (still up: nothing goes past it)
+        f.tunnel.answers = true; advanceTimeBy(1_100); assertEquals(TvLink.Connected, f.m.link)
+        f.tunnel.answers = false; advanceTimeBy(170_000); assertEquals(TvLink.Connected, f.m.link)
+        advanceTimeBy(12_000); assertEquals(TvLink.NoAnswer, f.m.link); assertNull(f.m.since)
+    }
+
+    @Test fun quickPressesEndWhereTheLastOneSays() = test { f ->
+        f.tunnel.slow = 500
+        f.m.connect(); runCurrent(); f.m.disconnect(); runCurrent(); f.m.connect(); runCurrent(); f.m.disconnect(); advanceTimeBy(5_000)
+        assertEquals(TvLink.Off, f.m.link); assertNull(f.tunnel.up)
+        f.m.connect(); runCurrent(); f.m.choose(f.m.profiles[1]); advanceTimeBy(5_000)
+        assertEquals(TvLink.Connected, f.m.link); assertTrue("203.0.113.8" in f.tunnel.up!!); assertEquals("203.0.113.8:443", f.m.endpoint)
+    }
+
+    @Test fun androidsQuestion() = test { f ->
+        f.tunnel.may = false; f.tunnel.says = false; f.m.connect(); runCurrent()
+        assertEquals(TvNote.NotAllowed, f.m.note); assertEquals(TvLink.Off, f.m.link); assertTrue(f.tunnel.log.isEmpty())
+        f.tunnel.says = true; f.m.connect(); runCurrent(); assertEquals(TvLink.Connected, f.m.link); assertNull(f.m.note); assertEquals(2, f.tunnel.asked)
+    }
+
+    @Test fun anotherAppTakesOver() = test { f ->
+        f.m.connect(); runCurrent(); f.tunnel.up = null; advanceTimeBy(1_100)
+        assertEquals(TvLink.Off, f.m.link); assertEquals(TvNote.TakenOver, f.m.note); assertEquals(false, f.prefs.bool("tv.on")); assertEquals(listOf(true, false), f.alive)
+    }
+
+    @Test fun aNameIsLookedUpAgainWhileTheNetworkComes() = test { f ->
+        repeat(3) { f.tunnel.fail += TvTunnelFailed.Why.NoName }
+        f.m.connect(); advanceTimeBy(10_000); assertEquals(TvLink.Connected, f.m.link); assertEquals(listOf("fail", "down", "fail", "fail", "up"), f.tunnel.log)
+        f.m.disconnect(); runCurrent(); repeat(20) { f.tunnel.fail += TvTunnelFailed.Why.NoName }
+        f.m.connect(); advanceTimeBy(40_000); assertEquals(TvLink.Off, f.m.link); assertEquals(TvNote.NoName, f.m.note)
+        f.tunnel.fail.clear(); f.tunnel.fail += TvTunnelFailed.Why.Other; f.m.connect(); runCurrent(); assertEquals(TvNote.Failed, f.m.note)
+    }
+
+    @Test fun afterAPowerCutItGoesOnUntilTheRouterIsThere() = runTest {
+        val f = Fx(this); f.two(); f.m.connectAtStart(true); f.m.connect(); runCurrent()
+        fun again() = Fx(this, f.prefs, f.secrets)
+        val g = again(); repeat(25) { g.tunnel.fail += TvTunnelFailed.Why.NoName }
+        g.m.resume(tvStarted = true); advanceTimeBy(300_000); assertEquals(TvLink.Connecting, g.m.link)
+        advanceTimeBy(200_000); assertEquals(TvLink.Connected, g.m.link)
+        // Disconnect while it waits: at once, and nothing comes up after it
+        val h = again(); repeat(25) { h.tunnel.fail += TvTunnelFailed.Why.NoName }
+        h.m.resume(tvStarted = true); advanceTimeBy(60_000); h.m.disconnect(); advanceTimeBy(60_000); assertEquals(TvLink.Off, h.m.link); assertTrue("up" !in h.tunnel.log)
+        // a slow start is tried again; one that fails for good isn't the end of connecting at the start
+        f.prefs.setBool("tv.on", true)
+        val i = again(); repeat(3) { i.tunnel.fail += TvTunnelFailed.Why.Other }
+        i.m.resume(tvStarted = true); advanceTimeBy(12_000); assertEquals(TvLink.Connected, i.m.link)
+        val j = again(); repeat(9) { j.tunnel.fail += TvTunnelFailed.Why.Other }
+        j.m.resume(tvStarted = true); advanceTimeBy(60_000); assertEquals(TvNote.Failed, j.m.note); assertEquals(true, j.prefs.bool("tv.on"))
+        again().let { it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Connected, it.m.link) }
+        // but not to another server once the one that failed is removed
+        j.m.remove(j.m.profiles[0]); assertEquals(false, j.prefs.bool("tv.on"))
+    }
+
+    @Test fun whenTheTvStarts() = runTest {
+        val f = Fx(this); f.two(); f.m.connect(); runCurrent()
+        fun again() = Fx(this, f.prefs, f.secrets)
+        // the app itself, opened again or after Android ended it, goes on; the TV starts without it when that isn't asked for,
+        // and then opening the app doesn't connect either
+        again().let { it.m.resume(tvStarted = false); runCurrent(); assertEquals(TvLink.Connected, it.m.link) }
+        again().let { it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Off, it.m.link); it.m.resume(tvStarted = false); runCurrent(); assertEquals(TvLink.Off, it.m.link) }
+        f.prefs.setBool("tv.on", true)
+        f.m.connectAtStart(true)
+        again().let { assertTrue(it.m.atStart); it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Connected, it.m.link) }
+        // no question from nowhere
+        again().let { it.tunnel.may = false; it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Off, it.m.link); assertEquals(0, it.tunnel.asked) }
+        f.m.disconnect(); runCurrent()
+        again().let { it.m.resume(tvStarted = true); runCurrent(); assertEquals(TvLink.Off, it.m.link) }
+    }
+
+    @Test fun aTvWithoutAClockWaitsForTheTime() = runTest {
+        val f = Fx(this); f.two(); f.m.connectAtStart(true); f.m.connect(); runCurrent()
+        val g = Fx(this, f.prefs, f.secrets); g.offset -= 86_400_000
+        g.m.resume(tvStarted = true); advanceTimeBy(5_000); assertEquals(TvLink.Connecting, g.m.link); assertTrue(g.tunnel.log.isEmpty())
+        g.offset = f.offset; advanceTimeBy(1_100); assertEquals(TvLink.Connected, g.m.link)
+        // one that never gets it isn't left waiting for good, and Disconnect works meanwhile
+        val h = Fx(this, f.prefs, f.secrets); h.offset -= 86_400_000
+        h.m.resume(tvStarted = true); advanceTimeBy(3_000); h.m.disconnect(); advanceTimeBy(1_100); assertTrue("up" !in h.tunnel.log)
+        h.m.connect(); advanceTimeBy(125_000); assertTrue("up" in h.tunnel.log)
+    }
+
+    @Test fun profilesAreKept() = runTest {
+        val f = Fx(this); f.two()
+        assertEquals(listOf("Tokyo/tv", "Paris/tv"), f.m.profiles.map { it.id }); assertEquals(CONF, f.secrets.values["tv.Tokyo/tv"])
+        assertTrue(f.prefs.values.none { KEY in it.value })
+        val g = Fx(this, f.prefs, f.secrets); assertEquals(f.m.profiles.toList(), g.m.profiles.toList()); assertEquals("Tokyo", g.m.chosen?.server)
+        g.m.connect(); runCurrent(); g.m.keep(TvProfile("Tokyo", "tv", "$CONF# new\n")); runCurrent(); assertTrue(g.tunnel.up!!.endsWith("# new\n")); assertEquals(2, g.m.profiles.size)
+        g.m.remove(g.m.profiles[0]); runCurrent()
+        assertEquals(TvLink.Off, g.m.link); assertNull(g.tunnel.up); assertNull(g.secrets.values["tv.Tokyo/tv"]); assertEquals("Paris", g.m.chosen?.server)
+        for (p in listOf(TvProfile("", "tv", CONF), TvProfile("a/b", "tv", CONF), TvProfile("a", "x\ny", CONF))) assertTrue(!g.m.keep(p))
+        g.secrets.values.clear(); g.m.connect(); runCurrent(); assertEquals(TvNote.NotReadable, g.m.note)
+    }
+}
