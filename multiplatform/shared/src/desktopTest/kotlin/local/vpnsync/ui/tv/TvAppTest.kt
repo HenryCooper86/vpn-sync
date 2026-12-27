@@ -49,7 +49,8 @@ class TvAppTest {
     @AfterTest fun reset() { Strings.language = Strings.Language.System; scope.cancel() }
 
     private val tunnel = TvModelTest.FakeTunnel(System::currentTimeMillis)
-    private val m = TvModel(MemoryPrefs(), MemorySecrets(), tunnel, scope, { InetAddress.getByName("127.0.0.1") })
+    private var other = false
+    private val m = TvModel(MemoryPrefs(), MemorySecrets(), tunnel, scope, { InetAddress.getByName("127.0.0.1") }, otherVpn = { other })
 
     /** Arrows move the focus, as Android does by itself and a desktop doesn't. */
     @Composable private fun Remote(content: @Composable () -> Unit) {
@@ -76,6 +77,13 @@ class TvAppTest {
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Connected }
         focus("tv-press"); onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Connected"); assertEquals(CONF, tunnel.up)
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == null }; onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Not connected")
+    }
+
+    @Test fun anotherAppsVpnIsSaidBeforeACodeIsShown() = runDesktopComposeUiTest(960, 540) {
+        other = true; setContent { Remote { TvApp(m) } }
+        focus("tv-add"); press(Key.DirectionCenter); focus("tv-again"); onNodeWithText("Another VPN app is on").assertExists()
+        press(Key.DirectionCenter); focus("tv-again"); assertEquals(TvModel.Adding.OtherVpn, m.adding)
+        other = false; press(Key.DirectionCenter); focus("tv-cancel"); assertTrue(m.adding is TvModel.Adding.Waiting)
     }
 
     @Test fun everyButtonIsReachedWithArrows() = runDesktopComposeUiTest(960, 540) {

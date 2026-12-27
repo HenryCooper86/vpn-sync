@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ object Tv {
         platform = AndroidPlatform(app).also { Platforms.current = it }
         Strings.systemIsChinese = platform.systemIsChinese
         TvModel(platform.prefs, platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
+            otherVpn = { otherVpn(app) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
 
@@ -50,6 +52,15 @@ object Tv {
         @Suppress("DEPRECATION")
         return cm.allNetworks.filter { n -> cm.getNetworkCapabilities(n)?.let { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && !it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } == true }
             .firstNotNullOfOrNull { n -> cm.getLinkProperties(n)?.linkAddresses?.map { it.address }?.firstOrNull { TvAddress.isHome(it) } }
+    }
+
+    /** (Android says whose VPN it is only to that app itself; before Android 11 to none, so ours counts there while it's wanted) */
+    private fun otherVpn(app: Context): Boolean {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return false
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }.any {
+            it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && if (Build.VERSION.SDK_INT >= 30) it.ownerUid != Process.myUid() else made?.on != true
+        }
     }
 
     private var stringsLoaded = false

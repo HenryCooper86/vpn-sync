@@ -31252,6 +31252,26 @@
           }
         }
       }
+    },
+    "Another VPN app is on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用正在运行"
+          }
+        }
+      }
+    },
+    "While it's on, Android lets nothing from your network through to VPN Sync. Turn it off in that app, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它运行时，Android 不会让你的网络中的任何内容到达 VPN Sync。请在那个应用里断开它，然后再试。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

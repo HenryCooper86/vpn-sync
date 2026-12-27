@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -229,6 +231,9 @@ private fun TvAdd(m: TvModel, a: TvModel.Adding) {
         TvModel.Adding.Over -> Message("clock", palette.warning, tr("This code is used up"), tr("A code is good for 10 minutes and a few tries.")) {
             TvButton(tr("New Code"), "refresh-cw", { m.add() }, Modifier.focusRequester(first()).testTag("tv-again"), main = true, size = 22)
         }
+        TvModel.Adding.OtherVpn -> Message("shield-alert", palette.warning, tr("Another VPN app is on"), tr("While it's on, Android lets nothing from your network through to VPN Sync. Turn it off in that app, then try again.")) {
+            TvButton(tr("Try Again"), "refresh-cw", { m.add() }, Modifier.focusRequester(first()).testTag("tv-again"), main = true, size = 22)
+        }
         TvModel.Adding.NoNetwork -> Message("wifi-off", palette.warning, tr("This TV isn't on a home network"), tr("Connect it to Wi-Fi or a cable first.")) {
             TvButton(tr("Try Again"), "refresh-cw", { m.add() }, Modifier.focusRequester(first()).testTag("tv-again"), main = true, size = 22)
         }
@@ -246,7 +251,7 @@ private fun Message(icon: String, tint: Color, title: String, text: String, butt
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         LucideIcon(icon, size = 72.dp, tint = tint)
         Text(title, Modifier.padding(top = 20.dp), fontSize = 36.sp, fontWeight = FontWeight.Bold)
-        Text(text, Modifier.padding(top = 10.dp, bottom = 28.dp), fontSize = 19.sp, color = palette.secondary)
+        Text(text, Modifier.padding(top = 10.dp, bottom = 28.dp).widthIn(max = 640.dp), fontSize = 19.sp, lineHeight = 27.sp, textAlign = TextAlign.Center, color = palette.secondary)
         button()
     }
 }

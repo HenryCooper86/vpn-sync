@@ -7722,7 +7722,7 @@ tv_cmd() {
 	case "$said" in
 		sent) info "$dev is on the TV now: press Connect there" ;;
 		code) die "that isn't the code on the TV; look again (after 10 wrong ones the TV needs a new code)" ;;
-		none) die "no TV waits at $at: is its code still on the screen, and is this Mac on the same network?" ;;
+		none) die "no TV waits at $at: is its code still on the screen, is this Mac on the same network, and is every other VPN app on the TV off?" ;;
 		away) die "$at isn't an address on a home network" ;;
 		refused) die "the TV didn't take the profile" ;;
 		openssl) die "openssl couldn't seal the profile" ;;

@@ -55,6 +55,8 @@ class TvModel(
     private val now: () -> Long = System::currentTimeMillis,
     /** Told when it's to be connected and when no longer (the Android service that keeps the app alive meanwhile). */
     private val keepAlive: (Boolean) -> Unit = {},
+    /** Another app's VPN is on: Android then keeps what comes from the home network from every app it covers. */
+    private val otherVpn: () -> Boolean = { false },
 ) {
     val profiles = mutableStateListOf<TvEntry>()
     var chosen: TvEntry? by mutableStateOf(null); private set
@@ -219,6 +221,7 @@ class TvModel(
 
     sealed class Adding {
         object NoNetwork : Adding()
+        object OtherVpn : Adding()
         class Waiting(val at: TvAddress) : Adding()
         class Got(val entry: TvEntry) : Adding()
         /** The code is used up: 10 minutes, or 10 wrong tries. */
@@ -233,6 +236,7 @@ class TvModel(
         stopAdding()
         val host = address()
         if (host == null) { adding = Adding.NoNetwork; return }
+        if (otherVpn()) { adding = Adding.OtherVpn; return }
         var got: TvEntry? = null
         lateinit var r: TvReceiver
         r = TvReceiver(host, taken = { p ->
