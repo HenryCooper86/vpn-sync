@@ -41,7 +41,7 @@ The version is in each file's name (`VPN-Sync-1.15.0.zip`), so the signature cov
 | | File | Installed by |
 |---|---|---|
 | Mac | `.zip` | the app: unpacked beside the installed one, checked (signature whole, the same bundle ID, the version asked for), then the two change places; the old one is put back if that fails |
-| Android | `.apk` | Android's package installer, which also wants the same release key and a higher version. The first time, Android asks to allow VPN Sync to install apps |
+| Android, Android TV | `.apk`, `-android-tv.apk` | Android's package installer, which also wants the same release key and a higher version. The first time, Android asks to allow VPN Sync to install apps |
 | Windows | `.msi` | Windows Installer, for this user only, after the app has closed |
 | Linux | `.deb`, `.rpm` | `apt-get`, `dnf` or `zypper` (else `dpkg` or `rpm`), through the system's password question (`pkexec`); the file is copied to a folder only root can write to and its SHA-256 checked again there |
 | Linux | `.tar.gz` | the app: the folder is unpacked beside the old one and they change places |
@@ -52,6 +52,10 @@ The version is in each file's name (`VPN-Sync-1.15.0.zip`), so the signature cov
 Where an app can't replace itself (a Mac app run from the disk image or from Downloads, a folder that can't be written to, a Linux
 app that came some other way), the button is **Release Page**, as before. While the app is doing something on a server,
 Update waits for it: on the Mac any server command, in the other apps a server being set up.
+
+The TV app has the same button as a row of its own (`tv/TvUpdate.kt`), and the same check: both use `UpdateWork` in
+`store/Update.kt`. It asks for the newest version when its screen opens, once a day at most. When Android has replaced the app,
+`StartReceiver` connects again if the TV was connected.
 
 The app lock covers all of this: a locked app shows no Update button.
 
@@ -94,8 +98,8 @@ downloads all the release's files into a private temporary folder and checks tha
 - GitHub's own SHA-256 of each file is the same as its line;
 - the Mac zip holds exactly one `VPN Sync.app`, whose signature is whole, whose bundle ID is `local.vpn-sync` and whose version is
   the tag's;
-- the APK is signed with the release certificate (SHA-256 `ea4e6731...4236cd`), checked with `apksigner` from the newest
-  build-tools of the Android SDK.
+- both APKs are signed with the release certificate (SHA-256 `ea4e6731...4236cd`), checked with `apksigner` from the newest
+  build-tools of the Android SDK, and are what their names say: `local.vpnsync.android` and `local.vpnsync.tv`, of this version.
 
 Then it signs, uploads `SHA256SUMS.sig`, downloads both files again and checks the pair once more. It never prints the key.
 `packaging/sign-release.sh --public` prints the key's public half.

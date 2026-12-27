@@ -199,7 +199,7 @@ flowchart LR
     pr["拉取请求"] --> ci["Tests 工作流"]
     ci --> m["main<br/>（只接受拉取请求，<br/>必需的检查通过）"]
     m --> rel["GitHub 发布版 vX.Y.Z"]
-    rel --> rw["Release 工作流：<br/>Mac zip 和 dmg、APK、<br/>Windows msi、Linux deb、rpm、<br/>tar.gz（x64、arm64）、SHA256SUMS"]
+    rel --> rw["Release 工作流：<br/>Mac zip 和 dmg、APK（手机、电视）、<br/>Windows msi、Linux deb、rpm、<br/>tar.gz（x64、arm64）、SHA256SUMS"]
     rw -.->|据此更新| site["网站下载页面"]
     rw -.->|据此更新| brew["Homebrew tap"]
     m --> mac["你的 Mac：install-mac.sh"]
@@ -221,7 +221,7 @@ flowchart LR
 
 **版本**在 `app/Info.plist`（Mac 应用；安卓和桌面应用也从这里取版本）、iPhone 项目的 `MARKETING_VERSION`、`vpn-sync` 的 `VPN_SYNC_VERSION` 行（命令）和 `server/lib/VERSION`（服务器工具，也在 `shared/ServerTools.swift` 和 `ServerTools.kt` 里）。`tests/test_version.py` 让它们保持一致：Mac 应用和命令的版本相同，服务器工具与 `ServerTools.swift` 一致，应用与服务器工具的主版本号和次版本号相同、并且不比它旧，`CHANGELOG.md` 里每个版本都有一节。
 
-**发布**在 GitHub 上进行，以更新日志的那一节作为说明。随后 `.github/workflows/release.yml` 构建并附上这些文件：Mac 应用的 zip 和 dmg（临时签名，所以 macOS 会询问一次）、Android APK（用 VPN Sync 自己的密钥签名，该密钥保存在 GitHub secrets 里，所以更新能覆盖旧版本安装）、Windows 的 `.msi`，以及 Linux 的 `.deb`、`.rpm` 和 `.tar.gz`（x64 和 arm64），最后对所有文件生成一个 `SHA256SUMS`。构建任何东西之前，它会先检查标签与应用的版本是否一致。
+**发布**在 GitHub 上进行，以更新日志的那一节作为说明。随后 `.github/workflows/release.yml` 构建并附上这些文件：Mac 应用的 zip 和 dmg（临时签名，所以 macOS 会询问一次）、手机和电视的 Android APK（用 VPN Sync 自己的密钥签名，该密钥保存在 GitHub secrets 里，所以更新能覆盖旧版本安装）、Windows 的 `.msi`，以及 Linux 的 `.deb`、`.rpm` 和 `.tar.gz`（x64 和 arm64），最后对所有文件生成一个 `SHA256SUMS`。构建任何东西之前，它会先检查标签与应用的版本是否一致。
 
 **发布之后：**
 

@@ -236,7 +236,7 @@ it opens; the second sees the sites and only the first server's address. Sites s
 
 ### Send to TV
 
-VPN Sync for Android TV and Google TV connects the TV itself, with WireGuard. A device's profile gets there without typing
+VPN Sync for Android TV and Google TV ([how to install it](../README.md#install)) connects the TV itself, with WireGuard. A device's profile gets there without typing
 a key with the remote:
 
 1. On the TV, open VPN Sync and choose **Add from Phone or Computer**. It shows an address, a code and a QR code.
@@ -1170,12 +1170,13 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   turns it off: the app doesn't ask, and the commands it runs for you don't either. In a terminal,
   `vpn-sync version --latest` and `vpn-sync doctor` ask when you run them; `doctor` gives up after 3 seconds, and
   says nothing when it can't ask. The Android, Windows and Linux app asks the same way, once a day while it is
-  open, and has the same switch in **Settings → Check for new versions**; its sample never asks. The iPhone and iPad app never asks.
+  open, and has the same switch in **Settings → Check for new versions**; its sample never asks. The TV app asks when
+  you open it, once a day at most; it has no switch. The iPhone and iPad app never asks.
 - **Update:** nothing is downloaded until you press **Update** beside a newer version. Then the app downloads from
   github.com the release's list of files and its signature, and then its own file. It installs that file only when the
   list is signed with VPN Sync's key and the file is the one listed; otherwise it deletes it and says why. On a Mac the
   app replaces itself and opens again. On Android, Android asks first (the first time also to let VPN Sync install
-  apps), and you open the app again yourself. On Windows the app closes, installs the update and opens again. On Linux
+  apps), and you open the app again yourself; on a TV its VPN is off for a moment and comes back by itself. On Windows the app closes, installs the update and opens again. On Linux
   the `.deb` or `.rpm` asks for your password; a `.tar.gz` folder is replaced. A copy that can't replace itself (a Mac
   app in Downloads or on the disk image, a Linux app installed another way) has only **Release Page**. The iPhone and
   iPad app has no Update button.

@@ -39,6 +39,7 @@
 | **云服务器** | 在 AWS Lightsail、Hetzner Cloud、DigitalOcean、Vultr、腾讯云、阿里云和华为云上：创建服务器、启动、停止、删除、快照、防火墙端口和每月流量额度（服务商提供时），额度用完前可自动暂停设备，在 Lightsail 上还有静态 IP |
 | **iPhone 和 iPad** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri：谁在线、最快的服务器、访客通行证、暂停设备、启动或停止服务器。在 iPad 上，服务器列在侧边栏，旁边是服务器页面。有些功能只在 Mac 上，见下 |
 | **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；应用也能把服务器导出到其他设备。有些功能只在 Mac 上，见下 |
+| **Android TV 和 Google TV** | 让电视自己用 WireGuard 连接你的 VPN：只有一个按钮，还可以在电视每次开机时重新连接。配置由你的手机或电脑发送到电视，不必用遥控器输入。[使用方法](docs/guide.zh-CN.md#发送到电视) |
 | **只在 Mac 上**（大多也可用命令） | 创建和删除云服务器、快照和静态 IP、自动停止闲置的服务器、附加组件和端口跳跃、更改端口、IPv6、开启订阅并选择分流方式、恢复备份和定时备份、自动删除过期的访客通行证、服务器互相监视、重命名和卸载服务器、通知和菜单栏 |
 | **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出、zsh 和 bash 补全，以及浏览器中的小页面（`vpn-sync web`） |
 
@@ -203,6 +204,8 @@ cd vpn-sync
 **iPhone 和 iPad**：iOS 17 或更高版本。在 `ios/Local.xcconfig` 中填入你的开发团队（`DEVELOPMENT_TEAM = …`），用 Xcode 打开 `ios/VPNSyncPhone.xcodeproj` 并在手机上运行。使用免费 Apple ID 时，每 7 天需要重新安装一次。
 
 **Android**：8 或更高版本。在手机上从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….apk` 并打开；Android 会询问一次是否允许从浏览器或"文件"安装。之后的更新可以直接覆盖安装。
+
+**Android TV 和 Google TV**：8 或更高版本，下载 `VPN-Sync-…-android-tv.apk`。电视没有自带浏览器：可以在电视的 Play 商店安装 Downloader 之类的应用，在其中输入[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)里这个文件的地址，或者在电脑上用 `adb install` 安装。之后只要按**更新**，应用就会自己更新。
 
 **Windows**：10 或更高版本，x64，下载 `VPN-Sync-…-windows-x64.msi`。它没有签名，SmartScreen 会提示：点 **更多信息 → 仍要运行**。
 

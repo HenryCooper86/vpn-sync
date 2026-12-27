@@ -1,7 +1,7 @@
 # VPN Sync for Android TV and Google TV: design
 
 A TV app that connects the TV to the VPN itself, and looks after servers from the sofa for those who want that. It is a
-download of its own on GitHub (`VPN-Sync-TV-<version>.apk`, app id `local.vpnsync.tv`), built from the same Kotlin code
+download of its own on GitHub (`VPN-Sync-<version>-android-tv.apk`, app id `local.vpnsync.tv`), built from the same Kotlin code
 as the Android, Windows and Linux app (`multiplatform/tvApp`, with the screens and logic in `shared/…/tv`).
 
 ## In steps
