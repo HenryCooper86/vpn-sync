@@ -31272,6 +31272,246 @@
           }
         }
       }
+    },
+    "Send to TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送到电视"
+          }
+        }
+      }
+    },
+    "Send to TV…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送到电视…"
+          }
+        }
+      }
+    },
+    "Whose profile": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁的配置"
+          }
+        }
+      }
+    },
+    "The TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送"
+          }
+        }
+      }
+    },
+    "Address, like %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址，例如 %@"
+          }
+        }
+      }
+    },
+    "Code, like %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码，例如 %@"
+          }
+        }
+      }
+    },
+    "Address on the TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上的地址"
+          }
+        }
+      }
+    },
+    "Code on the TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上的代码"
+          }
+        }
+      }
+    },
+    "That isn't an address on a home network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是家庭网络中的地址。"
+          }
+        }
+      }
+    },
+    "On the TV, open VPN Sync and choose Add from Phone or Computer. It shows both. Send only to your own TV: the profile is a key to your VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电视上打开 VPN Sync，选择“从手机或电脑添加”，它会显示这两项。只发送给你自己的电视：配置就是你的 VPN 的钥匙。"
+          }
+        }
+      }
+    },
+    "%@ is connected with WireGuard right now. If that isn't this TV, send another device's profile: two can't use one at the same time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在正通过 WireGuard 连接。如果那不是这台电视，请发送另一台设备的配置：两台设备不能同时使用同一个配置。"
+          }
+        }
+      }
+    },
+    "%@ is on the TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已在电视上"
+          }
+        }
+      }
+    },
+    "Press Connect on the TV. The first time, Android asks there whether VPN Sync may set up a VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在电视上按“连接”。第一次连接时，Android 会在电视上询问是否允许 VPN Sync 设置 VPN。"
+          }
+        }
+      }
+    },
+    "The TV has its own copy now. Nothing was kept on this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视现在有自己的副本。这台设备上没有保留任何内容。"
+          }
+        }
+      }
+    },
+    "%@ has no WireGuard profile, which is what the TV connects with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有 WireGuard 配置，而电视是用它来连接的。"
+          }
+        }
+      }
+    },
+    "No TV answered at %@. Its code must still be on the screen, both must be on the same network, and any other VPN app on the TV must be off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有电视回应。代码必须仍显示在屏幕上，两台设备必须在同一网络中，电视上的其他 VPN 应用必须关闭。"
+          }
+        }
+      }
+    },
+    "A VPN is on here too: turn it off while you send.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台设备上也开着 VPN：发送时请先关闭它。"
+          }
+        }
+      }
+    },
+    "That isn't the code on the TV. After 10 wrong ones the TV needs a new code.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是电视上的代码。输错 10 次后，电视需要新的代码。"
+          }
+        }
+      }
+    },
+    "This profile has the stronger disguise, which the TV app can't use yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个配置使用了更强的伪装，电视应用暂时还不支持。"
+          }
+        }
+      }
+    },
+    "The TV didn't take the profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视没有接受这个配置。"
+          }
+        }
+      }
+    },
+    "The connection to the TV broke off, so it isn't known whether it has the profile. Look at the TV.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与电视的连接中断了，无法确定它是否已收到配置。请查看电视。"
+          }
+        }
+      }
+    },
+    "That isn't the code of a TV on your network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是你网络中某台电视的代码。"
+          }
+        }
+      }
+    },
+    "Add your server to this app first, then scan the TV's code again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先把你的服务器添加到这个应用，然后再扫描电视上的代码。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

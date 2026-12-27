@@ -140,6 +140,8 @@ class MainActivity : FragmentActivity() {
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             else -> null
         } ?: return
+        // (the QR code of VPN Sync on a TV)
+        if (uri.scheme.equals("vpnsync", ignoreCase = true)) { if (intent.action == Intent.ACTION_VIEW) Platforms.incomingLink.value = uri.toString(); return }
         val platform = platform()
         lifecycleScope.launch(Dispatchers.IO) {
             try {

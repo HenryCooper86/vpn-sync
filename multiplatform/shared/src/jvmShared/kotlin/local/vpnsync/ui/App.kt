@@ -17,6 +17,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import local.vpnsync.platform.Platforms
 import local.vpnsync.store.Store
 import local.vpnsync.store.startImport
 import local.vpnsync.tr
+import local.vpnsync.ui.devices.openScannedTv
 import local.vpnsync.ui.server.ServerPage
 import local.vpnsync.ui.servers.ServersList
 import local.vpnsync.ui.settings.LockScreen
@@ -136,6 +138,12 @@ fun App(store: Store, dark: Boolean = isSystemInDarkTheme(), sheets: Sheets = re
                     }
                     LaunchedEffect(store.pendingImport != null, store.locked) {
                         if (store.pendingImport != null && !store.locked) { sheets.closeAll(); openImport(sheets, store) }
+                    }
+                    // a TV's QR code (once unlocked: it stays in incomingLink until then)
+                    val link by Platforms.incomingLink.collectAsState()
+                    LaunchedEffect(link, store.locked) {
+                        val l = link
+                        if (l != null && !store.locked) { Platforms.incomingLink.value = null; openScannedTv(sheets, store, l) }
                     }
                     when {
                         store.servers.isEmpty() -> WelcomeScreen(store)

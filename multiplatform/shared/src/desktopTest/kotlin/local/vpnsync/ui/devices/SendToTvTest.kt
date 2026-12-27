@@ -1,0 +1,187 @@
+package local.vpnsync.ui.devices
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.runComposeUiTest
+import java.net.InetAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import local.vpnsync.Strings
+import local.vpnsync.platform.Platforms
+import local.vpnsync.store.exported
+import local.vpnsync.store.importExported
+import local.vpnsync.store.ok
+import local.vpnsync.tr
+import local.vpnsync.tv.CONF
+import local.vpnsync.tv.TvAddress
+import local.vpnsync.tv.TvProfile
+import local.vpnsync.tv.TvReceiver
+import local.vpnsync.tv.TvSender
+import local.vpnsync.ui.App
+import local.vpnsync.ui.Demo
+import local.vpnsync.ui.LocalSheets
+import local.vpnsync.ui.SheetHost
+import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.VPNSyncTheme
+import local.vpnsync.ui.settings.StoreFixture
+import local.vpnsync.ui.snapshot
+
+/** Send to TV: what is asked, what goes to the TV (its own receiver here), what is said when it doesn't, and pictures. */
+@OptIn(ExperimentalTestApi::class)
+class SendToTvTest {
+    private fun Demo.quiet() { store.live.values.forEach { it.stop() }; advance(1_000) }
+
+    /** A plain tar, as vpn-export-profiles prints. */
+    private fun tar(vararg files: Pair<String, String>): String = files.joinToString("") { (name, text) ->
+        val h = CharArray(512) { '\u0000' }
+        fun put(at: Int, s: String) = s.forEachIndexed { i, c -> h[at + i] = c }
+        put(0, name); put(100, "0000600\u0000"); put(124, "%011o\u0000".format(text.length)); put(156, "0"); put(257, "ustar\u000000")
+        put(148, "%06o\u0000 ".format(h.sumOf { it.code } + 8 * 32))
+        String(h) + text + "\u0000".repeat((512 - text.length % 512) % 512)
+    } + "\u0000".repeat(1024)
+
+    private fun fixture(body: (StoreFixture) -> Unit) {
+        val f = StoreFixture()
+        try {
+            f.connector.answers["vpn-export-profiles --device 'tv'"] = ok(tar("OpenVPN/tv.ovpn" to "remote 203.0.113.7\n", "Links/amneziawg/tv.conf" to "[Interface]\nJc = 4\n", "WireGuard/tv.conf" to CONF))
+            f.connector.answers["vpn-export-profiles --device 'old'"] = ok(tar("OpenVPN/old.ovpn" to "remote 203.0.113.7\n"))
+            runBlocking { f.store.importExported(listOf(exported("Tokyo"))) }
+            body(f)
+        } finally { f.close() }
+    }
+
+    private fun english(body: ComposeUiTest.() -> Unit) = runComposeUiTest {
+        runBlocking { Strings.load() }
+        val was = Strings.language
+        Strings.language = Strings.Language.English
+        try { body() } finally { Strings.language = was }
+    }
+
+    private fun ComposeUiTest.show(m: SendToTvModel) {
+        setContent { VPNSyncTheme(false) { SheetHost(Sheets()) { Box(Modifier.fillMaxSize()) {
+            val s = LocalSheets.current
+            LaunchedEffect(Unit) { m.sheet = s.show(tr("Send to TV")) { SendToTvContent(m) } }
+        } } } }
+        waitForIdle()
+    }
+
+    @Test fun theTVGetsItsWireGuardProfileAndNothingElse() = fixture { f ->
+        val got = CopyOnWriteArrayList<TvProfile>()
+        val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { got += it; TvReceiver.OK }, ended = {})
+        val real = tv.start()
+        try {
+            val m = SendToTvModel(f.store, "Tokyo", "tv", send = { a, p -> assertEquals("192.168.1.20:47800", a.at); TvSender.send(real.copy(code = a.code), p) })
+            english {
+                show(m)
+                onNodeWithTag("tv-send-go").assertIsNotEnabled()
+                // (set, not typed: a test's keyboard has no place for the cursor in a field of the platform's own)
+                m.at = "192.168.1.20:47800"; m.code = "AAAA-AAAA-AAAA"; waitForIdle()
+                onNodeWithTag("tv-send-go").assertIsEnabled().performClick(); waitForIdle()
+                onNodeWithText("That isn't the code on the TV. After 10 wrong ones the TV needs a new code.").assertExists()
+                assertTrue(got.isEmpty())
+                m.code = "7k2m 9qxa 4tbe"; waitForIdle()
+                onNodeWithTag("tv-send-go").performScrollTo().performClick(); waitForIdle()
+                onNodeWithText("tv is on the TV").assertExists(); onNodeWithTag("tv-send-go").assertDoesNotExist(); onNodeWithText("Done").assertExists()
+            }
+            assertEquals(listOf(TvProfile("Tokyo", "tv", CONF)), got.toList())
+            // nothing of it stays here
+            assertEquals("", m.code)
+            assertTrue(f.store.profilesDir.listFiles().isNullOrEmpty())
+            assertTrue(f.platform.prefs.keys().none { "PrivateKey" in (f.platform.prefs.string(it) ?: "") })
+        } finally { tv.close() }
+    }
+
+    @Test fun whatIsSaidWhenItDoesNotGetThere() = fixture { f ->
+        var r = TvSender.Result.NoTV; var sends = 0
+        val m = SendToTvModel(f.store, "Tokyo", "tv", send = { _, _ -> sends++; r })
+        m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
+        english {
+            m.go(); assertTrue(m.error!!.startsWith("No TV answered at 192.168.1.20:47800.")); assertTrue("A VPN is on here too" !in m.error!!)
+            f.store.vpnOn = { true }; m.go(); assertTrue(m.error!!.endsWith("A VPN is on here too: turn it off while you send."))
+            val seen = mutableSetOf<String>()
+            for (x in TvSender.Result.entries - TvSender.Result.Sent) { r = x; m.go(); assertTrue(!m.sent && !m.working); assertTrue(seen.add(m.error!!), "$x") }
+            // a device without WireGuard, and one that isn't there: the TV isn't asked at all
+            sends = 0
+            val old = SendToTvModel(f.store, "Tokyo", "old", send = { _, _ -> sends++; TvSender.Result.Sent }); old.at = m.at; old.code = m.code; old.go()
+            assertEquals("old has no WireGuard profile, which is what the TV connects with.", old.error)
+            f.connector.answers["vpn-export-profiles --device 'gone'"] = ok("", 65, "no such device: gone")
+            val gone = SendToTvModel(f.store, "Tokyo", "gone", send = { _, _ -> sends++; TvSender.Result.Sent }); gone.at = m.at; gone.code = m.code; gone.go()
+            assertTrue("no such device" in gone.error!!); assertEquals(0, sends)
+        }
+    }
+
+    @Test fun onlyATVAtHome() = fixture { f ->
+        val m = SendToTvModel(f.store, "Tokyo", "tv", send = { _, _ -> error("not to be sent") })
+        m.code = "7K2M9QXA4TBE"
+        for (a in listOf("203.0.113.9:47800", "8.8.8.8", "192.168.1.300", "192.168.1.20:0", "192.168.1.20:70000")) { m.at = a; assertTrue(m.addressProblem, a); assertTrue(!m.ready, a); m.go() }
+        for (a in listOf("", "192.168", "192.168.1.")) { m.at = a; assertTrue(!m.addressProblem, a); assertTrue(!m.ready, a) }
+        m.at = "10.0.0.7"; assertTrue(m.ready)
+        m.code = "7K2M"; assertTrue(!m.ready)
+    }
+
+    @Test fun aScannedCodeAsksWhoseProfileAndSendsNothingByItself() = Demo().use { d ->
+        d.quiet()
+        english {
+            val sheets = Sheets()
+            setContent { App(d.store, sheets = sheets) }
+            waitForIdle()
+            Platforms.incomingLink.value = "vpnsync://tv?at=192.168.1.20:47800&code=7K2M9QXA4TBE"; waitForIdle()
+            assertNull(Platforms.incomingLink.value)
+            onNodeWithText("Whose profile").assertExists(); onNodeWithText("7K2M-9QXA-4TBE").assertExists(); onNodeWithText("192.168.1.20:47800").assertExists()
+            onNodeWithTag("tv-send-go").assertExists(); assertTrue(onAllNodesWithText("living-room-tv is on the TV").fetchSemanticsNodes().isEmpty())
+            sheets.closeAll(); waitForIdle()
+            // another's link, or an address that isn't at home
+            for (l in listOf("vpnsync://tv?at=8.8.8.8:47800&code=7K2M9QXA4TBE", "vpnsync://other", "vpnsync://tv?at=192.168.1.20&code=short")) {
+                Platforms.incomingLink.value = l; waitForIdle(); assertTrue(!sheets.open, l); assertNull(Platforms.incomingLink.value)
+            }
+        }
+    }
+
+    @Test fun theOneTVIsSuggested() = Demo().use { d ->
+        d.quiet()
+        val a = TvAddress("192.168.1.20", 47800, "7K2M9QXA4TBE")
+        val m = SendToTvModel(d.store, "Tokyo", null, a); m.suggest()
+        assertEquals("living-room-tv", m.device); assertTrue(m.ready)
+        val f = StoreFixture()
+        try {
+            runBlocking { f.store.importExported(listOf(exported("Tokyo"), exported("Osaka"))) }
+            f.connector.answers["vpn-export-profiles --list"] = ok(listOf("bedroom-tv", "living-room-tv", "phone").joinToString("") { "DEVICE\t$it\tyes\tyes\tno\n" })
+            runBlocking { f.store.live["Tokyo"]!!.refreshDevices() }
+            val two = SendToTvModel(f.store, "Tokyo", null, a); two.suggest(); assertNull(two.device); assertTrue(!two.ready)
+            two.pick("phone"); assertTrue(two.ready)
+            // another server: its devices are others
+            two.choose("Osaka"); assertNull(two.device); assertTrue(!two.ready)
+        } finally { f.close() }
+    }
+
+    @Test fun pictures() = Demo().use { d ->
+        d.quiet()
+        fun shot(name: String, width: Int = 400, height: Int = 860, dark: Boolean = false, chinese: Boolean = false, make: () -> SendToTvModel) {
+            val sheets = Sheets(); val m = make()
+            assertTrue(snapshot("send-to-tv-$name", width = width, height = height, dark = dark, chinese = chinese) {
+                SheetHost(sheets) { Box(Modifier.fillMaxSize()) { LaunchedEffect(Unit) { m.sheet = sheets.show(tr("Send to TV"), dismissLabel = tr(if (m.sent) "Done" else "Cancel")) { SendToTvContent(m) } } } }
+            }.length() > 1000)
+        }
+        val a = TvAddress("192.168.1.20", 47800, "7K2M9QXA4TBE")
+        shot("typed") { SendToTvModel(d.store, "Tokyo", "living-room-tv") }
+        shot("scanned-dark", dark = true) { SendToTvModel(d.store, "Tokyo", null, a).apply { suggest() } }
+        shot("scanned-zh", chinese = true) { SendToTvModel(d.store, "Tokyo", null, a).apply { suggest() } }
+        shot("wide", width = 1100, height = 800) { SendToTvModel(d.store, "Tokyo", "living-room-tv").apply { at = "8.8.8.8" } }
+        shot("sent-dark", dark = true) { SendToTvModel(d.store, "Tokyo", "living-room-tv", a).apply { go(); d.advance(5_000) } }
+    }
+}

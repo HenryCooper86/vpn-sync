@@ -141,4 +141,7 @@ object Platforms {
      * dropped on the window (desktop). The app takes it and sets this back to null.
      */
     val incoming = MutableStateFlow<PickedFile?>(null)
+
+    /** The link of a TV's QR code that opened the app (Android), taken as [incoming] is. */
+    val incomingLink = MutableStateFlow<String?>(null)
 }

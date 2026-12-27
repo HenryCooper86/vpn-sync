@@ -222,6 +222,8 @@ private fun DeviceListRow(
                 onClick = { menu = false; openSites(sheets, store, server, d.name, live) })
             DropdownMenuItem(text = { Text(tr("Two Servers in a Row…")) }, leadingIcon = { LucideIcon("server.rack", size = 18.dp) },
                 onClick = { menu = false; openTwoServers(sheets, store, server, d.name, live) })
+            DropdownMenuItem(text = { Text(tr("Send to TV…")) }, leadingIcon = { LucideIcon("tv", size = 18.dp) },
+                onClick = { menu = false; openSendToTv(sheets, store, server, d.name) })
             HorizontalDivider()
             DropdownMenuItem(text = { Text(tr("Remove %@…", d.name), color = palette.danger) }, leadingIcon = { LucideIcon("trash", size = 18.dp, tint = palette.danger) },
                 onClick = { menu = false; onRemove() })

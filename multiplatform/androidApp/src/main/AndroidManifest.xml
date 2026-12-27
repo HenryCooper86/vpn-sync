@@ -54,6 +54,13 @@
                 <data android:pathPattern=".*\\..*\\..*\\.vpnsync" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\.vpnsync" />
             </intent-filter>
+            <!-- The QR code of VPN Sync on a TV. Nothing is sent until its owner chooses a device and says Send. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vpnsync" android:host="tv" />
+            </intent-filter>
             <!-- Shared to the app from a share sheet. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

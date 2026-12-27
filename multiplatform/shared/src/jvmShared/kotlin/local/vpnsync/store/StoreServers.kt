@@ -264,6 +264,20 @@ suspend fun Profiles.fetch(device: String, server: String, store: Store): List<P
     withContext(store.io) { save(files, store.profilesDir) }
 }
 
+/**
+ * One device's own WireGuard profile as text, or null when it has none. Read from the server and never written here: for
+ * a TV that gets it ([local.vpnsync.tv.TvSender]).
+ */
+suspend fun Store.wireGuardProfile(server: String, device: String): String? = withContext(main) {
+    val files = if (demo) Profiles.demoFiles(device, server) else {
+        val r = run(server, Profiles.command(device), timeout = 60)
+        if (r.code < 0) throw SSHError.Closed
+        if (r.code != 0) throw StoreError.Failed(r.stderr.ifEmpty { tr("Couldn't get %@'s profiles.", device) })
+        withContext(io) { Tar.read(r.stdout) }
+    }
+    files.firstOrNull { (path, _) -> ProfileFile.place(path).let { it.addon == null && it.file == "$device.conf" } }?.second?.decodeToString()
+}
+
 /** The 24-hour (3-day, 7-day) report, with the ports the provider's firewall keeps out when this device can tell. */
 suspend fun Store.loadReport(name: String, ports: List<ServerPort>, hours: Int = 24): ConnectionReport = withContext(main) {
     val text = try {
