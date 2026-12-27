@@ -2,6 +2,7 @@
 // the lost-device button (SetupLinkViews.swift and the subscription parts of DeviceViews.swift).
 package local.vpnsync.ui.devices
 
+import local.vpnsync.ui.LocalRemote
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -125,7 +126,7 @@ internal fun SubscriptionSection(store: Store, sub: DeviceSubscription, server: 
                     if (store.canShareText) IconAction("square.and.arrow.up", tr("Share the subscription address")) { store.shareText(address) }
                 }
             }
-            sub.page?.let { page -> row { PageRow(store, page) } }
+            sub.page?.let { page -> row { PageRow(store, page) { openQR(sheets, device, page, tr("Scan to open its page"), tr("Anyone with this code sees what the device used and has left. Show it only to whoever uses it.")) } } }
             row {
                 ActionRow(tr("New Address…"), "arrow.triangle.2.circlepath", enabled = !sub.loading) {
                     sheets.confirm(
@@ -143,13 +144,14 @@ internal fun SubscriptionSection(store: Store, sub: DeviceSubscription, server: 
 
 /** The device's own page: open it, copy its link, share it. */
 @Composable
-private fun PageRow(store: Store, page: String) {
+private fun PageRow(store: Store, page: String, onCode: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LucideIcon("file-text", size = 20.dp, tint = MaterialTheme.colorScheme.primary)
             Text(tr("Its own page shows what it used and has left."), fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            if (LocalRemote.current) IconAction("qrcode", tr("QR code of the device's page"), onClick = onCode)
             IconAction("external-link", tr("Open the device's page")) { store.platform.openUrl(page) }
             IconAction("doc.on.doc", tr("Copy the link to the device's page")) { store.copySecret(page, tr("Copied")) }
             if (store.canShareText) IconAction("square.and.arrow.up", tr("Share the link to the device's page")) { store.shareText(page) }
@@ -276,12 +278,15 @@ private val deviceName = Regex("^[A-Za-z0-9_][A-Za-z0-9_-]{0,14}$")
 internal suspend fun <T> attempt(block: suspend () -> T): T? =
     try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
+/** What a link calls itself, after its #. */
+private fun linkName(link: String): String? = link.substringAfterLast('#', "").takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrNull() }
+
 /** A white-on-card pair: a setup link as a QR code, with copy and share. */
 @Composable
 internal fun LinkRows(store: Store, link: String, copyLabel: String, copiedToast: String) {
     FormSection {
         row { Column(Modifier.fillMaxWidth().padding(16.dp)) { QRImage(link, maxWidth = 240.dp) } }
-        row { ActionRow(copyLabel, "doc.on.doc") { store.copySecret(link, copiedToast) } }
+        if (!store.platform.tv) row { ActionRow(copyLabel, "doc.on.doc") { store.copySecret(link, copiedToast) } }
         if (store.canShareText) row { ActionRow(tr("Share Setup Link"), "square.and.arrow.up") { store.shareText(link) } }
     }
 }
@@ -559,6 +564,7 @@ internal class MultiLinksModel(val store: Store) {
 @Composable
 private fun MultiLinksForm(m: MultiLinksModel) {
     val store = m.store
+    val sheets = LocalSheets.current
     Column {
         val candidates = m.candidates
         if (candidates.isEmpty()) {
@@ -577,7 +583,8 @@ private fun MultiLinksForm(m: MultiLinksModel) {
                         Text(tr("%lld links across %@", m.links.size, if (m.matched == 1) tr("1 server") else tr("%lld servers", m.matched)),
                             fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, modifier = RowPadding)
                     }
-                    row { ActionRow(tr("Copy All Links"), "doc.on.doc") { store.copySecret(m.links.joinToString("\n"), tr("Copied %lld links", m.links.size)) } }
+                    if (store.platform.tv) for ((i, link) in m.links.withIndex()) row { NavRow("qrcode", linkName(link) ?: tr("Link %lld", i + 1), null) { openQR(sheets, m.picked, link) } }
+                    else row { ActionRow(tr("Copy All Links"), "doc.on.doc") { store.copySecret(m.links.joinToString("\n"), tr("Copied %lld links", m.links.size)) } }
                     if (store.canShareText) row { ActionRow(tr("Share Links"), "square.and.arrow.up") { store.shareText(m.links.joinToString("\n")) } }
                 }
             }

@@ -2,6 +2,7 @@
 // (scanners read dark on light only), made with zxing. The screen's brightness is not raised, as the iPhone does.
 package local.vpnsync.ui.devices
 
+import local.vpnsync.ui.LocalRemote
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -97,12 +98,14 @@ internal fun qrWarning(text: String): String = when {
 }
 
 /** A full page with the code of a profile, a link or an address, for scanning. */
-fun openQR(sheets: Sheets, name: String, text: String) {
-    sheets.show(qrHeadline(text)) {
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(name, fontSize = 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            QRImage(text, maxWidth = 420.dp)
-            Text(qrWarning(text), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+fun openQR(sheets: Sheets, name: String, text: String, headline: String = qrHeadline(text), warning: String = qrWarning(text)) {
+    sheets.show(headline) {
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(if (LocalRemote.current) 10.dp else 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // (on a TV all of it is on the screen at once: the code is what's looked at)
+            val tv = LocalRemote.current
+            Text(name, fontSize = if (tv) 18.sp else 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            QRImage(text, maxWidth = if (tv) 270.dp else 420.dp)
+            Text(warning, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }

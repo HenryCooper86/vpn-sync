@@ -66,7 +66,7 @@ fun TrafficTab(store: Store, name: String, live: ServerLive) {
         PerDeviceCard(live, period, { period = it }, group, { group = it }, selectedDevice) { selectedDevice = if (selectedDevice == it) null else it }
         TrendsCard(live)
         if (live.days.isNotEmpty()) PerDayCard(store, live, pickedDay) { pickedDay = it }
-        ExportCard(store, live)
+        if (!store.platform.tv) ExportCard(store, live)
     }
 }
 

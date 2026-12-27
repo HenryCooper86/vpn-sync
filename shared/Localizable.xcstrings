@@ -32112,6 +32112,186 @@
           }
         }
       }
+    },
+    "All Servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有服务器"
+          }
+        }
+      }
+    },
+    "Go On": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "Health & Updates": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态与更新"
+          }
+        }
+      }
+    },
+    "Link %lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接 %lld"
+          }
+        }
+      }
+    },
+    "Manage %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理 %@"
+          }
+        }
+      }
+    },
+    "Manage This Device…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理此设备…"
+          }
+        }
+      }
+    },
+    "Manage This Server…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理此服务器…"
+          }
+        }
+      }
+    },
+    "Ports & Networks": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口与网络"
+          }
+        }
+      }
+    },
+    "Server Care": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器维护"
+          }
+        }
+      }
+    },
+    "This Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此服务器"
+          }
+        }
+      }
+    },
+    "Anyone with this code sees what the device used and has left. Show it only to whoever uses it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫过这个二维码的人都能看到设备用了多少、还剩多少。只给使用它的人看。"
+          }
+        }
+      }
+    },
+    "Devices, limits, traffic, updates and the rest. The PIN is good until you leave your servers, or for 5 minutes without pressing anything.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备、限额、流量、更新等等。PIN 码在你离开服务器页面之前一直有效；5 分钟没有按键也会失效。"
+          }
+        }
+      }
+    },
+    "QR code of the device's page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备页面的二维码"
+          }
+        }
+      }
+    },
+    "Scan a code with the device that uses it: WireGuard's in the WireGuard app, Reality's in V2Box, Streisand, FoXray or Shadowrocket. OpenVPN has no code: its file comes with the setup link below.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用要使用它的设备扫码：WireGuard 用 WireGuard 应用扫描，Reality 用 V2Box、Streisand、FoXray 或 Shadowrocket 扫描。OpenVPN 没有二维码：它的文件随下面的设置链接一起提供。"
+          }
+        }
+      }
+    },
+    "Scan to open its page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫码打开它的页面"
+          }
+        }
+      }
+    },
+    "Scan with a phone or computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用手机或电脑扫码"
+          }
+        }
+      }
+    },
+    "Scan with a phone that's on this VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用连着此 VPN 的手机扫码"
+          }
+        }
+      }
+    },
+    "This code holds home's key. Don't share it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个二维码包含家里的密钥，请不要分享。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

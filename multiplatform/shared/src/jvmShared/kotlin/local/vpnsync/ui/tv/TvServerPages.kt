@@ -29,6 +29,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,29 +85,40 @@ import local.vpnsync.ui.server.serviceStateLabel
 @Composable
 internal fun TvServerPages(s: TvServers, page: TvServers.Page) {
     BackPress { s.back() }
-    Box(Modifier.fillMaxSize()) {
+    LaunchedEffect(s.unlocked) { while (s.unlocked) { delay(10_000); s.lockIfLeft() } }
+    val start = remember(page) { Start(s.focus[page]) }
+    CompositionLocalProvider(LocalStart provides start) { Box(Modifier.fillMaxSize().onPreviewKeyEvent { s.touched(); false }) {
         when (page) {
             TvServers.Page.All -> All(s)
             is TvServers.Page.One -> s.store.live[page.server]?.let { One(s, page, it) } ?: LaunchedEffect(page) { s.open(null) }
             is TvServers.Page.Device -> s.store.live[page.server]?.let { Device(s, page, it) } ?: LaunchedEffect(page) { s.open(null) }
-            is TvServers.Page.Ask -> if (s.pin.exists) Ask(s, page.change) else NoPin(s)
+            is TvServers.Page.Manage -> s.store.live[page.server]?.let { TvManage(s, page, it) } ?: LaunchedEffect(page) { s.open(null) }
+            is TvServers.Page.Ask -> if (s.unlocked) Sure(s, page.change) else if (s.pin.exists) Ask(s, page.change) else NoPin(s)
             TvServers.Page.NewPin -> NewPin(s)
             TvServers.Page.Forget -> Forget(s)
         }
         // what a change says when it's done
         s.store.toast?.let { t ->
-            Text(t, Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(horizontal = 24.dp, vertical = 14.dp)
+            Text(t, Modifier.align(Alignment.BottomCenter).then(if (page is TvServers.Page.Manage) Modifier.padding(bottom = 27.dp) else Modifier).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(horizontal = 24.dp, vertical = 14.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }.testTag("tv-said"), color = FOCUS_INK, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         }
-    }
+    } }
 }
+
+/**
+ * What gets the focus when a page opens: read before anything is drawn. Android gives the focus to whatever is there first,
+ * such as Remove the Servers below a list whose rows come a moment later, and that isn't where one was.
+ */
+private class Start(var at: String?) { var had = false }
+private val LocalStart = compositionLocalOf { Start(null) }
 
 /** Something to press that has the focus again when one comes [Back][TvServers.back] to its page; the first one has it at first. */
 @Composable
 private fun kept(s: TvServers, page: TvServers.Page, tag: String, isFirst: Boolean): Modifier {
     // (looked at once: the focus moves on, and this must not run after it)
-    val mine = remember(page) { s.focus[page]?.let { it == tag } ?: isFirst }
-    return (if (mine) Modifier.focusRequester(first()) else Modifier).onFocusChanged { if (it.isFocused) s.focus[page] = tag }.testTag(tag)
+    val start = LocalStart.current
+    val mine = remember(page) { !start.had && (start.at?.let { it == tag } ?: isFirst) }
+    return (if (mine) Modifier.focusRequester(first()) else Modifier).onFocusChanged { if (it.isFocused) { if (mine) start.had = true; s.focus[page] = tag } }.testTag(tag)
 }
 
 private val FIRST_LIST = 3
@@ -155,14 +168,14 @@ private fun All(s: TvServers) {
 }
 
 @Composable
-private fun LinkDot(live: ServerLive, size: androidx.compose.ui.unit.Dp = 12.dp) = StatusDot(when (live.link) {
+internal fun LinkDot(live: ServerLive, size: androidx.compose.ui.unit.Dp = 12.dp) = StatusDot(when (live.link) {
     ServerLive.Link.Live -> palette.online
     is ServerLive.Link.Retrying -> palette.warning
     else -> palette.offline
 }, on = live.link == ServerLive.Link.Live, size = size)
 
 /** One line on how it is. */
-private fun state(live: ServerLive): String = when (val l = live.link) {
+internal fun state(live: ServerLive): String = when (val l = live.link) {
     ServerLive.Link.Off, ServerLive.Link.Connecting -> tr("Connecting…")
     is ServerLive.Link.Retrying -> l.why
     ServerLive.Link.Live -> tr("Running")
@@ -187,9 +200,10 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
     val updates = u != null && s.canUpdate(u)
     val only = s.store.servers.size == 1
     // (what had the focus may be gone, such as Install Updates once they're installed: then the first one has it)
+    val start = LocalStart.current
     remember(page) {
-        val here = live.vpns.map { "tv-vpn-${it.first}" } + devices.map { "tv-device-${it.name}" } + "tv-reboot" + listOfNotNull("tv-updates".takeIf { updates }, "tv-forget".takeIf { only })
-        if (s.focus[page] !in here) s.focus.remove(page)
+        val here = live.vpns.map { "tv-vpn-${it.first}" } + devices.map { "tv-device-${it.name}" } + "tv-more" + "tv-reboot" + listOfNotNull("tv-updates".takeIf { updates }, "tv-forget".takeIf { only })
+        if (start.at !in here) { start.at = null; s.focus.remove(page) }
     }
     val waits = live.link is ServerLive.Link.Retrying
     Column(Modifier.fillMaxSize()) {
@@ -216,6 +230,9 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
                     }
                 }
                 TvGroup(tr("Server")) {
+                    key("manage") {
+                        Item(s, page, "tv-more", live.vpns.isEmpty() && devices.isEmpty(), { s.manage(name) }) { focused -> LucideIcon("settings", size = 22.dp); TvName(tr("Manage This Server…")); TvEnd("chevron-right", focused) }
+                    }
                     if (u != null && updates) key("updates") {
                         Item(s, page, "tv-updates", false, { s.ask(s.updates(name, u)) }) { focused ->
                             LucideIcon("arrow-up", size = 22.dp)
@@ -224,7 +241,7 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
                         }
                     }
                     key("reboot") {
-                        Item(s, page, "tv-reboot", live.vpns.isEmpty() && devices.isEmpty(), { s.ask(s.action(ServiceAction(name, "reboot", "reboot"), live)) }) { focused ->
+                        Item(s, page, "tv-reboot", false, { s.ask(s.action(ServiceAction(name, "reboot", "reboot"), live)) }) { focused ->
                             LucideIcon("power", size = 22.dp)
                             TvName(tr("Reboot"))
                             if (u?.reboot == true) Text(tr("Restart needed"), fontSize = 17.sp, color = if (focused) LocalContentColor.current else palette.warning)
@@ -292,9 +309,12 @@ private fun Device(s: TvServers, page: TvServers.Page.Device, live: ServerLive) 
         Header(live.title(n), busy ?: pause?.label ?: if (live.isOnline(n)) tr("Connected") else seen(live, n), "tv-device-state",
             if (busy != null) palette.accentInk else if (pause != null) palette.warning else palette.secondary, lead = { DeviceAvatar(live.kind(n), live.isOnline(n), size = 60.dp, name = n) })
         // (only a later last day brings an expired one back, and that needs a date)
-        val b = Modifier.padding(top = 4.dp, bottom = 26.dp).widthIn(min = 250.dp).heightIn(min = 60.dp).focusRequester(first()).testTag("tv-pause")
+        val b = kept(s, page, "tv-pause", true).widthIn(min = 250.dp).heightIn(min = 60.dp)
+        Row(Modifier.padding(top = 4.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (pause?.reason != "expired") TvButton(if (pause == null) tr("Pause Internet…") else tr("Resume Internet…"), if (pause == null) "pause" else "play", { s.ask(s.pause(page.server, n, live, pause == null)) }, b, size = 22)
         else TvButton(tr("Back"), null, { s.back() }, b, size = 22)
+        TvButton(tr("Manage This Device…"), "settings", { s.manage(page.server, n) }, kept(s, page, "tv-device-more", false).heightIn(min = 60.dp), size = 22)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             TvGroup(tr("Data"), Modifier.weight(1f)) {
                 Fact(tr("Today"), formatBytes(u.today))
@@ -407,6 +427,19 @@ private fun Ask(s: TvServers, c: TvChange) {
         typed = t
         if (t.length < TvPin.LENGTH) { if (t.isNotEmpty()) wrong = false }
         else s.confirm(t) { right -> if (!right) { typed = ""; wrong = true; wait = s.pin.wait } }
+    }
+}
+
+/** The PIN was typed not long ago: only the question, with Cancel first. */
+@Composable
+private fun Sure(s: TvServers, c: TvChange) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        Text(c.title, Modifier.testTag("tv-ask"), fontSize = 36.sp, lineHeight = 43.sp, fontWeight = FontWeight.Bold)
+        Text(c.text, Modifier.padding(top = 10.dp, bottom = 28.dp).widthIn(max = 700.dp), fontSize = 19.sp, lineHeight = 26.sp, color = palette.secondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TvButton(tr("Cancel"), null, { s.back() }, Modifier.focusRequester(first(c)).testTag("tv-sure-no"), size = 20)
+            TvButton(c.button, null, { s.yes() }, Modifier.testTag("tv-sure-yes"), main = true, size = 20)
+        }
     }
 }
 

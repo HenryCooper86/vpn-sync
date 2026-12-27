@@ -5,6 +5,7 @@ import java.nio.file.Files
 
 /** A platform for the tests: everything in memory or in a temporary folder; what the app asked for is recorded. */
 class MemoryPlatform(var network: String = "Wi-Fi", override val os: String = "test") : Platform {
+    override var tv = false
     override val prefs = MemoryPrefs()
     override val secrets = MemorySecrets()
     override val dataDir: File = Files.createTempDirectory("vpnsync-data").toFile()

@@ -2,6 +2,8 @@
 // buttons, Check Profiles' result, the ports with their dots, the allowance, server health and the speed test.
 package local.vpnsync.ui.server
 
+import androidx.compose.foundation.layout.FlowRow
+import local.vpnsync.ui.LocalRemote
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -183,10 +185,11 @@ internal fun StoppedBanner(store: Store, name: String, busy: MutableState<String
 // MARK: the VPNs' buttons
 
 /** One button per VPN of the server: its state, and a menu to start, stop or restart it. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ServicesRow(name: String, live: ServerLive, ask: (ServiceAction) -> Unit, run: (ServiceAction) -> Unit) {
     val p = palette
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    @Composable fun Buttons() {
         for ((key, label) in live.vpns) {
             val s = live.services[key] ?: continue
             val active = s.state == "active"
@@ -215,6 +218,9 @@ internal fun ServicesRow(name: String, live: ServerLive, ask: (ServiceAction) ->
             }
         }
     }
+    // (with a remote all of them are on the screen: it can't push them aside)
+    if (LocalRemote.current) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Buttons() }
+    else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Buttons() }
 }
 
 // MARK: Check Profiles
@@ -278,7 +284,7 @@ internal fun PortsCard(store: Store, name: String, live: ServerLive, extras: Ser
     val sheets = local.vpnsync.ui.LocalSheets.current
     val copied = tr("Copied")
     Box {
-        InfoCard(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true })) {
+        InfoCard(if (store.platform.tv) Modifier else Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true })) {
             CardTitle("network", tr("Ports"))
             for (pair in vpns.chunked(2)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

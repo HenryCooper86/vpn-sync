@@ -58,6 +58,8 @@ interface Platform {
     val secrets: Secrets
     /** "android", "windows", "linux" or "macos". */
     val os: String
+    /** Used with a remote, from across the room: nothing to paste or share to there (Android TV; [os] is "android"). */
+    val tv: Boolean get() = false
     /** The app's own folders (created). */
     val dataDir: File
     val cacheDir: File

@@ -4,6 +4,8 @@ package local.vpnsync.ui.server
 // Something at home that's always on calls the server; this sets that up, and says what's shared and with whom. A
 // phone shows a list with Open and Share; a wide window the route there and a switch for each thing.
 
+import local.vpnsync.ui.LocalSheets
+import local.vpnsync.ui.devices.openQR
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -441,7 +443,7 @@ private fun PhoneRow(m: HomeModel, t: ServerHome.Thing) {
         when {
             m.care.homeBusy == t.address -> Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) { Spinner() }
             !t.on -> RowButton(tr("Share"), idle, "home-share-${t.address}") { m.share(t, true) }
-            t.url != null -> RowButton(tr("Open"), true, "home-open-${t.address}") { m.open(t) }
+            t.url != null && !m.store.platform.tv -> RowButton(tr("Open"), true, "home-open-${t.address}") { m.open(t) }
             else -> Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
                 LucideIcon("circle-check", size = 22.dp, tint = palette.online, label = tr("Shared"))
             }
@@ -453,6 +455,7 @@ private fun PhoneRow(m: HomeModel, t: ServerHome.Thing) {
 /** Open, copy, rename, and on a phone stop sharing. */
 @Composable
 private fun More(m: HomeModel, t: ServerHome.Thing, icon: String, phone: Boolean) {
+    val sheets = LocalSheets.current
     var open by remember { mutableStateOf(false) }
     val idle = m.care.homeBusy == null
     Box {
@@ -462,7 +465,8 @@ private fun More(m: HomeModel, t: ServerHome.Thing, icon: String, phone: Boolean
         Menu(open, { open = false }) {
             @Composable fun item(label: String, symbol: String, run: () -> Unit) =
                 DropdownMenuItem({ Text(label) }, { open = false; run() }, leadingIcon = { LucideIcon(symbol, size = 18.dp) })
-            if (t.on) {
+            if (t.on && m.store.platform.tv) item(tr("Show QR Code"), "qr-code") { openQR(sheets, t.label, t.url ?: t.domain, tr("Scan with a phone that's on this VPN"), t.domain + "\n" + t.here) }
+            else if (t.on) {
                 if (t.url != null) item(tr("Open"), "external-link") { m.open(t) }
                 item(tr("Copy Name"), "copy") { m.copy(t.domain) }
                 item(tr("Copy Address"), "network") { m.copy(t.here) }
@@ -652,6 +656,8 @@ private fun Step(m: HomeModel, waiting: Boolean) {
 /** The command (its two ends: the middle is one long word) with Copy, or the router's file to save and share. */
 @Composable
 private fun CodeBox(m: HomeModel, code: String) {
+    val sheets = LocalSheets.current
+    val tv = m.store.platform.tv
     val linux = m.way == ServerHome.Way.linux
     // (of the router's settings only how they begin: the file has all of them)
     val shown = if (!linux) code.split("\n").let { l -> if (l.size > 5) l.take(4).joinToString("\n") + "\n…" else code }
@@ -666,9 +672,12 @@ private fun CodeBox(m: HomeModel, code: String) {
                 shown, fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, maxLines = if (linux) 4 else 6,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("home-code").semantics { contentDescription = what },
             )
-            if (linux) SmallButton(tr("Copy"), prominent = true, icon = "copy") { m.copyCode() }
+            if (linux && !tv) SmallButton(tr("Copy"), prominent = true, icon = "copy") { m.copyCode() }
         }
-        if (!linux) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (tv) SmallButton(tr("Show QR Code"), prominent = true, icon = "qr-code") {
+            openQR(sheets, what, code, tr("Scan with a phone or computer"), tr("This code holds home's key. Don't share it."))
+        }
+        else if (!linux) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SmallButton(tr("Save the File…"), prominent = true) { m.saveFile() }
             if (!m.desktop) SmallButton(tr("Share the File…"), icon = "share-2") { m.shareFile() }
         }

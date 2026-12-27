@@ -2,6 +2,7 @@
 // filled areas, bars, labels at the right edge, faint grid lines.
 package local.vpnsync.ui.traffic
 
+import local.vpnsync.ui.remoteSteps
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -187,7 +188,7 @@ internal fun DayChart(
     // the plot's width is known only while drawing; a tap uses the one the last draw saw
     val plotWidth = remember { floatArrayOf(0f) }
     Canvas(
-        modifier.fillMaxWidth().height(height).pointerInput(days.size) {
+        modifier.fillMaxWidth().height(height).remoteSteps(days.size, picked, onPick).pointerInput(days.size) {
             detectTapGestures { o ->
                 val i = barAt(o.x, plotWidth[0], days.size)
                 onPick(if (i == null || i == picked) null else i)

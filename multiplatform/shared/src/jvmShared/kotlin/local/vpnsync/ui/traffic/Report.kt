@@ -102,7 +102,8 @@ private fun reading(server: String, hours: Int) =
     if (hours == 24) tr("Reading %@'s last 24 hours…", server) else tr("Reading %@'s last %lld days…", server, hours / 24)
 
 /** The sheet's trailing button: Share where the system has a share sheet, else Copy (the desktop copies the text). */
-private fun shareAction(store: Store, sheets: Sheets, enabled: () -> Boolean, text: () -> String?): SheetAction {
+private fun shareAction(store: Store, sheets: Sheets, enabled: () -> Boolean, text: () -> String?): SheetAction? {
+    if (store.platform.tv) return null          // (nowhere to paste it, and it is on the screen)
     val android = store.platform.os == "android"
     return SheetAction(if (android) tr("Share") else tr("Copy Report"), enabled) {
         val t = text() ?: return@SheetAction

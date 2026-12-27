@@ -2,6 +2,10 @@
 // a rounded card of rows with dividers, and a footnote under it. Internal: other packages have their own.
 package local.vpnsync.ui.devices
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import local.vpnsync.ui.LocalRemote
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -171,6 +175,8 @@ internal fun Spinner(size: Dp = 18.dp) {
 /** A small round button with an icon, for the end of a row (QR code, copy, share). */
 @Composable
 internal fun IconAction(icon: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    // (a TV has nowhere to paste, share or open a page: what's handed over there is the QR code beside it)
+    if (LocalRemote.current && icon in setOf("doc.on.doc", "square.and.arrow.up", "square.and.arrow.down", "external-link")) return
     Box(
         Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -261,11 +267,14 @@ internal fun Tick(on: Boolean, size: Dp = 24.dp) {
     }
 }
 
+private val PRESSES = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)
+
 /** Dims the form and takes its taps while work is going on. */
 @Composable
 internal fun BusyOverlay(busy: Boolean, content: @Composable () -> Unit) {
     Box {
-        Box(Modifier.alpha(if (busy) 0.55f else 1f)) { content() }
+        // (keys too: a remote's or a keyboard's press is no less one than a tap)
+        Box(Modifier.alpha(if (busy) 0.55f else 1f).onPreviewKeyEvent { busy && it.key in PRESSES }) { content() }
         if (busy) {
             Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }

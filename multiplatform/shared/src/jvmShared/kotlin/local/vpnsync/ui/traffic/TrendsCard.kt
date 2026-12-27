@@ -4,6 +4,7 @@
 // A pointer over a chart, or a finger on it or drawn along it, says the day or month in words.
 package local.vpnsync.ui.traffic
 
+import local.vpnsync.ui.remoteSteps
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -255,6 +256,7 @@ private fun Heat(h: UsageHistory, width: Dp) {
             if (first != null && w < columns.size - 1) w to monthName(first.date.take(7), short = true) else null
         }
     }
+    val all = remember(cells) { cells.flatten().filterNotNull() }
     val value = h.monthly.takeLast(6).joinToString(listSep) { "${monthName(it.month)}: ${formatBytes(it.total)}" }
     Column(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = tr("Data used each day of the last half year"); stateDescription = value },
@@ -262,7 +264,7 @@ private fun Heat(h: UsageHistory, width: Dp) {
     ) {
         Caption(tr("Day by day"), said?.let { "${ServerDay.label(it.date)}: ${formatBytes(it.total)}" })
         Canvas(
-            Modifier.fillMaxWidth().height((7 * step + 14).dp).touchReader(columns) { o, tapped ->
+            Modifier.fillMaxWidth().height((7 * step + 14).dp).remoteSteps(all.size, day?.let { all.indexOf(it) }?.takeIf { it >= 0 }) { day = it?.let { i -> all[i] } }.touchReader(columns) { o, tapped ->
                 if (o == null) { day = null; return@touchReader }
                 val s = step * density
                 val x = o.x - names * density
@@ -304,7 +306,7 @@ private fun TrendBars(
     val grid = p.secondary.copy(alpha = 0.15f)
     val plotWidth = remember { floatArrayOf(0f) }
     var mod = Modifier.fillMaxWidth().height(height)
-    if (onAt != null) mod = mod.touchReader(values) { o, tapped -> onAt(o?.let { barAt(it.x, plotWidth[0], values.size) }.takeIf { o != null }, tapped) }
+    if (onAt != null) mod = mod.remoteSteps(values.size, strong) { onAt(it, false) }.touchReader(values) { o, tapped -> onAt(o?.let { barAt(it.x, plotWidth[0], values.size) }.takeIf { o != null }, tapped) }
     Canvas(mod.semantics { contentDescription = description; if (state != null) stateDescription = state }) {
         val largest = (values.maxOrNull() ?: 0L).toDouble()
         val top = bytesTop(largest)

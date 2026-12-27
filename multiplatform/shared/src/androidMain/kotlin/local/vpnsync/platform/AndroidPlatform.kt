@@ -37,6 +37,7 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
     private val app: Context = context.applicationContext
 
     override val os = "android"
+    override val tv = kind == "android-tv"
     override val dataDir: File = app.filesDir
     override val cacheDir: File = app.cacheDir
     override val prefs: Prefs = JsonFilePrefs(File(app.filesDir, "prefs.json"))

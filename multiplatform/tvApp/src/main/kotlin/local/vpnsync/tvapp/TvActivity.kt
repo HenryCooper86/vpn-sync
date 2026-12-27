@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
@@ -28,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
 import local.vpnsync.platform.AndroidPlatform
+import local.vpnsync.platform.MemorySecrets
 import local.vpnsync.platform.Platforms
 import local.vpnsync.store.Store
 import local.vpnsync.tv.TvAddress
@@ -44,6 +46,10 @@ object Tv {
     lateinit var update: TvUpdate private set
     lateinit var servers: TvServers private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** The made-up servers, for pictures and tests: debug builds, `--ez demo true`. Their PIN is 042042. */
+    var demo = false
+        // (Android's word that the TV has started comes before the activity, and has made one with the real ones)
+        set(on) { if (on != field) made = null; field = on }
 
     fun model(context: Context): TvModel = made ?: run {
         val app = context.applicationContext
@@ -51,9 +57,9 @@ object Tv {
         update = TvUpdate(platform.prefs, platform.selfUpdate, platform.cacheDir, appVersion(app), scope)
         Strings.systemIsChinese = platform.systemIsChinese
         // (without a version it doesn't look for new ones: that is [update]'s)
-        val store = Store(platform = platform, appVersion = { "" })
+        val store = Store(demo = demo, platform = platform, appVersion = { "" })
         store.vpnOn = { made?.on == true }
-        servers = TvServers(store, TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
+        servers = TvServers(store, if (demo) TvPin(MemorySecrets()).apply { set("042042") } else TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
         TvModel(platform.prefs, platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
             otherVpn = { otherVpn(app) }, takeServers = { servers.take(it) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
@@ -102,6 +108,7 @@ object Tv {
 class TvActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getBooleanExtra("demo", false)) Tv.demo = true
         val m = Tv.model(this)
         Tv.platform.bridge.attach(this)
         // (Android makes this anew when the TV's language changes, while the connection keeps the app)

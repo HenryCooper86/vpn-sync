@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.selection.SelectionContainer
+import local.vpnsync.ui.Selectable
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -203,7 +203,7 @@ private fun DeviceHeader(live: ServerLive, n: String) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             DeviceAvatar(live.kind(n), live.isOnline(n), size = 52.dp, name = n)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (live.title(n) != n) SelectionContainer { Text(n, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (live.title(n) != n) Selectable { Text(n, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text(live.via(n) ?: tr("Not connected"), fontSize = 15.sp)
                 live.devInfo[n]?.let { info -> Text(clientLine(info.platform, info.app), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 val r = live.rates[n]
@@ -231,7 +231,7 @@ private fun ConnectionSection(live: ServerLive, n: String) {
                     androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                     c.server?.let { Text(tr("server %@", it), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                SelectionContainer { Text(tr("From %@", c.from), fontSize = 15.sp) }
+                Selectable { Text(tr("From %@", c.from), fontSize = 15.sp) }
                 c.vpnIP?.let { Text(tr("VPN address %@", it), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -308,7 +308,8 @@ private fun ProfilesSection(m: DeviceSheetModel) {
     val sheets = LocalSheets.current
     FormSection(
         header = tr("Profiles"),
-        footer = tr("Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket."),
+        footer = if (store.platform.tv) tr("Scan a code with the device that uses it: WireGuard's in the WireGuard app, Reality's in V2Box, Streisand, FoXray or Shadowrocket. OpenVPN has no code: its file comes with the setup link below.")
+            else tr("Share a profile to the device that uses it. The WireGuard QR code is for the WireGuard app; the Reality link or QR code is for V2Box, Streisand, FoXray or Shadowrocket."),
     ) {
         if (m.loadingFiles) row { ProgressRow(tr("Getting profiles…")) }
         m.filesError?.let { e -> row { NoteRow(e, palette.danger) } }
@@ -340,7 +341,7 @@ private fun ProfilesSection(m: DeviceSheetModel) {
                 else IconAction("square.and.arrow.down", tr("Save %@", f.name)) { store.shareFile(f) }
             }
         }
-        if (m.files.any { it.url.extension == "conf" && it.addon == null }) row {
+        if (!store.platform.tv && m.files.any { it.url.extension == "conf" && it.addon == null }) row {
             ActionRow(tr("Send to TV…"), "tv") { openSendToTv(sheets, store, m.server, m.device) }
         }
     }

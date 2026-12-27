@@ -31,7 +31,8 @@ class TvServersTest {
     private val fx = StoreFixture()
     private val pin = TvPin(MemorySecrets())
     private var tv: TvEntry? = null
-    private val s = TvServers(fx.store, pin, { tv }, work = Dispatchers.Unconfined)
+    private var now = 0L
+    private val s = TvServers(fx.store, pin, { tv }, work = Dispatchers.Unconfined, clock = { now })
     private val scope = CoroutineScope(Job() + Dispatchers.Default)
     @AfterTest fun end() { fx.close(); scope.cancel(); Strings.language = Strings.Language.System }
 
@@ -69,11 +70,44 @@ class TvServersTest {
         assertTrue(commands.none { "vpn-service" in it })
         s.confirm("042042") { right = it }; assertEquals(true, right); assertEquals(TvServers.Page.One("Tokyo"), s.page)
         assertTrue(commands.any { "vpn-service" in it && "openvpn" in it && it.endsWith("restart") }, "$commands")
-        // for the next one it's asked again
-        s.ask(s.pause("Tokyo", "phone", live, true)); s.back(); assertTrue(commands.none { "vpn-usage pause" in it })
+        // left, and for the next one it's asked again
+        s.open(null); s.enter(); s.ask(s.pause("Tokyo", "phone", live, true)); s.back(); assertTrue(commands.none { "vpn-usage pause" in it })
         s.ask(s.pause("Tokyo", "phone", live, true)); s.confirm("042042"); assertTrue(commands.any { "vpn-usage pause" in it && "phone" in it })
         // nothing to confirm: a right PIN does nothing
         val n = commands.size; s.confirm("042042"); assertEquals(n, commands.size)
+    }
+
+    /** One PIN for all there is to do, until the servers are left or nobody pressed anything for five minutes. */
+    @Test fun thePinIsGoodForAWhile() {
+        take("Tokyo"); s.choosePin("042042"); s.enter(); val live = fx.store.live["Tokyo"]!!; val one = TvServers.Page.One("Tokyo")
+        s.manage("Tokyo"); assertIs<TvServers.Page.Ask>(s.page); s.yes(); assertIs<TvServers.Page.Ask>(s.page, "not without the PIN")
+        s.confirm("999999"); assertFalse(s.unlocked); s.confirm("042042"); assertIs<TvServers.Page.Manage>(s.page); assertTrue(s.unlocked)
+        s.back(); assertEquals(one, s.page)
+        // a button is enough now
+        s.ask(s.action(ServiceAction("Tokyo", "openvpn", "restart"), live)); assertTrue(commands.none { "openvpn" in it && it.endsWith("restart") })
+        s.yes(); assertEquals(1, commands.count { "openvpn" in it && it.endsWith("restart") }); s.yes(); assertEquals(1, commands.count { "openvpn" in it && it.endsWith("restart") })
+        // pressed now and then it stays good; left alone it doesn't, and what was open closes
+        s.manage("Tokyo", "phone"); assertEquals("phone", assertIs<TvServers.Page.Manage>(s.page).device)
+        repeat(3) { now += 200_000; s.touched(); assertTrue(s.unlocked) }
+        now += 299_000; s.lockIfLeft(); assertTrue(s.unlocked); now += 1_000; s.lockIfLeft(); assertFalse(s.unlocked); assertEquals(one, s.page)
+        // the key that comes too late doesn't bring it back, and a question that waited isn't answered with a button
+        s.ask(s.action(ServiceAction("Tokyo", "reboot", "reboot"), live)); s.confirm("042042"); s.ask(s.pause("Tokyo", "phone", live, true))
+        now += 300_000; s.touched(); s.yes(); assertFalse(s.unlocked); assertIs<TvServers.Page.Ask>(s.page); assertTrue(commands.none { "vpn-usage pause" in it })
+        // leaving the servers, or the app, ends it
+        s.confirm("042042"); assertTrue(s.unlocked); s.open(null); assertFalse(s.unlocked)
+        s.enter(); s.manage("Tokyo"); s.confirm("042042"); s.shown(false); assertFalse(s.unlocked); assertNull(s.page)
+        // and other servers' coming does
+        s.shown(true); s.enter(); s.manage("Tokyo"); s.confirm("042042"); assertTrue(s.unlocked); take("Tokyo"); assertFalse(s.unlocked); assertEquals(TvServers.Page.NewPin, s.page)
+        // without a PIN there's none to type, and nothing opens
+        s.enter(); s.manage("Tokyo"); s.yes(); s.confirm("042042"); assertIs<TvServers.Page.Ask>(s.page); assertFalse(s.unlocked)
+    }
+
+    /** What the other apps' pages began here goes by the server's name too. */
+    @Test fun whatWasBegunOnItsPagesEndsWithItsServer() {
+        take("Tokyo"); s.choosePin("042042"); s.enter(); var after = false
+        fx.store.launchChange { fx.store.tool("Tokyo", "/usr/local/sbin/vpn-one"); kotlinx.coroutines.delay(300); after = true; fx.store.tool("Tokyo", "/usr/local/sbin/vpn-two") }
+        assertTrue(commands.any { "vpn-one" in it }); take("Tokyo"); runBlocking { kotlinx.coroutines.delay(500) }
+        assertFalse(after); assertTrue(commands.none { "vpn-two" in it })
     }
 
     /** The server tools are older than the TV app: Install Updates brings them too, also when they're all there is. */

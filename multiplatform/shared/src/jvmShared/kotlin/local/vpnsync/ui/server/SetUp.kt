@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
+import local.vpnsync.ui.Selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -371,7 +371,7 @@ private fun Output(m: SetUpModel, height: Int) {
     val scroll = rememberScrollState()
     LaunchedEffect(m.output.size) { scroll.scrollTo(scroll.maxValue) }
     Card(padding = 10.dp) {
-        SelectionContainer {
+        Selectable {
             Column(Modifier.fillMaxWidth().heightIn(max = height.dp).verticalScroll(scroll).testTag("setup-output")) {
                 Text(m.output.joinToString("\n").ifEmpty { " " }, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
             }

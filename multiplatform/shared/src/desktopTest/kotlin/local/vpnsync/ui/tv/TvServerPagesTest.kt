@@ -90,6 +90,16 @@ class TvServerPagesTest {
         focus("tv-vpn-wireguard"); waitUntil(timeoutMillis = 5_000) { store.toast != null }; assertEquals("WireGuard: restarted.", store.toast); picture("tv-done")
     }
 
+    /** Android gives the focus to what is drawn first, which is the button below the list: the list opens on its first server all the same. */
+    @Test fun theListOpensOnAServer() = runDesktopComposeUiTest(960, 540) {
+        pin.set("042042")
+        setContent { Remote { TvApp(m, null, s) }; val p = s.page; androidx.compose.runtime.SideEffect { if (p == TvServers.Page.All) s.focus.putIfAbsent(p, "tv-forget") } }
+        focus("tv-add"); runOnIdle { s.enter() }; focus("tv-one-Tokyo")
+        // and Back leads to the one that was opened
+        press(Key.DirectionDown); focus("tv-one-Frankfurt"); press(Key.DirectionCenter); focus("tv-vpn-openvpn"); runOnIdle { s.back() }; focus("tv-one-Frankfurt")
+        press(Key.DirectionDown, Key.DirectionDown); focus("tv-forget")
+    }
+
     /** The same screens in Chinese, to be looked at: longer or shorter words, and nothing left in English. */
     @Test fun inChinese() = runDesktopComposeUiTest(960, 540) {
         Strings.language = Strings.Language.Chinese; for (n in listOf("Tokyo", "Frankfurt", "Oregon")) m.keep(TvProfile(n, "tv", CONF)); m.choose(m.profiles[0]); m.connectAtStart(true); pin.set("042042")

@@ -51,8 +51,8 @@ internal fun Store.copySecret(text: String, message: String) {
     show(message)
 }
 
-/** Android has a share sheet for text; a computer copies instead (the copy button is there already). */
-internal val Store.canShareText: Boolean get() = platform.os == "android"
+/** Android has a share sheet for text; a computer copies instead (the copy button is there already), and a TV shows a QR code. */
+internal val Store.canShareText: Boolean get() = platform.os == "android" && !platform.tv
 
 internal fun Store.shareText(text: String) {
     launchWork { platform.share(emptyList(), text) }

@@ -35,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -100,6 +102,8 @@ class Sheets {
     internal val stack = mutableStateListOf<Sheet>()
     internal var asking by mutableStateOf<Confirmation?>(null)
     internal var toast by mutableStateOf<String?>(null)
+    /** The open menu, where there's no pointer ([LocalRemote]). */
+    internal var menu by mutableStateOf<RemoteMenu?>(null)
 
     /** Opens a sheet on top of whatever is showing. */
     fun show(
@@ -125,6 +129,8 @@ class Sheets {
     }
     fun closeAll() { while (stack.isNotEmpty()) stack.removeAt(stack.lastIndex).closedNow() }
     val open: Boolean get() = stack.isNotEmpty()
+    /** A sheet, a menu or a question is over the page ([LocalRemote]). */
+    internal val covered: Boolean get() = open || menu != null || asking != null
 
     fun confirm(title: String, message: String? = null, confirm: String, destructive: Boolean = true, run: () -> Unit) {
         asking = Confirmation(title, message, confirm, destructive, run)
@@ -148,6 +154,17 @@ val LocalCovered = staticCompositionLocalOf { false }
 fun Menu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val covered = LocalCovered.current
     LaunchedEffect(covered) { if (covered) onDismiss() }
+    if (LocalRemote.current) {
+        val sheets = LocalSheets.current
+        val now by rememberUpdatedState(content)
+        val dismiss by rememberUpdatedState(onDismiss)
+        if (expanded) DisposableEffect(Unit) {
+            val mine = RemoteMenu({ dismiss() }) { now(this) }
+            sheets.menu = mine
+            onDispose { if (sheets.menu === mine) sheets.menu = null }
+        }
+        return
+    }
     DropdownMenu(expanded && !covered, onDismiss, modifier, content = content)
 }
 
@@ -157,6 +174,7 @@ val LocalWide = staticCompositionLocalOf { false }
 /** The app's root: provides [LocalSheets] and [LocalWide], and shows the sheets, questions and toasts. */
 @Composable
 fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () -> Unit) {
+    if (LocalRemote.current) return RemoteSheetHost(sheets, content)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         // the app going away (the window closed, the activity gone): what the sheets clean up runs now, top one first. A
@@ -194,6 +212,22 @@ fun SheetHost(sheets: Sheets = remember { Sheets() }, content: @Composable () ->
     }
 }
 
+/** [SheetHost] on a TV: everything in the one window, and only what's on top has the focus. */
+@Composable
+private fun RemoteSheetHost(sheets: Sheets, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+    DisposableEffect(sheets) { onDispose { sheets.stack.reversed().forEach { it.closedNow() } } }
+    CompositionLocalProvider(LocalSheets provides sheets, LocalSheetsOrNull provides sheets, LocalWide provides false) {
+        val over = sheets.menu != null || sheets.asking != null
+        Box(Modifier.fillMaxSize().under(over || sheets.open)) { content() }
+        for (s in sheets.stack) key(s) { RemoteSheet(s, active = !over && s === sheets.stack.last()) }
+        sheets.menu?.let { RemoteMenuPanel(it) }
+        sheets.asking?.let { c -> RemoteQuestion(c, no = { sheets.asking = null }) { sheets.asking = null; c.run() } }
+        // (after the pages' own, so it comes before them)
+        RawBackPress(over || sheets.open) { if (sheets.asking != null) sheets.asking = null else sheets.menu?.dismiss() ?: sheets.close() }
+        ToastView(sheets)
+    }
+}
+
 /** The toast, if there is one, at the bottom of the box it's in. */
 @Composable
 private fun ToastView(sheets: Sheets) {
@@ -202,7 +236,9 @@ private fun ToastView(sheets: Sheets) {
         val covered = LocalCovered.current
         LaunchedEffect(t, covered) { if (covered) return@LaunchedEffect; delay(maxOf(3500L, t.length * 1000L / 18)); if (sheets.toast == t) sheets.toast = null }
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-            Snackbar(Modifier.widthIn(max = 520.dp).pointerInput(Unit) { detectTapGestures { } }, dismissAction = {
+            // (with a remote it would take the focus: it goes by itself)
+            if (LocalRemote.current) Snackbar(Modifier.widthIn(max = 520.dp)) { Text(t) }
+            else Snackbar(Modifier.widthIn(max = 520.dp).pointerInput(Unit) { detectTapGestures { } }, dismissAction = {
                 IconButton({ sheets.toast = null }) { LucideIcon("x", 16.dp, label = tr("Close")) }
             }) { Text(t) }
         }
