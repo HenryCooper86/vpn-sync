@@ -63,9 +63,15 @@ class TvAppTest {
     private fun ComposeUiTest.press(k: Key, vararg more: Any) { for (x in listOf(k) + more.map { it as Key }) { onRoot().performKeyInput { pressKey(x) }; waitForIdle() } }
     private fun ComposeUiTest.focus(tag: String) = waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag(tag).assertIsFocused() }.isSuccess }
 
+    /** The app's own picture is on the screen, which is kept to be looked at. */
+    private fun ComposeUiTest.picture(name: String) {
+        onNodeWithTag("tv-picture", useUnmergedTree = true).assertExists()
+        javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", java.io.File("build/snapshots/$name.png").apply { parentFile.mkdirs() })
+    }
+
     @Test fun fromNothingToConnected() = runDesktopComposeUiTest(960, 540) {
         setContent { Remote { TvApp(m) } }
-        focus("tv-add"); press(Key.DirectionCenter); focus("tv-cancel")
+        focus("tv-add"); picture("tv-welcome"); press(Key.DirectionCenter); focus("tv-cancel")
         val at = (assertNotNull(m.adding) as TvModel.Adding.Waiting).at
         onNodeWithTag("tv-at").assertTextEquals(at.at)
         // cancelled: that code is good for nothing
@@ -79,9 +85,7 @@ class TvAppTest {
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Connected }
         focus("tv-press"); onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Connected"); assertEquals(CONF, tunnel.up)
         // connected, the app's own picture is there in place of an icon
-        onNodeWithTag("tv-picture", useUnmergedTree = true).assertExists()
-        val file = java.io.File("build/snapshots/tv-connected.png").apply { parentFile.mkdirs() }
-        javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
+        picture("tv-connected")
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == null }; onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Not connected"); onNodeWithTag("tv-picture", useUnmergedTree = true).assertDoesNotExist()
     }
 

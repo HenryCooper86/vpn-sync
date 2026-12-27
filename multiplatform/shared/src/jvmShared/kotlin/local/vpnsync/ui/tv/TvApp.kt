@@ -95,10 +95,15 @@ private fun first(key: Any? = Unit): FocusRequester {
     return f
 }
 
+/** The app's own picture in a ring. */
+@Composable
+private fun AppPicture(ring: Color, modifier: Modifier) =
+    Image(painterResource(Res.drawable.app_picture), null, modifier.border(4.dp, ring, CircleShape).padding(7.dp).clip(CircleShape).testTag("tv-picture"))
+
 @Composable
 private fun TvWelcome(m: TvModel) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        LucideIcon("shield-lock", size = 72.dp, tint = palette.accentInk)
+        AppPicture(palette.accentInk, Modifier.size(112.dp))
         Text(tr("Put this TV on your VPN"), Modifier.padding(top = 20.dp), fontSize = 38.sp, fontWeight = FontWeight.Bold)
         Text(tr("Your phone or computer sends the TV its own profile. Nothing to type here."), Modifier.padding(top = 10.dp, bottom = 28.dp), fontSize = 19.sp, color = palette.secondary)
         TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.focusRequester(first()).testTag("tv-add"), main = true, size = 22)
@@ -115,7 +120,7 @@ private fun TvHome(m: TvModel, remove: (TvEntry) -> Unit) {
             // (the same room in every state, so nothing moves; connected, the app's own picture in a green ring)
             Box(Modifier.size(104.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
                 if (m.link == TvLink.Connected)
-                    Image(painterResource(Res.drawable.app_picture), null, Modifier.fillMaxSize().border(4.dp, color, CircleShape).padding(7.dp).clip(CircleShape).testTag("tv-picture"))
+                    AppPicture(color, Modifier.fillMaxSize())
                 else LucideIcon(when (m.link) { TvLink.NoAnswer -> "shield-alert"; TvLink.Connecting -> "refresh-cw"; else -> "power" }, size = 48.dp, tint = color)
             }
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
