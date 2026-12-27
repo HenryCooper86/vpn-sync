@@ -8,17 +8,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +41,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -115,22 +117,22 @@ private fun TvWelcome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?) {
         Text(tr("Your phone or computer sends the TV its own profile. Nothing to type here."), Modifier.padding(top = 10.dp, bottom = 28.dp), fontSize = 19.sp, color = palette.secondary)
         TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.focusRequester(first()).testTag("tv-add"), main = true, size = 22)
         if (manage != null) TvButton(tr("Manage Servers"), "server", manage, Modifier.padding(top = 14.dp).testTag("tv-manage"), size = 20)
-        if (update != null) TvUpdateRow(update, Modifier.padding(top = 22.dp).width(560.dp))
+        if (update?.version != null) TvGroup(null, Modifier.padding(top = 22.dp).width(560.dp)) { TvUpdateRow(update, Modifier) }
     }
 }
 
 @Composable
 private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove: (TvEntry) -> Unit) {
     val chosen = m.chosen ?: return
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
         // left: how it is, and the one button
-        Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
             val color = when (m.link) { TvLink.Connected -> palette.online; TvLink.Connecting -> palette.accentInk; TvLink.NoAnswer -> palette.warning; TvLink.Off -> palette.offline }
             // (the same room in every state, so nothing moves; connected, the app's own picture in a green ring)
-            Box(Modifier.size(104.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(128.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
                 if (m.link == TvLink.Connected)
                     AppPicture(color, Modifier.fillMaxSize())
-                else LucideIcon(when (m.link) { TvLink.NoAnswer -> "shield-alert"; TvLink.Connecting -> "refresh-cw"; else -> "power" }, size = 48.dp, tint = color)
+                else LucideIcon(when (m.link) { TvLink.NoAnswer -> "shield-alert"; TvLink.Connecting -> "refresh-cw"; else -> "power" }, size = 56.dp, tint = color)
             }
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                 Text(
@@ -141,7 +143,7 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove:
             }
             TvButton(
                 if (m.on) tr("Disconnect") else tr("Connect"), "power", { m.press() },
-                Modifier.padding(top = 26.dp).focusRequester(first()).testTag("tv-press"), main = !m.on, size = 24,
+                Modifier.padding(top = 26.dp).widthIn(min = 250.dp).heightIn(min = 64.dp).focusRequester(first()).testTag("tv-press"), main = !m.on, size = 26,
             )
             val s = m.stats
             // (its place is kept when there's nothing in it, so the button doesn't move)
@@ -153,32 +155,39 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove:
                 }
             }
         }
-        // right: the servers, and the rest
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-            Text(tr("Servers"), Modifier.padding(start = 4.dp, bottom = 10.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = palette.secondary)
-            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(m.profiles, key = { it.id }) { e ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TvPress({ m.choose(e) }, Modifier.weight(1f).testTag("tv-server-${e.id}"), grow = 1.02f, role = Role.RadioButton) { focused ->
-                            LucideIcon(if (e == chosen) "circle-check" else "server", size = 24.dp, tint = if (e == chosen && !focused) palette.online else LocalContentColor.current)
-                            Column(Modifier.weight(1f)) {
-                                Text(e.server, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(tr("as %@", e.device), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
+        // right: which server this TV connects through, and apart from that, the rest
+        Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+            TvGroup(tr("Connect through"), Modifier.weight(1f, fill = false)) {
+                val list = rememberLazyListState()
+                LazyColumn(Modifier.weight(1f, fill = false).fades({ list.canScrollBackward }, { list.canScrollForward }), list) {
+                    items(m.profiles, key = { it.id }) { e ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TvRow({ m.choose(e) }, Modifier.weight(1f).semantics { selected = e == chosen }.testTag("tv-server-${e.id}"), Role.RadioButton) { focused ->
+                                if (e == chosen) LucideIcon("circle-check", size = 24.dp, tint = if (focused) LocalContentColor.current else palette.online)
+                                else Box(Modifier.padding(2.dp).size(20.dp).border(2.dp, LocalContentColor.current.copy(alpha = 0.4f), CircleShape))
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.server, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(tr("as %@", e.device), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
+                                }
+                            }
+                            TvPress({ remove(e) }, Modifier.testTag("tv-remove-${e.id}"), fill = Color.Transparent, edge = false) { focused ->
+                                LucideIcon("trash-2", size = 20.dp, label = tr("Remove %@", e.server), tint = LocalContentColor.current.copy(alpha = if (focused) 1f else 0.45f))
                             }
                         }
-                        TvPress({ remove(e) }, Modifier.testTag("tv-remove-${e.id}")) { LucideIcon("trash-2", size = 20.dp, label = tr("Remove %@", e.server)) }
                     }
                 }
+                TvRow({ m.connectAtStart(!m.atStart) }, Modifier.testTag("tv-start"), Role.Switch) {
+                    LucideIcon("tv", size = 24.dp)
+                    TvName(tr("Connect When the TV Starts"))
+                    val said = if (m.atStart) tr("On") else tr("Off")
+                    Box(Modifier.semantics { stateDescription = said }) { TvSwitch(m.atStart) }
+                }
             }
-            Spacer(Modifier.padding(top = 18.dp))
-            TvPress({ m.connectAtStart(!m.atStart) }, Modifier.fillMaxWidth().testTag("tv-start"), grow = 1.02f, role = Role.Switch) { focused ->
-                LucideIcon("tv", size = 22.dp)
-                Text(tr("Connect When the TV Starts"), Modifier.weight(1f), fontSize = 18.sp)
-                Text(if (m.atStart) tr("On") else tr("Off"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = if (m.atStart && !focused) palette.online else LocalContentColor.current)
+            TvGroup(null, Modifier.padding(top = 16.dp)) {
+                TvRow({ m.add() }, Modifier.testTag("tv-add")) { LucideIcon("plus", size = 24.dp); TvName(tr("Add from Phone or Computer")) }
+                if (manage != null) TvRow(manage, Modifier.testTag("tv-manage")) { focused -> LucideIcon("server", size = 24.dp); TvName(tr("Manage Servers")); TvEnd("chevron-right", focused) }
+                if (update != null) TvUpdateRow(update, Modifier)
             }
-            TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.padding(top = 10.dp).fillMaxWidth().testTag("tv-add"))
-            if (manage != null) TvButton(tr("Manage Servers"), "server", manage, Modifier.padding(top = 10.dp).fillMaxWidth().testTag("tv-manage"))
-            if (update != null) TvUpdateRow(update, Modifier.padding(top = 10.dp).fillMaxWidth())
         }
     }
 }
@@ -188,8 +197,8 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove:
 private fun TvUpdateRow(u: TvUpdate, modifier: Modifier) {
     val v = u.version ?: return
     val now = u.updating
-    TvPress({ u.press() }, modifier.testTag("tv-update"), grow = 1.02f) {
-        LucideIcon("arrow-up", size = 22.dp)
+    TvRow({ u.press() }, modifier.testTag("tv-update")) {
+        LucideIcon("arrow-up", size = 24.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 when (now) {
@@ -197,10 +206,10 @@ private fun TvUpdateRow(u: TvUpdate, modifier: Modifier) {
                     is Updating.Checking -> tr("Checking the download…")
                     is Updating.Installing -> tr("Installing VPN Sync %@…", now.version)
                     else -> tr("VPN Sync %@ is out", v)
-                }, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val small = if (now?.busy == true) (now as? Updating.Downloading)?.let { d -> d.total?.takeIf { it > 0 }?.let { "${d.done * 100 / it}%" } } else u.note(v)
-            if (small != null) Text(small, fontSize = 14.sp, lineHeight = 18.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
+            if (small != null) Text(small, fontSize = 15.sp, lineHeight = 19.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
         }
         Text(if (now?.busy == true) tr("Cancel") else tr("Update"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     }

@@ -34,6 +34,9 @@ class TvPin(private val secrets: Secrets, private val nanos: () -> Long = System
         return if (ns <= 0) 0 else ((ns + 999_999_999) / 1_000_000_000).toInt()
     }
 
+    /** How many more may be wrong before there's a wait. */
+    val triesLeft: Int get() = (TRIES - wrong).coerceAtLeast(0)
+
     /** Throws when the TV can't keep it. */
     fun set(pin: String) {
         require(isOne(pin))
@@ -62,21 +65,21 @@ class TvPin(private val secrets: Secrets, private val nanos: () -> Long = System
 
     private fun keep(k: Kept) {
         val b = Base64.getEncoder()
-        secrets.set(ACCOUNT, b.encodeToString(k.salt) + ":" + b.encodeToString(k.hash) + ":" + k.wrong)
+        secrets.set(ACCOUNT, "$LENGTH:" + b.encodeToString(k.salt) + ":" + b.encodeToString(k.hash) + ":" + k.wrong)
         wrong = k.wrong; began = nanos()
     }
 
     private fun read(): Kept? = try {
-        secrets.get(ACCOUNT)?.split(":")?.takeIf { it.size == 3 }?.let { Kept(Base64.getDecoder().decode(it[0]), Base64.getDecoder().decode(it[1]), it[2].toInt()) }
+        secrets.get(ACCOUNT)?.split(":")?.takeIf { it.size == 4 && it[0] == "$LENGTH" }?.let { Kept(Base64.getDecoder().decode(it[1]), Base64.getDecoder().decode(it[2]), it[3].toInt()) }
     } catch (_: Exception) { null }
 
     private fun hash(pin: String, salt: ByteArray): ByteArray =
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(pin.toCharArray(), salt, ROUNDS, 256)).encoded
 
     companion object {
-        const val LENGTH = 4
+        const val LENGTH = 6
         const val TRIES = 5
-        /** (a TV is slow, and more wouldn't help 4 digits: the Keystore's care and the wait do) */
+        /** (a TV is slow, and more wouldn't help 6 digits: the Keystore's care and the wait do) */
         private const val ROUNDS = 20_000
         private const val ACCOUNT = "tv.pin"
 

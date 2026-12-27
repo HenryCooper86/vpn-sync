@@ -261,7 +261,7 @@ server, install its updates. Everything else stays on the phone and the computer
 2. Send the servers: on the Mac **Settings → Other Devices → Send Servers to TV…**; on a phone, Windows and Linux
    **Settings → Send Servers to TV…**, or scan the TV's QR code and choose **Servers to manage**. In a terminal:
    `vpn-sync to-tv --servers`.
-3. On the TV, choose a PIN of 4 digits. From then on **Manage Servers** is on its first screen.
+3. On the TV, choose a PIN of 6 digits. From then on **Manage Servers** is on its first screen.
 
 - Anyone with the remote can look: at the servers, the names of the devices and their addresses. Every change asks for
   the PIN. Connect and Disconnect never do.

@@ -31813,16 +31813,6 @@
         }
       }
     },
-    "Running, CPU %lld%%, memory %lld%%, disk %lld%%": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "运行中，CPU %1$lld%%，内存 %2$lld%%，磁盘 %3$lld%%"
-          }
-        }
-      }
-    },
     "Running": {
       "localizations": {
         "zh-Hans": {
@@ -31953,26 +31943,6 @@
         }
       }
     },
-    "Choose a PIN": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设置 PIN 码"
-          }
-        }
-      }
-    },
-    "The same PIN again": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "再次输入 PIN 码"
-          }
-        }
-      }
-    },
     "%@ is on this TV.": {
       "localizations": {
         "zh-Hans": {
@@ -31989,16 +31959,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台电视上有 %lld 台服务器。"
-          }
-        }
-      }
-    },
-    "Anyone can look at them here. Changing something, such as restarting a VPN, asks for this PIN.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "任何人都可以在这里查看。要做更改（例如重启 VPN）时会询问此 PIN 码。"
           }
         }
       }
@@ -32069,6 +32029,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "电视会忘记如何管理它们，以及 PIN 码。服务器及其设备保持不变，这台电视自己的连接也不受影响。"
+          }
+        }
+      }
+    },
+    "Connect through": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接到"
+          }
+        }
+      }
+    },
+    "%lld of %lld online": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld / %2$lld 台在线"
+          }
+        }
+      }
+    },
+    "Anyone can look. Changes ask for the PIN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何人都可以查看，更改时需要 PIN 码。"
+          }
+        }
+      }
+    },
+    "This TV has no PIN, so it only shows them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视没有设置 PIN 码，只能查看。"
+          }
+        }
+      }
+    },
+    "That isn't the PIN. After one more wrong try you have to wait.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PIN 码不正确。再输错一次就需要等待。"
+          }
+        }
+      }
+    },
+    "Choose a PIN of 6 digits": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置 6 位 PIN 码"
+          }
+        }
+      }
+    },
+    "Type the same PIN again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次输入相同的 PIN 码"
+          }
+        }
+      }
+    },
+    "Anyone can look at them here. Restarting, pausing and updating ask for this PIN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何人都可以在这里查看它们。重启、暂停和更新时需要这个 PIN 码。"
           }
         }
       }

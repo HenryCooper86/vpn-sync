@@ -81,7 +81,7 @@ profile, and the sender then says that the TV's app needs an update.
 
 ### The PIN
 
-- 4 digits, chosen on the TV right after servers came, and only then. Until there is one, the TV only shows.
+- 6 digits, chosen on the TV right after servers came, and only then. Until there is one, the TV only shows.
 - The question "Restart WireGuard on Tokyo?" and the PIN are one screen: what will happen is above the digits, and the
   fourth right digit does it. It's asked for every change anew.
 - After 5 wrong tries it waits a minute, then twice as long after each further one, up to an hour. The tries are kept, and

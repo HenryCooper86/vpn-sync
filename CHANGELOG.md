@@ -3,7 +3,9 @@
 ## 1.21.0 (27 December 2026)
 
 - **Your servers on the TV**: how they are, who is connected, and the everyday actions: pause and resume a device, restart a
-  VPN, reboot, install updates. Anyone with the remote can look; every change asks for a PIN you choose on the TV.
+  VPN, reboot, install updates. Anyone with the remote can look; every change asks for a 6-digit PIN you choose on the TV.
+- **A clearer TV app**: which server the TV connects through is apart from managing servers, what belongs together is in one
+  panel, every action shows what OK does, and only the row the remote is on is white.
 - **Send Servers to TV…** in every app's Settings (and `vpn-sync to-tv --servers`), or scan the TV's QR code and choose
   **Servers to manage**. The TV needs this version too. Nothing changed in the server tools but their number.
 
