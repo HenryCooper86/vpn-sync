@@ -87,7 +87,7 @@ them, and what opens from them, are the phone app's own composables: a new featu
 
 `TvSheetsTest` opens every page and walks it with the arrows: something that can be pressed and isn't reached fails it. To see
 them on an emulator, a debug build has the made-up servers: `adb shell am start -S -n
-local.vpnsync.tv/local.vpnsync.tvapp.TvActivity --ez demo true` (PIN 042042).
+local.vpnsync.tv/local.vpnsync.tvapp.TvActivity --ez demo true` (PIN 042042; its servers, profiles and keys are in memory).
 
 ### Getting them there
 
@@ -102,7 +102,9 @@ profile, and the sender then says that the TV's app needs an update.
 - 6 digits, chosen on the TV right after servers came, and only then. Until there is one, the TV only shows.
 - The question "Restart WireGuard on Tokyo?" and the PIN are one screen: what will happen is above the digits, and the
   sixth right digit does it. After that it's good until the servers' screens are left, or for 5 minutes without a key: changes
-  then ask with Cancel and a button, and when the time is over what is open closes, a QR code too.
+  then ask with Cancel and a button, and when the time is over what is open closes, a QR code too. Work that has begun goes on, but doesn't
+  keep the pages open; the key that comes too late does nothing; a letter typed on the screen's keyboard counts as a key.
+- While it's good the window is `FLAG_SECURE`: no screenshot, recording or picture in the list of recent apps has a code in it.
 - After 5 wrong tries it waits a minute, then twice as long after each further one, up to an hour. The tries are kept, and
   the wait begins again when the app is started again: closing the app or changing the TV's clock doesn't shorten it.
 - Forgotten: send the servers again and choose a new one. Someone who has the remote but not the servers' keys can only

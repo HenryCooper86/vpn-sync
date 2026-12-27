@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.22.0 (28 December 2026)
+
+- **Everything on the TV**: **Manage This Server…** opens what the other apps do: devices and guest passes, limits, people, traffic
+  and reports, updates, ports and networks, privacy, Reach Home, alerts, settings. All of it works with just the remote.
+  Still only on the phone and the computer: adding a server, import and export, backups, and stopping or starting a server at its provider.
+- **The PIN once**, not for every change: it's good until you leave your servers, or for 5 minutes without pressing anything.
+  Then what is open closes. Meanwhile the TV's screen can't be captured, as a device's private key may be on it.
+- What the other apps copy or share is a **QR code** on the TV.
+- On the TV, **Your servers** could open with **Remove the Servers…** selected. It opens on the first server now.
+- On Windows, Linux and Android, a keyboard no longer presses what's on a page while it is working on something, and a profile that
+  was still coming when a device's page closed isn't kept any more.
+- Nothing changed in the server tools but their number.
+
 ## 1.21.1 (27 December 2026)
 
 - On the TV, **Install Updates** brings the server tools too. It said "Server tools to update" and had no way to do it.
