@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.20.0 (not released yet)
+## 1.20.0 (27 December 2026)
 
 - **VPN Sync for Android TV and Google TV**, a new app: it connects the TV itself, with WireGuard, and can do so whenever
   the TV starts. No stronger disguise yet, and servers aren't managed on it yet.
