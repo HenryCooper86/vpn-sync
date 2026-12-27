@@ -14,10 +14,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import local.vpnsync.Strings
+import kotlinx.coroutines.channels.Channel
+import local.vpnsync.model.ServerTools
 import local.vpnsync.model.ServerUpkeep
 import local.vpnsync.model.ServiceAction
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
+import local.vpnsync.store.ServerToolsBundle
 import local.vpnsync.store.exported
 import local.vpnsync.store.ok
 import local.vpnsync.ui.settings.StoreFixture
@@ -71,6 +74,33 @@ class TvServersTest {
         s.ask(s.pause("Tokyo", "phone", live, true)); s.confirm("042042"); assertTrue(commands.any { "vpn-usage pause" in it && "phone" in it })
         // nothing to confirm: a right PIN does nothing
         val n = commands.size; s.confirm("042042"); assertEquals(n, commands.size)
+    }
+
+    /** The server tools are older than the TV app: Install Updates brings them too, also when they're all there is. */
+    @Test fun olderServerToolsAreUpdatedToo() {
+        val was = ServerToolsBundle.load; ServerToolsBundle.load = { "tools".toByteArray() }
+        try {
+            take("Tokyo"); s.choosePin("042042"); s.enter()
+            val old = ServerUpkeep(reboot = false, security = 0, updates = 0, tools = "1.20.0"); val c = fx.connector
+            assertTrue(s.canUpdate(old)); assertEquals(1, s.toInstall(old)); assertFalse(s.canUpdate(old.copy(tools = ServerTools.version))); assertFalse(s.canUpdate(old.copy(tools = "99.0")))
+            val all = old.copy(security = 2); assertEquals(3, s.toInstall(all)); assertTrue("Security updates" in s.updates("Tokyo", all).text && "server tools" in s.updates("Tokyo", all).text)
+            assertFalse("Security updates" in s.updates("Tokyo", old).text)
+            var end = Channel<String>(Channel.UNLIMITED); val scripts = mutableListOf<String>()
+            c.respond = { cmd, stdin -> stdin?.decodeToString()?.takeIf { cmd.endsWith("bash -s") && "STARTED" in it }?.let { scripts += it; ok(Regex("STARTED [0-9a-f]{16}").find(it)!!.value + "\n") } }
+            c.linesFor = { _, cmd -> if ("/follow " in cmd) end else null }
+            s.ask(s.updates("Tokyo", old)); s.confirm("042042")
+            assertEquals("Updating the server tools on Tokyo…", s.doing("Tokyo")); assertTrue("--no-openvpn --no-wireguard" in scripts.single())
+            // one thing at a time
+            s.ask(s.updates("Tokyo", old)); assertEquals(TvServers.Page.One("Tokyo"), s.page)
+            end.trySend("=RC 0"); end.close()
+            assertEquals("The server tools on Tokyo are now ${ServerTools.version}.", fx.store.toast); assertNull(s.doing("Tokyo")); assertTrue(commands.none { "vpn-update security" in it || "vpn-update apply" in it })
+            // it fails: that's said, and nothing more is installed
+            end = Channel(Channel.UNLIMITED); s.ask(s.updates("Tokyo", all)); s.confirm("042042"); end.trySend("|no space left"); end.trySend("=RC 1"); end.close()
+            assertEquals("The install failed on Tokyo. no space left", fx.store.toast); assertNull(s.doing("Tokyo")); assertTrue(commands.none { "vpn-update security" in it })
+            // other servers come meanwhile: it's no longer followed, now or at the next start
+            end = Channel(Channel.UNLIMITED); s.ask(s.updates("Tokyo", old)); s.confirm("042042"); assertTrue(fx.platform.prefs.string("setup.Tokyo") != null)
+            take("Tokyo"); assertNull(fx.platform.prefs.string("setup.Tokyo")); assertNull(s.doing("Tokyo"))
+        } finally { ServerToolsBundle.load = was }
     }
 
     @Test fun whatItSaysOfThisTv() {

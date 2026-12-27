@@ -255,7 +255,7 @@ a key with the remote:
 #### Your servers on the TV
 
 The TV can also show how your servers are, and do the everyday things: pause and resume a device, restart a VPN, reboot a
-server, install its updates. Everything else stays on the phone and the computer.
+server, install its updates (its security updates, newer VPN programs and VPN Sync's own tools on it). Everything else stays on the phone and the computer.
 
 1. On the TV, choose **Add from Phone or Computer**.
 2. Send the servers: on the Mac **Settings → Other Devices → Send Servers to TV…**; on a phone, Windows and Linux
