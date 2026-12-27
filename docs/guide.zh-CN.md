@@ -122,6 +122,19 @@ Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装
 - 使用更强伪装的设备不能发送：电视应用还不支持它。
 - 电视卖掉或丢失时：和其他设备一样，用 **更换密钥…** 或 **移除设备…**。
 
+#### 在电视上管理服务器
+
+电视还可以显示服务器的状态，并完成日常操作：暂停和恢复设备、重启某个 VPN、重启服务器、安装更新。其他操作仍在手机和电脑上进行。
+
+1. 在电视上选择**从手机或电脑添加**。
+2. 发送服务器：在 Mac 上用**设置 → 其他设备 → 将服务器发送到电视…**；在手机、Windows 和 Linux 上用**设置 → 将服务器发送到电视…**，或者扫描电视上的二维码并选择**要管理的服务器**。在终端里：`vpn-sync to-tv --servers`。
+3. 在电视上设置 6 位 PIN 码。之后电视的首页会出现**管理服务器**。
+
+- 拿到遥控器的人都可以查看服务器、设备名称和地址。每次更改都会询问 PIN 码。连接和断开从不询问。
+- 输错 5 次后，电视会等待一分钟，之后每错一次等待更久。
+- 忘记 PIN 码？重新发送服务器，再设置新的。发送的服务器总是取代电视上已有的服务器。
+- 此时电视上存有服务器的 SSH 密钥。**管理服务器 → 移除…** 可以删除它们，不需要 PIN 码。如果存有服务器的电视丢失或被盗，请为这些服务器更换 SSH 密钥。
+
 ### 安全审计
 
 **安全**（**工具 → 隐私与防护…** 的第二个标签页，或 `vpn-sync audit <server>`）检查 SSH 的密码登录和 root 登录、fail2ban、自动更新、谁能读取 VPN 密钥和机密、密钥有多旧，以及哪些 TCP 端口对互联网开放。它本身不会改动任何东西。如果 Reality 不在 TCP 443 上、伪装成了苹果的网站，或内核开启了 MPTCP，它也会指出。这里没有任何 VPN 需要 MPTCP：2026 年 12 月公布的一个漏洞（CVE-2026-98432）可能让陌生人经由它在装有旧版 Xray 的服务器上取得 root 权限。
@@ -399,6 +412,7 @@ vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
 vpn-sync to-tv <server> <device> [ADDRESS] its WireGuard profile, to the VPN Sync app on a TV
+vpn-sync to-tv --servers [SERVER...]      your servers (or these), to manage them from that TV
 vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync reality <server> sites [HOST...] [--json]    从服务器试连几个网站，看哪些适合让 Reality 伪装，最快的在前

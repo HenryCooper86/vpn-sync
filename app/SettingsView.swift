@@ -339,6 +339,7 @@ struct PhoneSettings: View {
     @State private var copied: String?
     @State private var includeAWS = false
     @State private var hasAWS = false
+    @State private var toTV = false
     /// The providers whose token is saved on this Mac (vpn-sync cloud token set), and those ticked for the file
     @State private var hasToken: Set<CloudProvider> = []
     @State private var includeTokens: Set<CloudProvider> = []
@@ -421,10 +422,19 @@ struct PhoneSettings: View {
                 }
             }
             if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).id("error") }
+            Section("Android TV and Google TV") {
+                HStack {
+                    Text("VPN Sync on your TV can show how your servers are, and with a PIN pause devices, restart and update.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Send Servers to TV…") { toTV = true }.glassButton().disabled(m.servers.isEmpty)
+                }
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .frame(height: 460)
+        .sheet(isPresented: $toTV) { SendToTVSheet(manage: true) }
         .onAppear { check() }
         .task {
             hasAWS = await PhoneSettings.lightsailKey() != nil

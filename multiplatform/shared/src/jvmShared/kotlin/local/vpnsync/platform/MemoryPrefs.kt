@@ -14,5 +14,6 @@ class MemorySecrets : Secrets {
     override fun get(account: String) = values[account]
     override fun set(account: String, value: String) { values[account] = value }
     override fun remove(account: String) { values.remove(account) }
+    override fun accounts(): Set<String> = values.keys.toSet()
     override val where = "memory"
 }

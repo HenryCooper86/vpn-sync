@@ -3,11 +3,20 @@ package local.vpnsync.tv
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import local.vpnsync.model.BackupSeal
+import local.vpnsync.ssh.ExportedServer
+
+/** What a sender hands to a TV. */
+sealed interface TvHandOver
 
 /** One device's profile on its way to a TV. */
 @Serializable
-data class TvProfile(val server: String, val device: String, val conf: String)
+data class TvProfile(val server: String, val device: String, val conf: String) : TvHandOver
+
+/** Servers with their keys, for a TV that looks after them. (A TV with 1.20 says to these that they aren't a profile.) */
+@Serializable
+data class TvServerKeys(val servers: List<ExportedServer>) : TvHandOver
 
 /**
  * What goes to a TV and back, sealed with the code on its screen: the backups' format (model/BackupSeal.kt) under first
@@ -20,12 +29,17 @@ object TvSeal {
     const val ROUNDS = 200_000
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun seal(p: TvProfile, code: String): ByteArray =
-        BackupSeal.sealed(ASK, ROUNDS, json.encodeToString(TvProfile.serializer(), p).encodeToByteArray(), code)
+    fun seal(p: TvHandOver, code: String): ByteArray = BackupSeal.sealed(ASK, ROUNDS, when (p) {
+        is TvProfile -> json.encodeToString(TvProfile.serializer(), p)
+        is TvServerKeys -> json.encodeToString(TvServerKeys.serializer(), p)
+    }.encodeToByteArray(), code)
 
-    /** Throws [BackupSeal.Failure] when the code is another, and [IllegalArgumentException] when a profile isn't in it. */
-    fun open(message: ByteArray, code: String): TvProfile =
-        json.decodeFromString(TvProfile.serializer(), BackupSeal.opened(ASK, ROUNDS, message, code).decodeToString())
+    /** Throws [BackupSeal.Failure] when the code is another, and [IllegalArgumentException] when neither a profile nor servers are in it. */
+    fun open(message: ByteArray, code: String): TvHandOver {
+        val t = BackupSeal.opened(ASK, ROUNDS, message, code).decodeToString()
+        return if ("servers" in json.parseToJsonElement(t).jsonObject) json.decodeFromString(TvServerKeys.serializer(), t)
+        else json.decodeFromString(TvProfile.serializer(), t)
+    }
 
     /** The TV's answer to [message]: "ok", or why it wasn't taken. It names the message, so an older answer isn't one to this. */
     fun reply(message: ByteArray, answer: String, code: String): ByteArray =

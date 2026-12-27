@@ -77,7 +77,7 @@ class TvHandOverTest {
 
     private class Tv(host: InetAddress, val keeps: Boolean = true) {
         val got = LinkedBlockingQueue<TvProfile>(); val end = LinkedBlockingQueue<TvReceiver.End>()
-        val r = TvReceiver(host, "7K2M9QXA4TBE", { got.add(it); if (keeps) TvReceiver.OK else TvReceiver.NOT_KEPT }, { end.add(it) })
+        val r = TvReceiver(host, "7K2M9QXA4TBE", { got.add(it as TvProfile); if (keeps) TvReceiver.OK else TvReceiver.NOT_KEPT }, { end.add(it) })
         val at = r.start()
     }
 

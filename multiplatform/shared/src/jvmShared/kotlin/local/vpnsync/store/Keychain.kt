@@ -35,6 +35,11 @@ class Keychain(private val secrets: Secrets) {
 
     fun deleteKey(server: String) = remove("key.$server")
 
+    /** Removes the keys of servers that aren't there: what a removal left that couldn't be written (a full disk). */
+    fun keepOnlyKeysOf(servers: Collection<String>) {
+        for (a in secrets.accounts()) if (a.startsWith("key.") && a.removePrefix("key.") !in servers) remove(a)
+    }
+
     fun setAWS(k: AWSKey) {
         try { save("aws", json.encodeToString(AWSKey.serializer(), k)) }
         catch (e: Exception) { throw StoreError.Failed(tr("Couldn't save the Lightsail key: %@", why(e))) }

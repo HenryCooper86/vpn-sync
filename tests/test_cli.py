@@ -6378,6 +6378,24 @@ class SendToTV(CLI_):
         s = socket.socket(); s.bind(("127.0.0.1", 0)); at = "127.0.0.1:%d" % s.getsockname()[1]; s.close()
         rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin=self.CODE); self.assertNotEqual(rc, 0); self.assertIn("no TV waits at", out)
 
+    def test_servers(self):
+        self.server("outside", host="203.0.113.2", extra="JUMP=tokyo\nPRIVATE_IP=172.26.0.2\nALT_PORT=2222\n"); self.server("alone", host="203.0.113.3"); self.put(self.conf + "/outside.last-ip", "203.0.113.9\n")
+        key = self.get(self.conf + "/keys/tokyo.pem"); at, got = self.tv(); rc, out = self.run_cli("to-tv", "--servers", stdin=at + "\n7k2m-9qxa-4tbe\n"); self.assertEqual(rc, 0, out)
+        self.assertIn("Choose a PIN there", out); path, m, d = got[0]; self.assertEqual((path, list(d)), ("/vpnsync-tv", ["servers"])); by = {s["name"]: s for s in d["servers"]}
+        self.assertEqual(sorted(by), ["alone", "outside", "tokyo"]); self.assertNotIn(key.encode()[40:90], m); self.assertNotIn("PRIVATE KEY", out)
+        self.assertEqual(by["tokyo"], {"name": "tokyo", "host": "203.0.113.1", "user": "root", "port": 22, "hostKey": HOSTKEY % "tokyo", "key": key})
+        self.assertEqual({k: by["outside"][k] for k in ("jump", "privateIP", "altPort", "lastIP")}, {"jump": "tokyo", "privateIP": "172.26.0.2", "altPort": 2222, "lastIP": "203.0.113.9"})
+        # the one it's reached through comes along; nobody else does
+        rc, out = self.run_cli("to-tv", "--servers", "outside", stdin=at + "\n" + self.CODE); self.assertEqual(rc, 0, out); self.assertEqual([s["name"] for s in got[1][2]["servers"]], ["outside", "tokyo"])
+        self.assertEqual(os.listdir(self.home + "/tmp"), [])
+
+    def test_servers_that_dont_get_there(self):
+        for answer, says in (("NotAProfile", "too old to manage servers"), ("NotKept", "didn't take the servers")):
+            at, _ = self.tv(answer=answer); rc, out = self.run_cli("to-tv", "--servers", stdin=at + "\n" + self.CODE); self.assertNotEqual(rc, 0); self.assertIn(says, out)
+        at, got = self.tv(); self.put(self.conf + "/known_hosts", ""); rc, out = self.run_cli("to-tv", "--servers", stdin=at + "\n" + self.CODE); self.assertNotEqual(rc, 0); self.assertIn("host key isn't known", out)
+        for a in (("nowhere",), ("../x",), ("--x",)): rc, out = self.run_cli("to-tv", "--servers", *a, stdin=at + "\n" + self.CODE); self.assertNotEqual(rc, 0, out); self.assertNotIn("Traceback", out)
+        self.assertEqual(got, [])
+
     def test_what_is_typed(self):
         for a, code, says in (("203.0.113.9", self.CODE, "home network"), ("192.168.1.300", self.CODE, "home network"), ("tv.local", self.CODE, "address is the one"), ("192.168.1.2:0", self.CODE, "address is the one"),
                               ("192.168.1.2:99999", self.CODE, "address is the one"), ("192.168.1.2", "7K2M", "12 letters"), ("192.168.1.2", "7K2M9QXA4TBU", "12 letters"), ("192.168.1.2", "", "12 letters")):

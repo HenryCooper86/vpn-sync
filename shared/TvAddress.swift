@@ -59,7 +59,7 @@ struct TvAddress: Equatable {
 
 /// How it went, said the same in every app.
 enum TvAnswer: Equatable {
-    case sent, noTV, wrongCode, disguised, notTaken, unknown
+    case sent, noTV, wrongCode, disguised, notTaken, tooOld, unknown
 
     /// What `vpn-sync to-tv` ended with; nil when it didn't get as far as the TV.
     init?(command out: String) {
@@ -67,19 +67,22 @@ enum TvAnswer: Equatable {
         else if out.contains("no TV waits at") { self = .noTV }
         else if out.contains("that isn't the code on the TV") { self = .wrongCode }
         else if out.contains("has the stronger disguise, which the TV app") { self = .disguised }
-        else if out.contains("the TV didn't take the profile") { self = .notTaken }
+        else if out.contains("the TV didn't take the ") { self = .notTaken }
+        else if out.contains("too old to manage servers") { self = .tooOld }
         else if out.contains("lost the connection to the TV") { self = .unknown }
         else { return nil }
     }
 
-    func said(_ at: String) -> String {
+    /// `servers`: they were sent, not a profile.
+    func said(_ at: String, servers: Bool = false) -> String {
         switch self {
         case .sent: ""
         case .noTV: String(localized: "No TV answered at \(at). Its code must still be on the screen, both must be on the same network, and any other VPN app on the TV must be off.")
         case .wrongCode: String(localized: "That isn't the code on the TV. After 10 wrong ones the TV needs a new code.")
         case .disguised: String(localized: "This profile has the stronger disguise, which the TV app can't use yet.")
-        case .notTaken: String(localized: "The TV didn't take the profile.")
-        case .unknown: String(localized: "The connection to the TV broke off, so it isn't known whether it has the profile. Look at the TV.")
+        case .notTaken: servers ? String(localized: "The TV didn't take the servers.") : String(localized: "The TV didn't take the profile.")
+        case .tooOld: String(localized: "The TV's VPN Sync is too old for this. Update it there first.")
+        case .unknown: servers ? String(localized: "The connection to the TV broke off, so it isn't known whether it has the servers. Look at the TV.") : String(localized: "The connection to the TV broke off, so it isn't known whether it has the profile. Look at the TV.")
         }
     }
 }

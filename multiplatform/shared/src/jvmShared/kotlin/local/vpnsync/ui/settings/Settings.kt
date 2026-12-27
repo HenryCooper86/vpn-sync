@@ -92,6 +92,7 @@ import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.Switch
 import local.vpnsync.ui.mainButtonColors
 import local.vpnsync.ui.palette
+import local.vpnsync.ui.devices.openServersToTv
 import local.vpnsync.ui.segmentColors
 import local.vpnsync.ui.servers.Backdrop
 
@@ -211,6 +212,8 @@ private fun ServersSection(store: Store, sheets: Sheets) {
         if (store.servers.isNotEmpty()) {
             RowDivider()
             SettingsRow(tr("Export to Other Devices…"), icon = "square.and.arrow.up", onClick = { openExport(sheets, store) })
+            RowDivider()
+            SettingsRow(tr("Send Servers to TV…"), icon = "tv", onClick = { openServersToTv(sheets, store) })
         }
     }
 }

@@ -14,13 +14,13 @@ import local.vpnsync.model.BackupSeal
 
 /**
  * The TV's side of a hand-over (docs/tv-app.md): listens on the home network while its code is on the screen, takes one
- * profile sealed with it, and closes. One connection at a time; [taken] says whether the profile is kept (its answer goes
+ * profile, or servers, sealed with it, and closes. One connection at a time; [taken] says whether it is kept (its answer goes
  * back to the sender) and [ended] that nothing more is taken with this code.
  */
 class TvReceiver(
     private val host: InetAddress,
     val code: String = TvCode.make(),
-    private val taken: (TvProfile) -> String,
+    private val taken: (TvHandOver) -> String,
     private val ended: (End) -> Unit,
 ) {
     enum class End { Taken, TooManyTries, Failed }
@@ -74,8 +74,9 @@ class TvReceiver(
         // (someone with the code sent it: the answer is for them. A code closed meanwhile takes nothing)
         if (closed) return null
         val answer = when {
-            p == null -> "NotAProfile"
-            else -> WireGuardConf.problem(p.conf)?.name ?: taken(p)
+            p == null -> NOT_A_PROFILE
+            p is TvProfile -> WireGuardConf.problem(p.conf)?.name ?: taken(p)
+            else -> taken(p)
         }
         try { Http.answer(c.getOutputStream(), 200, TvSeal.reply(body, answer, code)) } catch (e: IOException) { if (answer != OK) throw e }
         return if (answer == OK) End.Taken else null
@@ -86,6 +87,8 @@ class TvReceiver(
         const val OK = "ok"
         /** What [taken] says when the TV couldn't keep it. */
         const val NOT_KEPT = "NotKept"
+        /** Neither a profile nor servers; what 1.20 says to servers. */
+        const val NOT_A_PROFILE = "NotAProfile"
         const val TRIES = 10
         const val MAX = 256 * 1024
         /** How long a code is good for. */

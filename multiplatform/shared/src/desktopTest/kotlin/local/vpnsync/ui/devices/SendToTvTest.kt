@@ -82,7 +82,7 @@ class SendToTvTest {
 
     @Test fun theTVGetsItsWireGuardProfileAndNothingElse() = fixture { f ->
         val got = CopyOnWriteArrayList<TvProfile>()
-        val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { got += it; TvReceiver.OK }, ended = {})
+        val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { got += it as TvProfile; TvReceiver.OK }, ended = {})
         val real = tv.start()
         try {
             val m = SendToTvModel(f.store, "Tokyo", "tv", send = { a, p -> assertEquals("192.168.1.20:47800", a.at); TvSender.send(real.copy(code = a.code), p) })
@@ -182,6 +182,21 @@ class SendToTvTest {
         } finally { f.close() }
     }
 
+    @Test fun serversGoWithTheirKeysAndNothingOfTheirCloud() = fixture { f ->
+        runBlocking { f.store.importExported(listOf(exported("Outside", host = "203.0.113.2", hostKey = "ssh-ed25519 AAAAo", jump = "Tokyo", privateIP = "172.26.0.2", region = "ap-northeast-1", instance = "x"), exported("Alone", host = "203.0.113.3", hostKey = "ssh-ed25519 AAAAa"))) }
+        var got: local.vpnsync.tv.TvHandOver? = null
+        val m = SendToTvModel(f.store, "", null, servers = true, send = { _, p -> got = p; TvSender.Result.Sent })
+        m.at = "192.168.1.20"; m.code = "7K2M-9QXA-4TBE"; assertTrue(m.ready)
+        m.toggle("Tokyo"); m.toggle("Alone"); assertEquals(listOf("Outside", "Tokyo"), m.going, "the one it's reached through")
+        m.go(); assertTrue(m.sent, m.error)
+        val s = (got as local.vpnsync.tv.TvServerKeys).servers
+        assertEquals(listOf("Outside", "Tokyo"), s.map { it.name }); assertEquals("Tokyo", s[0].jump); assertNull(s[0].region); assertNull(s[0].instance); assertTrue(s.all { it.key == f.key })
+        val none = SendToTvModel(f.store, "", null, servers = true); none.at = m.at; none.code = "7K2M-9QXA-4TBE"; f.store.servers.forEach { none.toggle(it.name) }; assertEquals(false, none.ready)
+        for ((r, says) in listOf(TvSender.Result.TooOld to "too old", TvSender.Result.NotTaken to "take the servers", TvSender.Result.Unknown to "has the servers")) {
+            val x = SendToTvModel(f.store, "", null, servers = true, send = { _, _ -> r }); x.at = "192.168.1.20"; x.code = "7K2M-9QXA-4TBE"; x.go(); assertTrue(says in x.error!!, x.error)
+        }
+    }
+
     @Test fun pictures() = Demo().use { d ->
         d.quiet()
         fun shot(name: String, width: Int = 400, height: Int = 860, dark: Boolean = false, chinese: Boolean = false, make: () -> SendToTvModel) {
@@ -195,6 +210,8 @@ class SendToTvTest {
         shot("scanned-dark", dark = true) { SendToTvModel(d.store, "Tokyo", null, a).apply { suggest() } }
         shot("scanned-zh", chinese = true) { SendToTvModel(d.store, "Tokyo", null, a).apply { suggest() } }
         shot("wide", width = 1100, height = 800) { SendToTvModel(d.store, "Tokyo", "living-room-tv").apply { at = "8.8.8.8" } }
+        shot("servers") { SendToTvModel(d.store, "", null, a, servers = true) }
+        shot("servers-sent-dark", dark = true) { SendToTvModel(d.store, "", null, a, servers = true).apply { go(); d.advance(5_000) } }
         shot("sent-dark", dark = true) { SendToTvModel(d.store, "Tokyo", "living-room-tv", a).apply { go(); d.advance(5_000) } }
     }
 }

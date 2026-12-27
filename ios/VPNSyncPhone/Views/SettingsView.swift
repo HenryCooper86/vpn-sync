@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("rateUnit") private var rateUnit = "bytes"
     @State private var picking = false
+    @State private var toTV = false
     @State private var removing: String?
     @State private var removingKey = false
     @State private var removingToken: CloudProvider?
@@ -35,6 +36,7 @@ struct SettingsView: View {
                             .swipeActions { Button("Remove", role: .destructive) { removing = s.name } }
                         }
                         Button("Import Servers…", systemImage: "square.and.arrow.down") { picking = true }
+                        if !store.servers.isEmpty { Button("Send Servers to TV…", systemImage: "tv") { toTV = true } }
                     } header: { Text("Servers") } footer: {
                         Text("On the Mac: VPN Sync Settings → Other Devices → Export to Other Devices…, then AirDrop the file here and open it with VPN Sync. Importing again updates the servers.")
                     }
@@ -112,6 +114,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $toTV) { SendToTVSheet(server: store.servers.first?.name ?? "", manage: true) }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.vpnSyncServers, .data]) { result in
                 if case .success(let url) = result { store.startImport(url) }
             }

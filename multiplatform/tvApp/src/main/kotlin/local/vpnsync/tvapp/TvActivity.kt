@@ -29,8 +29,11 @@ import kotlinx.coroutines.launch
 import local.vpnsync.Strings
 import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
+import local.vpnsync.store.Store
 import local.vpnsync.tv.TvAddress
 import local.vpnsync.tv.TvModel
+import local.vpnsync.tv.TvPin
+import local.vpnsync.tv.TvServers
 import local.vpnsync.tv.TvUpdate
 import local.vpnsync.ui.tv.TvApp
 
@@ -39,6 +42,7 @@ object Tv {
     private var made: TvModel? = null
     lateinit var platform: AndroidPlatform private set
     lateinit var update: TvUpdate private set
+    lateinit var servers: TvServers private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun model(context: Context): TvModel = made ?: run {
@@ -46,8 +50,12 @@ object Tv {
         platform = AndroidPlatform(app, kind = "android-tv").also { Platforms.current = it }
         update = TvUpdate(platform.prefs, platform.selfUpdate, platform.cacheDir, appVersion(app), scope)
         Strings.systemIsChinese = platform.systemIsChinese
+        // (without a version it doesn't look for new ones: that is [update]'s)
+        val store = Store(platform = platform, appVersion = { "" })
+        store.vpnOn = { made?.on == true }
+        servers = TvServers(store, TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
         TvModel(platform.prefs, platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
-            otherVpn = { otherVpn(app) },
+            otherVpn = { otherVpn(app) }, takeServers = { servers.take(it) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
 
@@ -100,19 +108,20 @@ class TvActivity : FragmentActivity() {
         Strings.systemIsChinese = resources.configuration.locales[0].language == "zh"
         val ready = mutableStateOf(false)
         lifecycleScope.launch { Tv.words(); ready.value = true }
-        setContent { if (ready.value) TvApp(m, Tv.update) }
+        setContent { if (ready.value) TvApp(m, Tv.update, Tv.servers) }
         Tv.resume(this)
     }
 
     override fun onStart() {
         super.onStart()
+        Tv.servers.shown(true)
         Tv.update.check()
     }
 
     override fun onStop() {
         super.onStop()
         // (the code is good only while it's on the screen)
-        if (!isChangingConfigurations) Tv.model(this).stopAdding()
+        if (!isChangingConfigurations) { Tv.model(this).stopAdding(); Tv.servers.shown(false) }
     }
 }
 

@@ -14,6 +14,11 @@ enum TvSeal {
         return try BackupSeal.sealed(ask, rounds: rounds, plain, passphrase: code)
     }
 
+    /// Servers to manage from the TV: how to reach them, and their keys.
+    static func seal(servers: [ExportedServer], code: String) throws -> Data {
+        try BackupSeal.sealed(ask, rounds: rounds, JSONEncoder().encode(["servers": servers]), passphrase: code)
+    }
+
     /// The TV's answer to `message`. It names the message, so an older answer, or another's, isn't one to this.
     static func answer(_ status: Int, _ body: Data, to message: Data, code: String) -> TvAnswer {
         if status == 403 { return .wrongCode }
@@ -25,6 +30,7 @@ enum TvSeal {
         switch said.dropFirst(name.count) {
         case "ok": return .sent
         case "Disguised": return .disguised
+        case "NotAProfile": return .tooOld         // (what 1.20 says to servers; to a profile no TV does)
         default: return .notTaken
         }
     }
@@ -59,7 +65,15 @@ final class TvSender: @unchecked Sendable {
     }
 
     static func send(_ to: TvAddress, server: String, device: String, conf: String, connect: TimeInterval = 8, answer: TimeInterval = 30) async throws -> Outcome {
-        let message = try await Task.detached { try TvSeal.seal(server: server, device: device, conf: conf, code: to.code) }.value
+        try await send(to, connect, answer) { try TvSeal.seal(server: server, device: device, conf: conf, code: to.code) }
+    }
+
+    static func send(_ to: TvAddress, servers: [ExportedServer], connect: TimeInterval = 8, answer: TimeInterval = 30) async throws -> Outcome {
+        try await send(to, connect, answer) { try TvSeal.seal(servers: servers, code: to.code) }
+    }
+
+    private static func send(_ to: TvAddress, _ connect: TimeInterval, _ answer: TimeInterval, _ seal: @escaping @Sendable () throws -> Data) async throws -> Outcome {
+        let message = try await Task.detached { try seal() }.value
         let s = TvSender(to, message)
         return await withCheckedContinuation { k in s.queue.async { s.start(connect, answer) { k.resume(returning: $0) } } }
     }

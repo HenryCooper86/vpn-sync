@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import local.vpnsync.model.ServiceAction
 import local.vpnsync.model.shellQuoted
@@ -315,11 +316,11 @@ internal class ServerActions(private val store: Store, private val name: String,
         sheets.confirm(powerHelpTitle(store, name), powerHelpText(store, name), confirm = tr("OK"), destructive = false) {}
     }
 
-    fun run(a: ServiceAction) {
+    fun run(a: ServiceAction): Job {
         if (a.vpn == "instance") {
             val start = a.action == "start"
             busy.value = if (start) tr("Starting %@… this takes a minute or two.", name) else tr("Stopping %@…", name)
-            store.scope.launch {
+            return store.scope.launch {
                 try {
                     val notes = store.power(name, start)
                     store.show((listOf(if (start) tr("%@ is running again.", name) else tr("%@ is stopping.", name)) + notes).joinToString(" "))
@@ -327,7 +328,6 @@ internal class ServerActions(private val store: Store, private val name: String,
                 catch (e: Exception) { store.show(e.message ?: e.javaClass.simpleName) }
                 finally { busy.value = null }
             }
-            return
         }
         busy.value = when (a.action) {
             "reboot" -> tr("Rebooting…")
@@ -335,7 +335,7 @@ internal class ServerActions(private val store: Store, private val name: String,
             "stop" -> tr("Stopping %@…", a.vpnLabel)
             else -> tr("Restarting %@…", a.vpnLabel)
         }
-        store.launchChange {
+        return store.launchChange {
             try {
                 if (a.action == "reboot") {
                     store.tool(name, "/usr/local/sbin/vpn-service reboot", timeout = 30)

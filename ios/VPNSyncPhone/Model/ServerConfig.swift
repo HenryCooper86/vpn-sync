@@ -36,6 +36,15 @@ enum ServerList {
         return (j, ip)
     }
 
+    /// `names` with the servers they're reached through, in the saved order: what goes to a TV together.
+    static func withJumps(_ names: Set<String>, in servers: [ServerConfig]) -> [ServerConfig] {
+        var all = names, next = Array(names)
+        while let n = next.popLast() {
+            if let j = servers.first(where: { $0.name == n })?.jump, all.insert(j).inserted { next.append(j) }
+        }
+        return servers.filter { all.contains($0.name) }
+    }
+
     /// A jump server that (through others) jumps back: each would wait for the other's connection forever.
     static func jumpsInACircle(_ name: String, _ servers: [ServerConfig]) -> Bool {
         var seen: Set<String> = [name], next = servers.first { $0.name == name }?.jump
