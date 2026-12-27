@@ -8,16 +8,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,12 +31,16 @@ import kotlinx.coroutines.withContext
 import local.vpnsync.model.DeviceKind
 import local.vpnsync.store.Store
 import local.vpnsync.store.said
+import local.vpnsync.store.serversForTv
 import local.vpnsync.store.wireGuardProfile
+import local.vpnsync.store.withJumps
 import local.vpnsync.tr
 import local.vpnsync.tv.TvAddress
 import local.vpnsync.tv.TvCode
+import local.vpnsync.tv.TvHandOver
 import local.vpnsync.tv.TvProfile
 import local.vpnsync.tv.TvSender
+import local.vpnsync.tv.TvServerKeys
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sheet
 import local.vpnsync.ui.Sheets
@@ -41,11 +49,17 @@ import local.vpnsync.ui.palette
 
 internal class SendToTvModel(
     val store: Store, server: String, device: String?, scanned: TvAddress? = null,
-    private val send: (TvAddress, TvProfile) -> TvSender.Result = { a, p -> TvSender.send(a, p) },
+    /** Servers to manage from the TV, in place of a device's profile. */
+    servers: Boolean = false,
+    private val send: (TvAddress, TvHandOver) -> TvSender.Result = { a, p -> TvSender.send(a, p) },
 ) {
     var sheet: Sheet? = null
     /** Whether the server and device are chosen here (the TV's QR code doesn't say whose it is). */
-    val choosing = device == null
+    val choosing = device == null && !servers
+    var servers by mutableStateOf(servers); private set
+    /** The servers that go along; those they're reached through do too. */
+    val picked = mutableStateListOf<String>().also { it += store.servers.map { s -> s.name } }
+    val going: List<String> get() = store.withJumps(picked)
     var server by mutableStateOf(server); private set
     var device by mutableStateOf(device); private set
     var at by mutableStateOf(scanned?.at ?: "")
@@ -62,12 +76,14 @@ internal class SendToTvModel(
     val live get() = store.live[server]
     val devices: List<String> get() = live?.devices?.map { it.name }.orEmpty()
     val to: TvAddress? get() = TvAddress.of(at, code)
-    val ready: Boolean get() = !working && device != null && to != null
+    val ready: Boolean get() = !working && (if (servers) picked.isNotEmpty() else device != null) && to != null
     /** What is wrong with the address, once it's typed whole: only a TV on the home network is sent to. */
     val addressProblem: Boolean get() = at.count { it == '.' } >= 3 && !at.endsWith(".") && TvAddress.of(at, "0".repeat(TvCode.LENGTH)) == null
 
     fun choose(server: String) { if (server != this.server) { this.server = server; device = null; suggest() } }
     fun pick(device: String) { this.device = device }
+    fun send(servers: Boolean) { if (choosing) { this.servers = servers; error = null } }
+    fun toggle(name: String) { if (name in picked) picked -= name else picked += name }
 
     /** The device that is a TV, when there is just one: the likely one. */
     fun suggest() {
@@ -77,6 +93,7 @@ internal class SendToTvModel(
     }
 
     fun go() {
+        if (servers) { goServers(); return }
         val a = to ?: return
         val d = device ?: return
         val s = server
@@ -97,6 +114,23 @@ internal class SendToTvModel(
         }
     }
 
+    private fun goServers() {
+        val a = to ?: return
+        if (!ready) return
+        working = true; error = null
+        job = store.launchChange {
+            try {
+                val keys = if (store.demo) emptyList() else store.serversForTv(picked.toList())
+                if (closed) return@launchChange
+                sending = true
+                val r = if (store.demo) TvSender.Result.Sent else withContext(store.io) { send(a, TvServerKeys(keys)) }
+                if (r == TvSender.Result.Sent) { sent = true; code = ""; sheet?.dismissLabel = tr("Done") }
+                else error = said(r, a)
+                if (closed) store.show(error ?: tr("Your servers are on the TV"))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = said(e) } finally { working = false; sending = false }
+        }
+    }
+
     /** The sheet was closed: what isn't on its way yet stays here. */
     fun close() { closed = true; if (!sending) job?.cancel() }
 
@@ -109,14 +143,17 @@ internal class SendToTvModel(
         ).joinToString(" ")
         TvSender.Result.WrongCode -> tr("That isn't the code on the TV. After 10 wrong ones the TV needs a new code.")
         TvSender.Result.Disguised -> tr("This profile has the stronger disguise, which the TV app can't use yet.")
-        TvSender.Result.NotTaken -> tr("The TV didn't take the profile.")
-        TvSender.Result.Unknown -> tr("The connection to the TV broke off, so it isn't known whether it has the profile. Look at the TV.")
+        TvSender.Result.NotTaken -> if (servers) tr("The TV didn't take the servers.") else tr("The TV didn't take the profile.")
+        TvSender.Result.Unknown -> if (servers) tr("The connection to the TV broke off, so it isn't known whether it has the servers. Look at the TV.") else tr("The connection to the TV broke off, so it isn't known whether it has the profile. Look at the TV.")
     }
 }
 
 internal fun openSendToTv(sheets: Sheets, store: Store, server: String, device: String) = show(sheets, SendToTvModel(store, server, device))
 
-/** The app was opened by the TV's QR code: whose profile it gets is asked, and nothing is sent before Send. */
+/** Servers to manage from a TV (Settings). */
+internal fun openServersToTv(sheets: Sheets, store: Store) = show(sheets, SendToTvModel(store, "", null, servers = true))
+
+/** The app was opened by the TV's QR code: what it gets is asked, and nothing is sent before Send. */
 internal fun openScannedTv(sheets: Sheets, store: Store, link: String) {
     val a = TvAddress.parse(link)
     val server = store.chosenServer?.takeIf { store.live[it] != null } ?: store.servers.firstOrNull()?.name
@@ -136,21 +173,36 @@ internal fun SendToTvContent(m: SendToTvModel) {
     val live = m.live
     val d = m.device
     val title = d?.let { live?.title(it) ?: it }
-    LaunchedEffect(m.server) { if (m.choosing) { if (m.devices.isEmpty()) live?.refreshDevices(); m.suggest() } }
+    LaunchedEffect(m.server, m.servers) { if (m.choosing && !m.servers) { if (m.devices.isEmpty()) live?.refreshDevices(); m.suggest() } }
     Column(Modifier.fillMaxWidth()) {
         if (m.sent) {
-            FormSection(footer = tr("The TV has its own copy now. Nothing was kept on this device.")) {
+            FormSection(footer = if (m.servers) tr("To take them off again, choose Manage Servers there.") else tr("The TV has its own copy now. Nothing was kept on this device.")) {
                 row {
                     Row(RowPadding.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         LucideIcon("circle-check", size = 22.dp, tint = palette.online)
-                        Text(tr("%@ is on the TV", title ?: ""), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (m.servers) tr("Your servers are on the TV") else tr("%@ is on the TV", title ?: ""), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                row { NoteRow(tr("Press Connect on the TV. The first time, Android asks there whether VPN Sync may set up a VPN.")) }
+                row { NoteRow(if (m.servers) tr("Choose a PIN on the TV now. Anyone can look at the servers there; changing something asks for it.") else tr("Press Connect on the TV. The first time, Android asks there whether VPN Sync may set up a VPN.")) }
             }
             return@Column
         }
-        if (m.choosing) FormSection(header = tr("Whose profile")) {
+        if (m.choosing) FormSection(header = tr("What to send")) {
+            row { MenuPicker(tr("Send"), listOf(false to tr("A device's profile"), true to tr("Servers to manage")), m.servers) { m.send(it) } }
+        }
+        if (m.servers) FormSection(
+            header = tr("Servers"),
+            footer = tr("The TV gets their keys, to show how they are and to pause devices, restart and update. They take the place of the servers that are on it. One that's reached through another brings that one along."),
+        ) {
+            for (s in m.store.servers) row {
+                val on = s.name in m.going
+                Row(
+                    RowPadding.fillMaxWidth().toggleable(on, enabled = !m.working, role = Role.Checkbox) { m.toggle(s.name) }.testTag("tv-pick-${s.name}"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) { Checkbox(on, null, enabled = !m.working); Text(s.name, fontSize = 16.sp) }
+            }
+        }
+        if (m.choosing && !m.servers) FormSection(header = tr("Whose profile")) {
             if (m.store.servers.size > 1) row { MenuPicker(tr("Server"), m.store.servers.map { it.name to it.name }, m.server) { m.choose(it) } }
             if (m.devices.isEmpty()) row { ProgressRow(tr("Asking %@…", m.server)) }
             else row {
@@ -158,14 +210,15 @@ internal fun SendToTvContent(m: SendToTvModel) {
             }
         }
         FormSection(
-            header = if (m.choosing) tr("The TV") else tr("%@ on %@", title ?: "", m.server),
-            footer = tr("On the TV, open VPN Sync and choose Add from Phone or Computer. It shows both. Send only to your own TV: the profile is a key to your VPN."),
+            header = if (m.choosing || m.servers) tr("The TV") else tr("%@ on %@", title ?: "", m.server),
+            footer = if (m.servers) tr("On the TV, open VPN Sync and choose Add from Phone or Computer. It shows both. Send only to your own TV: whoever has these keys controls your servers.")
+            else tr("On the TV, open VPN Sync and choose Add from Phone or Computer. It shows both. Send only to your own TV: the profile is a key to your VPN."),
         ) {
             row { RowTextField(m.at, { m.at = it }, tr("Address, like %@", "192.168.1.20:47800"), RowPadding.fillMaxWidth().testTag("tv-send-at"), enabled = !m.working, description = tr("Address on the TV")) }
             if (m.addressProblem) row { NoteRow(tr("That isn't an address on a home network."), palette.warning) }
             row { RowTextField(m.code, { m.code = it.uppercase() }, tr("Code, like %@", "7K2M-9QXA-4TBE"), RowPadding.fillMaxWidth().testTag("tv-send-code"), enabled = !m.working, description = tr("Code on the TV")) }
         }
-        if (d != null && live?.wgOnline(d) == true) FormSection {
+        if (!m.servers && d != null && live?.wgOnline(d) == true) FormSection {
             row { NoteRow(tr("%@ is connected with WireGuard right now. If that isn't this TV, send another device's profile: two can't use one at the same time.", title ?: d), palette.warning) }
         }
         FormError(m.error)

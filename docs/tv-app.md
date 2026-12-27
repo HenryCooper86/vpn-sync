@@ -49,10 +49,10 @@ before anything is decrypted) under another first line, with 200,000 rounds: the
 
 | | Where | Code |
 |---|---|---|
-| Command | `vpn-sync to-tv SERVER DEVICE [ADDRESS]`; the code is asked for or read from stdin, never an argument | `TV_PY`, `tv_cmd` in `vpn-sync` |
-| Mac | a device's **…** menu → **Send to TV…**, which runs the command | `app/SendToTVSheet.swift` |
-| iPhone | the device's page → **Send to TV…**, or the TV's QR code in the Camera | `ios/…/Model/TvSender.swift`, `Views/SendToTVViews.swift` |
-| Android, Windows, Linux | a device's menu or page; on Android also the QR code | `multiplatform/shared/…/tv/TvSender.kt`, `ui/devices/SendToTv.kt` |
+| Command | `vpn-sync to-tv SERVER DEVICE [ADDRESS]`, `vpn-sync to-tv --servers [SERVER…]`; the code is asked for or read from stdin, never an argument | `TV_PY`, `tv_cmd` in `vpn-sync` |
+| Mac | a device's **…** menu → **Send to TV…**; Settings → Other Devices → **Send Servers to TV…**; both run the command | `app/SendToTVSheet.swift` |
+| iPhone | the device's page → **Send to TV…**, Settings → **Send Servers to TV…**, or the TV's QR code in the Camera | `ios/…/Model/TvSender.swift`, `Views/SendToTVViews.swift` |
+| Android, Windows, Linux | a device's menu or page, Settings → **Send Servers to TV…**; on Android also the QR code | `multiplatform/shared/…/tv/TvSender.kt`, `ui/devices/SendToTv.kt` |
 
 They take only addresses of a home network (10/8, 172.16/12, 192.168/16, 169.254/16), so a QR code that somebody else made
 can't have a profile sent over the internet. A scanned code only fills the sheet in: the person chooses the device and
@@ -73,8 +73,8 @@ is connected to its servers only while one of these screens is open; a change th
 
 ### Getting them there
 
-The same code screen, port and seal as for a profile. The message has `servers` in it (what a `.vpnsync` file has for each,
-never a provider's key or token) in place of `server`, `device` and `conf`. A TV with 1.20 answers that it isn't a
+The same code screen, port and seal as for a profile. The message has `servers` in it (each one's address, login, host key and
+SSH key, as in a `.vpnsync` file, and nothing of its cloud; those they're reached through go along) in place of `server`, `device` and `conf`. A TV with 1.20 answers that it isn't a
 profile, and the sender then says that the TV's app needs an update.
 
 **What is sent replaces all servers on the TV.** That is what makes the PIN's reset safe, see below.

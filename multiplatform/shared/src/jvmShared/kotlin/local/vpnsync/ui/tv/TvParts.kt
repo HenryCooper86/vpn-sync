@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -21,11 +20,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -42,13 +44,14 @@ internal fun TvPress(
     radius: Dp = 16.dp, grow: Float = 1.04f, role: Role = Role.Button, content: @Composable RowScope.(focused: Boolean) -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
+    // (not from [source]: that misses a focus that comes before it's listened to, and the button then looks as if it had none)
+    var focused by remember { mutableStateOf(false) }
     val size by animateFloatAsState(if (focused) grow else 1f)
     val shape = RoundedCornerShape(radius)
     Row(
         modifier.scale(size).clip(shape).background(if (focused) Color.White else fill)
             .border(1.dp, if (focused) Color.White else palette.rim, shape)
-            .clickable(source, null, role = role, onClick = onClick)
+            .onFocusChanged { focused = it.isFocused }.clickable(source, null, role = role, onClick = onClick)
             .heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

@@ -245,6 +245,26 @@ suspend fun Store.exportBundle(names: List<String>, includeAWS: Boolean, include
     withContext(Dispatchers.Default) { ServerBundle.seal(out, aws, tokens, passphrase) }
 }
 
+/**
+ * The saved servers [names], and those they're reached through, with their keys, as a TV gets them (docs/tv-app.md): what
+ * it connects with, and nothing of their cloud.
+ */
+suspend fun Store.serversForTv(names: List<String>): List<ExportedServer> = withContext(main) {
+    if (demo) throw StoreError.Failed(tr("Not available with the made-up demo servers."))
+    withJumps(names).mapNotNull { server(it) }.map { s ->
+        val pem = withContext(io) { keychain.key(s.name) } ?: throw StoreError.NoKey(s.name)
+        ExportedServer(s.name, s.host, s.user, s.port, s.jump, s.privateIP, s.lastIP, s.hostKey, pem, s.altPort)
+    }
+}
+
+/** [names] with the servers they're reached through. */
+fun Store.withJumps(names: List<String>): List<String> {
+    val out = names.filter { server(it) != null }.toMutableList()
+    var i = 0
+    while (i < out.size) { server(out[i++])?.jump?.let { j -> if (j !in out && server(j) != null) out += j } }
+    return servers.map { it.name }.filter { it in out }
+}
+
 /** The file name the export is offered under. */
 const val EXPORT_FILE_NAME = "VPN Sync servers.vpnsync"
 

@@ -19,6 +19,9 @@
 #   vpn-sync to-tv <server> <device> [ADDRESS]
 #                                         hands its WireGuard profile to the VPN Sync app on a TV on this network, which
 #                                         shows its address and a code: Add from Phone or Computer there. Asks for both
+#   vpn-sync to-tv --servers [SERVER...]  hands your servers (or these) with their keys to that app, which then shows them
+#                                         and, with a PIN chosen there, pauses devices, restarts and updates. They take
+#                                         the place of the servers that are on the TV
 #   vpn-sync show <server> <device>       its profiles, links and QR codes from the last sync, on this Mac
 #   vpn-sync show <server> <device> --open | --qr [VPN] | --copy [VPN] | --import openvpn|wireguard
 #                                         open their folder; open its QR codes to scan (or one VPN's); copy a
@@ -7656,11 +7659,12 @@ split_again() {
 }
 
 # A profile's way to a TV (docs/tv-app.md; multiplatform/…/tv/TvSeal.kt makes the same): stdin is the profile, the code
-# comes over a pipe of its own. Sealed like a backup, under another first line and with fewer rounds, since the code is
+# comes over a pipe of its own. With "--servers" in place of the server and device, stdin is a line for each server
+# (tv_server_line), and their keys are read here. Sealed like a backup, under another first line and with fewer rounds, since the code is
 # random. Says how it went in one word; sent only to an address of a home network.
 TV_PY='
 import hashlib, hmac, http.client, ipaddress, json, os, shutil, subprocess, sys
-at, server, device = sys.argv[1:4]
+at, what = sys.argv[1], sys.argv[2:]
 code = os.fdopen(3, "rb").read().strip()
 ASK, REPLY, ROUNDS = b"VPNSYNC-TV 1\n", b"VPNSYNC-TV-REPLY 1\n", 200000
 def end(word): print(word); sys.exit(0)
@@ -7678,8 +7682,18 @@ host, _, port = at.partition(":")
 try: ip = ipaddress.ip_address(host)
 except ValueError: end("away")
 if not any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8")): end("away")
+if what == ["--servers"]:
+    names, all = ("name", "host", "user", "port", "altPort", "jump", "privateIP", "lastIP", "hostKey", "key"), []
+    for l in sys.stdin.read().splitlines():
+        s = {k: v for k, v in zip(names, l.split("\t")) if v}
+        for k in ("port", "altPort"):
+            if k in s: s[k] = int(s[k])
+        with open(s["key"]) as f: s["key"] = f.read()
+        all.append(s)
+    p = {"servers": all}
+else: p = {"server": what[0], "device": what[1], "conf": sys.stdin.read()}
 salt = os.urandom(16); ek, mk = keys(salt)
-body = ASK + salt + openssl("-e", ek, json.dumps({"server": server, "device": device, "conf": sys.stdin.read()}).encode())
+body = ASK + salt + openssl("-e", ek, json.dumps(p).encode())
 m = body + hmac.new(mk, body, hashlib.sha256).digest()
 c = http.client.HTTPConnection(host, int(port or 47800), timeout=6)
 try: c.connect()
@@ -7694,41 +7708,79 @@ if not got.startswith(REPLY) or len(got) < n + 48: end("unknown")
 ek, mk = keys(got[n:n + 16])
 if not hmac.compare_digest(hmac.new(mk, got[:-32], hashlib.sha256).digest(), got[-32:]): end("unknown")
 name, _, answer = openssl("-d", ek, got[n + 16:-32]).decode("utf-8", "replace").partition(" ")
-end("unknown" if name != hashlib.sha256(m).hexdigest() else "sent" if answer == "ok" else "disguised" if answer == "Disguised" else "refused")
+end("unknown" if name != hashlib.sha256(m).hexdigest() else "sent" if answer == "ok" else "disguised" if answer == "Disguised" else "old" if "servers" in p and answer == "NotAProfile" else "refused")
 '
 
-# tv_cmd SERVER DEVICE [ADDRESS]: the code is asked for (or read from stdin), not an argument that other programs see
-tv_cmd() {
-	local name="${1:-}" dev="${2:-}" at="${3:-}" code="" stage said
-	[ -n "$name" ] && [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: vpn-sync to-tv <server> <device> [ADDRESS]"
-	device_name "$dev"
-	read_server "$name"
+# tv_ask [ADDRESS]: sets TV_AT and TV_CODE, asked for (or read from stdin): the code isn't an argument that other programs see
+tv_ask() {
+	TV_AT="${1:-}" TV_CODE=""
 	if [ -t 0 ]; then
 		info "On the TV, in the VPN Sync app: Add from Phone or Computer. It shows an address and a code."
-		[ -n "$at" ] || { printf 'address on the TV: ' >&2; IFS= read -r at || true; }
-	elif [ -z "$at" ]; then IFS= read -r at || true; fi
-	[[ "$at" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]{1,5})?$ ]] && [[ "${at%%:*}" =~ $IPV4_RE ]] || die "the address is the one on the TV, like 192.168.1.20:47800"
-	[ -z "${at#"${at%%:*}"}" ] || { [ "$((10#${at##*:}))" -ge 1 ] && [ "$((10#${at##*:}))" -le 65535 ]; } || die "the address is the one on the TV, like 192.168.1.20:47800"
+		[ -n "$TV_AT" ] || { printf 'address on the TV: ' >&2; IFS= read -r TV_AT || true; }
+	elif [ -z "$TV_AT" ]; then IFS= read -r TV_AT || true; fi
+	[[ "$TV_AT" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]{1,5})?$ ]] && [[ "${TV_AT%%:*}" =~ $IPV4_RE ]] || die "the address is the one on the TV, like 192.168.1.20:47800"
+	[ -z "${TV_AT#"${TV_AT%%:*}"}" ] || { [ "$((10#${TV_AT##*:}))" -ge 1 ] && [ "$((10#${TV_AT##*:}))" -le 65535 ]; } || die "the address is the one on the TV, like 192.168.1.20:47800"
 	[ ! -t 0 ] || printf 'code on the TV: ' >&2
-	IFS= read -r code || true
-	code=$(printf '%s' "$code" | tr -d ' \t\r-' | tr 'a-z' 'A-Z' | tr 'OIL' '011')
-	[[ "$code" =~ ^[0-9A-HJKMNP-TV-Z]{12}$ ]] || die "the code is 12 letters and digits, like 7K2M-9QXA-4TBE"
+	IFS= read -r TV_CODE || true
+	TV_CODE=$(printf '%s' "$TV_CODE" | tr -d ' \t\r-' | tr 'a-z' 'A-Z' | tr 'OIL' '011')
+	[[ "$TV_CODE" =~ ^[0-9A-HJKMNP-TV-Z]{12}$ ]] || die "the code is 12 letters and digits, like 7K2M-9QXA-4TBE"
+}
+
+# tv_failed SAID WHAT: why it didn't get there (WHAT: "profile" or "servers")
+tv_failed() {
+	case "$1" in
+		code) die "that isn't the code on the TV; look again (after 10 wrong ones the TV needs a new code)" ;;
+		none) die "no TV waits at $TV_AT: is its code still on the screen, is this Mac on the same network, and is every other VPN app on the TV off?" ;;
+		away) die "$TV_AT isn't an address on a home network" ;;
+		disguised) die "this profile has the stronger disguise, which the TV app can't use yet" ;;
+		old) die "the TV's VPN Sync is too old to manage servers; update it there first" ;;
+		refused) [ "$2" = profile ] || die "the TV didn't take the servers (a key with a passphrase, for one, can't go there)"
+			die "the TV didn't take the profile" ;;
+		openssl) die "openssl couldn't seal the $2" ;;
+		*) die "lost the connection to the TV; it isn't known whether it has the $2: look there" ;;
+	esac
+}
+
+tv_server_line() { # what a TV needs of the loaded server: TV_PY's names, in their order
+	local pin
+	pin=$(awk -v a="$S_ALIAS" '$1 == a && ($2 == "ssh-ed25519" || !p) { p = $2 " " $3; if ($2 == "ssh-ed25519") exit } END { print p }' "$KNOWN_HOSTS" 2>/dev/null)
+	[ -n "$pin" ] || die "$S_NAME's host key isn't known here yet (run: vpn-sync doctor $S_NAME)"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$S_NAME" "$S_HOST" "$S_USER" "$S_PORT" "$S_ALT" "$S_JUMP" "$S_PRIVATE_IP" "$S_LAST" "$pin" "$S_KEY"
+}
+
+# tv_servers_cmd [SERVER...]: those servers, or all, and the ones they're reached through
+tv_servers_cmd() {
+	local s all=() lines="" said i=0 have
+	server_names "$@"
+	all=("${LIST[@]}")
+	while [ $i -lt ${#all[@]} ]; do
+		load_server "${all[$i]}"; i=$((i + 1))
+		lines="$lines$(tv_server_line)"$'\n' || exit 1
+		[ -n "$S_JUMP" ] || continue
+		have=0; for s in "${all[@]}"; do [ "$s" != "$S_JUMP" ] || have=1; done
+		[ $have = 1 ] || all+=("$S_JUMP")
+	done
+	tv_ask
+	said=$(printf '%s' "$lines" | "$PYTHON" -I -c "$TV_PY" "$TV_AT" --servers 3< <(printf '%s\n' "$TV_CODE")) || said=unknown
+	[ "$said" = sent ] || tv_failed "$said" servers
+	info "on the TV now: ${all[*]}. Choose a PIN there: changes ask for it"
+}
+
+tv_cmd() { # tv_cmd SERVER DEVICE [ADDRESS]
+	if [ "${1:-}" = --servers ]; then shift; tv_servers_cmd "$@"; return; fi
+	local name="${1:-}" dev="${2:-}" stage said
+	[ -n "$name" ] && [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: vpn-sync to-tv <server> <device> [ADDRESS] | --servers [SERVER...]"
+	device_name "$dev"
+	read_server "$name"
+	tv_ask "${3:-}"
 	load_server "$name"
 	connect "" || die "can't reach $name"
 	stage=$(mktemp -d "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); chmod 700 "$stage"; STAGES+=("$stage")
 	remote "$(sudo_prefix)/usr/local/sbin/vpn-export-profiles --device $dev" </dev/null | tar xf - -C "$stage" || die "no device $dev on $name"
 	[ -s "$stage/WireGuard/$dev.conf" ] || die "$dev has no WireGuard profile on $name, and the TV app connects with WireGuard"
-	said=$("$PYTHON" -I -c "$TV_PY" "$at" "$name" "$dev" < "$stage/WireGuard/$dev.conf" 3< <(printf '%s\n' "$code")) || said=unknown
-	case "$said" in
-		sent) info "$dev is on the TV now: press Connect there" ;;
-		code) die "that isn't the code on the TV; look again (after 10 wrong ones the TV needs a new code)" ;;
-		none) die "no TV waits at $at: is its code still on the screen, is this Mac on the same network, and is every other VPN app on the TV off?" ;;
-		away) die "$at isn't an address on a home network" ;;
-		disguised) die "this profile has the stronger disguise, which the TV app can't use yet" ;;
-		refused) die "the TV didn't take the profile" ;;
-		openssl) die "openssl couldn't seal the profile" ;;
-		*) die "lost the connection to the TV; it isn't known whether it has the profile: look there" ;;
-	esac
+	said=$("$PYTHON" -I -c "$TV_PY" "$TV_AT" "$name" "$dev" < "$stage/WireGuard/$dev.conf" 3< <(printf '%s\n' "$TV_CODE")) || said=unknown
+	[ "$said" = sent ] || tv_failed "$said" profile
+	info "$dev is on the TV now: press Connect there"
 }
 
 # split_cmd SERVER DEVICE: from the profiles on the Desktop (synced first when they aren't there)
@@ -8362,6 +8414,7 @@ _vpn_sync_bash() {
 			   esac; fi ;;
 		esac ;;
 	online|doctor|usage|limits|best) COMPREPLY=( $(compgen -W "$servers --json" -- "$cur") ) ;;
+	to-tv) if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers --servers" -- "$cur") ); elif [ "$a" = --servers ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") ); elif [ "$COMP_CWORD" -eq 3 ]; then COMPREPLY=( $(compgen -W "$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)" -- "$cur") ); fi ;;
 	overview) COMPREPLY=( $(compgen -W "$servers --no-reach --no-allowance --json" -- "$cur") ) ;;
 	guest-pass)
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
@@ -8370,7 +8423,7 @@ _vpn_sync_bash() {
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
 			case "$cmd" in
-			rekey|split|to-tv|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
+			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
 			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass sites" -- "$cur") ) ;;
@@ -8518,7 +8571,8 @@ _vpn_sync() {
 		[[ $words[CURRENT-1] == (--ip|--add|--remove) ]] || compadd -a servers ;;
 	*)
 		# the rest name one server first; a server's own name starts a sync of several
-		if (( CURRENT == 3 )); then compadd -a servers; return; fi
+		if (( CURRENT == 3 )); then compadd -a servers; [[ $cmd != to-tv ]] || compadd -- --servers; return; fi
+		[[ $cmd != to-tv || $words[3] != --servers ]] || { compadd -a servers; return }
 		case $cmd in
 		rekey|split|to-tv|resume) (( CURRENT == 4 )) && _vpn_sync_devices $a ;;
 		pause) if (( CURRENT == 4 )); then _vpn_sync_devices $a; elif (( CURRENT == 5 )); then compadd -- --until-next-month; fi ;;
@@ -10965,6 +11019,7 @@ menu_home() {
 	S "How things look" "language, appearance, units, devices under their person: the app's own choices" 'tui_menu menu_prefs'
 	E "Export to other devices…" "the servers in one file for the iPhone, Android, Windows or Linux app, sealed with a passphrase" 'iphone; flags --no-key "without the Lightsail key" --airdrop "open the AirDrop window for it" --android "copy it to the Android phone on the cable" --show "show it in the Finder"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
 	E "Copy an exported file to an Android phone…" "to the Downloads of the phone on the cable; it needs adb and USB debugging" 'iphone --send; argfile FILE "The exported file: type its path or drag it here"'
+	E "Send your servers to a TV…" "to look after them from there; the VPN Sync app on the TV shows an address and a code" 'to-tv --servers'
 	E "The Mac app…" "is it running; open it; have it quit" 'app; pick "What of the Mac app?" status open quit'
 	E "Set up completion for zsh" "adds to ~/.zshrc what makes a tab complete commands, servers and devices" 'completion install'
 	E "Completion for zsh" "those lines themselves" 'completion zsh'
@@ -11382,6 +11437,7 @@ menu_entry() {
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
 	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 443, or 8443 when that is taken"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
 	E "Export it to other devices…" "this server in a file for the iPhone, Android, Windows or Linux app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
+	E "Send it to a TV…" "to look after this server from there; it takes the place of the servers on that TV" 'to-tv --servers "$SRV"'
 	E "Take VPN Sync off it…" "its tools, timers and data go; the VPNs keep running" 'server uninstall "$SRV"; lit --yes; flags --with-addons "also remove Reality and the add-ons (never OpenVPN or WireGuard)" --dry-run "only say what would go and what stays"; sure "Take VPN Sync off $SRV? Paused and capped devices are free again, and every subscription address stops working. OpenVPN, WireGuard, Reality and the add-ons keep running as they are."'
 	E "Remove it from this Mac…" "the server itself is not touched" 'server remove "$SRV"; sure "Remove $SRV from this Mac? The server itself stays as it is."'
 }
@@ -11620,6 +11676,9 @@ tui_zh() {
 	'for a lost phone: new keys on every VPN, settings kept') REPLY='手机丢失时使用：每个 VPN 都换新密钥，设置保留' ;;
 	'Send it to a TV…') REPLY='发送到电视…' ;;
 	'the VPN Sync app there shows an address and a code') REPLY='电视上的 VPN Sync 应用会显示地址和代码' ;;
+	'Send your servers to a TV…') REPLY='将服务器发送到电视…' ;;
+	'to look after them from there; the VPN Sync app on the TV shows an address and a code') REPLY='在电视上管理它们；电视上的 VPN Sync 应用会显示地址和代码' ;;
+	'to look after this server from there; it takes the place of the servers on that TV') REPLY='在电视上管理这台服务器；它会取代那台电视上已有的服务器' ;;
 	'The address on the TV, like 192.168.1.20:47800') REPLY='电视上显示的地址，例如 192.168.1.20:47800' ;;
 	'China-direct profiles') REPLY='中国直连配置文件' ;;
 	'copies that send China'\''s addresses past the VPN') REPLY='让中国的地址不经过 VPN 的副本' ;;

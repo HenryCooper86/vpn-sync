@@ -31063,12 +31063,12 @@
         }
       }
     },
-    "Good for 10 minutes, and for one profile.": {
+    "Good for 10 minutes, and once.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "10 分钟内有效，只能用于一个配置。"
+            "value": "10 分钟内有效，只能用一次。"
           }
         }
       }
@@ -31133,22 +31133,22 @@
         }
       }
     },
-    "Scan the code, or choose Send to TV for a device there.": {
+    "Scan the code, or choose Send to TV for a device there. To manage servers here: Send Servers to TV, in its Settings.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "扫描二维码，或在其中为某个设备选择“发送到电视”。"
+            "value": "扫描二维码，或在那里对设备选择“发送到电视”。要在这里管理服务器：在它的设置中选择“将服务器发送到电视”。"
           }
         }
       }
     },
-    "Send a profile to this TV": {
+    "Send to this TV": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "向这台电视发送配置"
+            "value": "发送到这台电视"
           }
         }
       }
@@ -31539,6 +31539,536 @@
           "stringUnit": {
             "state": "translated",
             "value": "在你更改之前，电视仍连接到 %@。"
+          }
+        }
+      }
+    },
+    "Your servers are on the TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的服务器已在电视上"
+          }
+        }
+      }
+    },
+    "Choose a PIN on the TV now. Anyone can look at the servers there; changing something asks for it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在请在电视上设置 PIN 码。任何人都可以在电视上查看服务器；要做更改时会询问 PIN 码。"
+          }
+        }
+      }
+    },
+    "On the TV, open VPN Sync and choose Add from Phone or Computer. It shows both. Send only to your own TV: whoever has these keys controls your servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电视上打开 VPN Sync，选择“从手机或电脑添加”，两者都会显示出来。只发送到你自己的电视：谁拿到这些密钥，谁就能控制你的服务器。"
+          }
+        }
+      }
+    },
+    "Android TV and Google TV": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android TV 和 Google TV"
+          }
+        }
+      }
+    },
+    "VPN Sync on your TV can show the servers ticked above, and with a PIN pause devices, restart and update. They take the place of the servers that are on it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上的 VPN Sync 可以显示上面勾选的服务器，并在输入 PIN 码后暂停设备、重启和更新。它们会取代电视上已有的服务器。"
+          }
+        }
+      }
+    },
+    "Send Servers to TV…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将服务器发送到电视…"
+          }
+        }
+      }
+    },
+    "To take them off again, choose Manage Servers there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要从电视上移除，请在电视上选择“管理服务器”。"
+          }
+        }
+      }
+    },
+    "What to send": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送内容"
+          }
+        }
+      }
+    },
+    "A device's profile": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备的配置"
+          }
+        }
+      }
+    },
+    "Servers to manage": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要管理的服务器"
+          }
+        }
+      }
+    },
+    "The TV gets their keys, to show how they are and to pause devices, restart and update. They take the place of the servers that are on it. One that's reached through another brings that one along.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视会得到它们的密钥，用来显示状态、暂停设备、重启和更新。它们会取代电视上已有的服务器。经由另一台服务器连接的服务器会把那一台也带上。"
+          }
+        }
+      }
+    },
+    "Pause %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停 %@？"
+          }
+        }
+      }
+    },
+    "Resume %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复 %@？"
+          }
+        }
+      }
+    },
+    "It gets internet through the VPN again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它会重新通过 VPN 上网。"
+          }
+        }
+      }
+    },
+    "This TV is that device. Its internet stops too, and to resume it from here you have to disconnect first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视就是该设备，它的网络也会停止；要在这里恢复，必须先断开连接。"
+          }
+        }
+      }
+    },
+    "It stays connected but has no internet until you resume it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它会保持连接，但在你恢复之前无法上网。"
+          }
+        }
+      }
+    },
+    "Devices can connect to it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备可以重新连接它。"
+          }
+        }
+      }
+    },
+    "This TV is connected through it, and reconnects on its own too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视也通过它连接，同样会自动重新连接。"
+          }
+        }
+      }
+    },
+    "Install the updates on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上安装更新？"
+          }
+        }
+      }
+    },
+    "Security updates and newer VPN programs. Devices may drop for a few seconds and reconnect on their own. The server isn't restarted. It can take a few minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全更新和较新的 VPN 程序。设备可能会断开几秒钟，然后自动重新连接。服务器不会重启。可能需要几分钟。"
+          }
+        }
+      }
+    },
+    "Installing updates…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装更新…"
+          }
+        }
+      }
+    },
+    "The TV's VPN Sync is too old for this. Update it there first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视上的 VPN Sync 版本太旧，不支持此功能。请先在电视上更新。"
+          }
+        }
+      }
+    },
+    "The TV didn't take the servers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视没有接受这些服务器。"
+          }
+        }
+      }
+    },
+    "The connection to the TV broke off, so it isn't known whether it has the servers. Look at the TV.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与电视的连接中断了，不确定服务器是否已送达。请查看电视。"
+          }
+        }
+      }
+    },
+    "Manage Servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理服务器"
+          }
+        }
+      }
+    },
+    "Your servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的服务器"
+          }
+        }
+      }
+    },
+    "Remove the Servers from This TV…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台电视移除服务器…"
+          }
+        }
+      }
+    },
+    "Running, CPU %lld%%, memory %lld%%, disk %lld%%": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中，CPU %1$lld%%，内存 %2$lld%%，磁盘 %3$lld%%"
+          }
+        }
+      }
+    },
+    "Running": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行中"
+          }
+        }
+      }
+    },
+    "%@ is stopped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已停止"
+          }
+        }
+      }
+    },
+    "Install Updates": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装更新"
+          }
+        }
+      }
+    },
+    "Remove from This TV…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台电视移除…"
+          }
+        }
+      }
+    },
+    "Pause Internet…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停上网…"
+          }
+        }
+      }
+    },
+    "Resume Internet…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复上网…"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除"
+          }
+        }
+      }
+    },
+    "%lld of %lld digits": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已输入 %1$lld 位，共 %2$lld 位"
+          }
+        }
+      }
+    },
+    "Too many wrong tries. Try again in %@. Forgot the PIN? Send the servers to this TV again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "错误次数过多。请在 %@后重试。忘记 PIN 码？请重新将服务器发送到这台电视。"
+          }
+        }
+      }
+    },
+    "%lld s": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 秒"
+          }
+        }
+      }
+    },
+    "%lld min": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 分钟"
+          }
+        }
+      }
+    },
+    "That isn't the PIN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PIN 码不正确。"
+          }
+        }
+      }
+    },
+    "Type the PIN to go on, or press Back to leave it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 PIN 码继续，或按返回键取消。"
+          }
+        }
+      }
+    },
+    "Choose a PIN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置 PIN 码"
+          }
+        }
+      }
+    },
+    "The same PIN again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次输入 PIN 码"
+          }
+        }
+      }
+    },
+    "%@ is on this TV.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已在这台电视上。"
+          }
+        }
+      }
+    },
+    "%lld servers are on this TV.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视上有 %lld 台服务器。"
+          }
+        }
+      }
+    },
+    "Anyone can look at them here. Changing something, such as restarting a VPN, asks for this PIN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何人都可以在这里查看。要做更改（例如重启 VPN）时会询问此 PIN 码。"
+          }
+        }
+      }
+    },
+    "Press Back to go on without: then this TV only shows them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按返回键可跳过：这台电视将只能查看。"
+          }
+        }
+      }
+    },
+    "The TV couldn't keep the PIN. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视无法保存 PIN 码。请重试。"
+          }
+        }
+      }
+    },
+    "Those weren't the same. Choose a PIN again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两次输入不一致。请重新设置 PIN 码。"
+          }
+        }
+      }
+    },
+    "Changes need a PIN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改需要 PIN 码"
+          }
+        }
+      }
+    },
+    "None was chosen on this TV. Send your servers to it again from your phone or computer: then you can choose one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电视还没有设置 PIN 码。请从手机或电脑重新发送服务器，然后即可设置。"
+          }
+        }
+      }
+    },
+    "Remove the servers from this TV?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台电视移除服务器？"
+          }
+        }
+      }
+    },
+    "The TV forgets how to manage them, and the PIN. The servers and their devices stay as they are, and so does this TV's own connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电视会忘记如何管理它们，以及 PIN 码。服务器及其设备保持不变，这台电视自己的连接也不受影响。"
           }
         }
       }

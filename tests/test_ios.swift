@@ -726,6 +726,16 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("not to another message, nor from who hasn't the code, nor nothing", [reply(made, "ok", code), reply(m, "ok", "AAAAAAAAAAAA"), Data("ok".utf8), Data()].map { TvSeal.answer(200, $0, to: m, code: code) }, [.unknown, .unknown, .unknown, .unknown])
         check("by its number", [403, 404, 500].map { TvSeal.answer($0, Data(), to: m, code: code) }, [.wrongCode, .noTV, .noTV])
         // what the command says, for the Mac
+        // servers, as the TV reads them: what isn't there is left out
+        let keys = ExportedServer(name: "Tokyo", host: "203.0.113.1", user: "ubuntu", port: 22, jump: nil, privateIP: nil, lastIP: nil, hostKey: "ssh-ed25519 AAAA", key: "SECRETKEY", altPort: 2222)
+        let ms = try! TvSeal.seal(servers: [keys], code: code)
+        let sent = (try? BackupSeal.opened(TvSeal.ask, rounds: TvSeal.rounds, ms, passphrase: code)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: [[String: Any]]] }
+        check("servers for a TV", (sent?["servers"]?.first?.keys.sorted() ?? []), ["altPort", "host", "hostKey", "key", "name", "port", "user"])
+        check("an older TV", TvSeal.answer(200, reply(ms, "NotAProfile", code), to: ms, code: code), .tooOld)
+        check("the command's words about servers", ["vpn-sync: the TV's VPN Sync is too old to manage servers; update it there first", "vpn-sync: the TV didn't take the servers (a key)"].map { TvAnswer(command: $0) }, [.tooOld, .notTaken])
+        let cfg = { (n: String, j: String?) in ServerConfig(name: n, host: "h", user: "u", port: 22, jump: j, privateIP: nil, lastIP: nil, hostKey: "k") }
+        let four = [cfg("A", "B"), cfg("B", "C"), cfg("C", "A"), cfg("D", nil)]
+        check("those they're reached through go along", [["A"], ["D"], []].map { ServerList.withJumps(Set($0), in: four).map(\.name) }, [["A", "B", "C"], ["D"], []])
         check("the command's words", ["tv is on the TV now: press Connect there", "vpn-sync: that isn't the code on the TV; look again", "vpn-sync: no TV waits at 192.168.1.20", "vpn-sync: lost the connection to the TV; it", "vpn-sync: this profile has the stronger disguise, which the TV app can't use yet", "vpn-sync: can't reach Tokyo"].map { TvAnswer(command: $0) }, [.sent, .wrongCode, .noTV, .unknown, .disguised, nil])
         // over the network
         let http = { (status: String, body: Data) in Data("HTTP/1.1 \(status)\r\nContent-Type: application/octet-stream\r\ncontent-length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + body }

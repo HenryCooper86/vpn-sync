@@ -256,9 +256,9 @@ private fun TvAdd(m: TvModel, a: TvModel.Adding) {
     when (a) {
         is TvModel.Adding.Waiting -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1.3f)) {
-                Text(tr("Send a profile to this TV"), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Send to this TV"), fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Step(1, tr("Use a phone or computer with VPN Sync, on the same network as this TV."))
-                Step(2, tr("Scan the code, or choose Send to TV for a device there."))
+                Step(2, tr("Scan the code, or choose Send to TV for a device there. To manage servers here: Send Servers to TV, in its Settings."))
                 Step(3, tr("Asked for the address and the code? Type these:"))
                 Column(Modifier.padding(start = 46.dp, top = 12.dp)) {
                     Text(a.at.at, Modifier.testTag("tv-at"), fontSize = 26.sp, fontFamily = FontFamily.Monospace)
@@ -268,7 +268,7 @@ private fun TvAdd(m: TvModel, a: TvModel.Adding) {
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 QRImage(a.at.link, maxWidth = 330.dp)
-                Text(tr("Good for 10 minutes, and for one profile."), Modifier.padding(top = 14.dp), fontSize = 15.sp, color = palette.secondary)
+                Text(tr("Good for 10 minutes, and once."), Modifier.padding(top = 14.dp), fontSize = 15.sp, color = palette.secondary)
             }
         }
         is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), if (m.on && m.chosen != a.entry) tr("The TV stays connected to %@ until you change it.", m.chosen?.server ?: "") else when (m.link) { TvLink.Connected -> tr("It's connected as %@.", a.entry.device); TvLink.Off -> tr("Ready to connect as %@.", a.entry.device); else -> tr("Connecting…") }) {

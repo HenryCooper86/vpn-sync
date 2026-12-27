@@ -252,6 +252,24 @@ a key with the remote:
 - A device with the stronger disguise can't be sent: the TV app doesn't have it yet.
 - For a TV that is sold or lost: **Replace Keys…** or **Remove Device…**, as for any device.
 
+#### Your servers on the TV
+
+The TV can also show how your servers are, and do the everyday things: pause and resume a device, restart a VPN, reboot a
+server, install its updates. Everything else stays on the phone and the computer.
+
+1. On the TV, choose **Add from Phone or Computer**.
+2. Send the servers: on the Mac **Settings → Other Devices → Send Servers to TV…**; on a phone, Windows and Linux
+   **Settings → Send Servers to TV…**, or scan the TV's QR code and choose **Servers to manage**. In a terminal:
+   `vpn-sync to-tv --servers`.
+3. On the TV, choose a PIN of 4 digits. From then on **Manage Servers** is on its first screen.
+
+- Anyone with the remote can look: at the servers, the names of the devices and their addresses. Every change asks for
+  the PIN. Connect and Disconnect never do.
+- After 5 wrong tries the TV waits a minute, and longer after each further one.
+- Forgot the PIN? Send the servers again and choose a new one. What you send always takes the place of the servers that are on the TV.
+- The TV has the servers' SSH keys then. **Manage Servers → Remove…** takes them off. If a TV with servers on it is lost
+  or stolen, give those servers new SSH keys.
+
 ### Security audit
 
 **Security** (the second tab of **Tools → Privacy & Protection…**, or `vpn-sync audit <server>`) checks SSH password and root logins, fail2ban,
@@ -827,6 +845,7 @@ vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
 vpn-sync to-tv <server> <device> [ADDRESS] its WireGuard profile, to the VPN Sync app on a TV
+vpn-sync to-tv --servers [SERVER...]      your servers (or these), to manage them from that TV
 vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | security | tools
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync reality <server> sites [HOST...] [--json]    which sites Reality could look like, tried from the server, quickest first
