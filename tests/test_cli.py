@@ -510,14 +510,15 @@ class CLI_(unittest.TestCase):
                  % (host, self.conf, name, alias or name, self.home, "LIGHTSAIL_REGION=%s\n" % region if region else "", name, extra))
         with open(self.conf + "/known_hosts", "a") as f: f.write("%s %s\n" % (alias or name, HOSTKEY % name))
 
-    def profiles(self, devices):
+    def profiles(self, devices, one=False):
+        # (packed as the server does: compressed, but not when it's asked for ONE device's)
         src = os.path.join(self.tmp.name, "src"); shutil.rmtree(src, ignore_errors=True)
         for d in ("OpenVPN", "WireGuard"): os.makedirs(os.path.join(src, d))
         for n in devices:
             self.put(src + "/OpenVPN/%s.ovpn" % n, "remote 203.0.113.1 443\n" + devices[n])
             self.put(src + "/WireGuard/%s.conf" % n, devices[n])
         tar = os.path.join(self.tmp.name, "p.tgz")
-        subprocess.run(["tar", "czf", tar, "-C", src, "."], check=True, env={"COPYFILE_DISABLE": "1", "PATH": "/usr/bin:/bin"})
+        subprocess.run(["tar", "cf" if one else "czf", tar, "-C", src, "."], check=True, env={"COPYFILE_DISABLE": "1", "PATH": "/usr/bin:/bin"})
         return [["vpn-endpoint-sync", 0, "ok\nENDPOINT=203.0.113.1\n"], ["vpn-export-profiles", 0, "@" + tar]]
 
 
@@ -6356,7 +6357,7 @@ class SendToTV(CLI_):
         return "127.0.0.1:%d" % s.server_port, got
 
     def setUp(self):
-        super().setUp(); self.server("tokyo"); self.ssh(self.profiles({"tv": "[Interface]\nPrivateKey = SECRETKEY\n"}))
+        super().setUp(); self.server("tokyo"); self.ssh(self.profiles({"tv": "[Interface]\nPrivateKey = SECRETKEY\n"}, one=True))
 
     def test_it_gets_there(self):
         at, got = self.tv(); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin="7k2m-9qxa-4tbe\n")
