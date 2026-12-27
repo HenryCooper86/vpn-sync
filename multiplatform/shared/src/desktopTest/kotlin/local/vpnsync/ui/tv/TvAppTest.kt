@@ -1,6 +1,5 @@
 package local.vpnsync.ui.tv
 
-import kotlin.time.Duration.Companion.minutes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -45,9 +44,6 @@ import local.vpnsync.tv.TvProfile
 import local.vpnsync.tv.TvSender
 import local.vpnsync.tv.TvUpdate
 
-/** These press key after key through whole pages: some take longer than the usual minute on GitHub's Linux machines. */
-internal val LONG = 5.minutes
-
 /** The TV app with nothing but a remote: arrows, OK and (on Android) Back. */
 @OptIn(ExperimentalTestApi::class)
 class TvAppTest {
@@ -74,7 +70,7 @@ class TvAppTest {
         javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", java.io.File("build/snapshots/$name.png").apply { parentFile.mkdirs() })
     }
 
-    @Test fun fromNothingToConnected() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
+    @Test fun fromNothingToConnected() = runDesktopComposeUiTest(960, 540) {
         setContent { Remote { TvApp(m) } }
         focus("tv-add"); picture("tv-welcome"); press(Key.DirectionCenter); focus("tv-cancel")
         val at = (assertNotNull(m.adding) as TvModel.Adding.Waiting).at
@@ -94,7 +90,7 @@ class TvAppTest {
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == null }; onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Not connected"); onNodeWithTag("tv-picture", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun anotherServersProfileWhileConnected() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
+    @Test fun anotherServersProfileWhileConnected() = runDesktopComposeUiTest(960, 540) {
         m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m) } }
         focus("tv-press"); press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.on }
         runOnIdle { m.add() }; waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Waiting }
@@ -105,7 +101,7 @@ class TvAppTest {
         press(Key.DirectionRight); focus("tv-connect-now"); press(Key.DirectionCenter); waitForIdle(); assertEquals("Paris", m.chosen?.server); assertTrue(m.on)
     }
 
-    @Test fun aNewVersionIsOneMoreRow() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
+    @Test fun aNewVersionIsOneMoreRow() = runDesktopComposeUiTest(960, 540) {
         val dir = java.nio.file.Files.createTempDirectory("tvupdate").toFile()
         val way = local.vpnsync.store.FakeInstall("android-tv").apply { readyAnswer = "Allow VPN Sync to install apps, then press Update again." }
         val u = TvUpdate(MemoryPrefs(), way, dir, "1.20.0", scope).also { it.newest = "1.21.0" }
@@ -117,14 +113,14 @@ class TvAppTest {
         dir.deleteRecursively()
     }
 
-    @Test fun anotherAppsVpnIsSaidBeforeACodeIsShown() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
+    @Test fun anotherAppsVpnIsSaidBeforeACodeIsShown() = runDesktopComposeUiTest(960, 540) {
         other = true; setContent { Remote { TvApp(m) } }
         focus("tv-add"); press(Key.DirectionCenter); focus("tv-again"); onNodeWithText("Another VPN app is on").assertExists()
         press(Key.DirectionCenter); focus("tv-again"); assertEquals(TvModel.Adding.OtherVpn, m.adding)
         other = false; press(Key.DirectionCenter); focus("tv-cancel"); assertTrue(m.adding is TvModel.Adding.Waiting)
     }
 
-    @Test fun everyButtonIsReachedWithArrows() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
+    @Test fun everyButtonIsReachedWithArrows() = runDesktopComposeUiTest(960, 540) {
         for (s in listOf("Tokyo", "Paris", "Osaka", "Berlin", "Oslo", "Lima", "Rome")) m.keep(TvProfile(s, "tv", CONF))
         m.choose(m.profiles[0])
         setContent { Remote { TvApp(m) } }
@@ -140,7 +136,7 @@ class TvAppTest {
         assertEquals(all.toSet(), seen)
     }
 
-    @Test fun removingAsksAndCancelIsFirst() = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
+    @Test fun removingAsksAndCancelIsFirst() = runDesktopComposeUiTest(960, 540) {
         m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m) } }
         focus("tv-press"); press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp); focus("tv-server-Tokyo/tv"); press(Key.DirectionRight); focus("tv-remove-Tokyo/tv")
         press(Key.DirectionCenter); focus("tv-remove-no"); press(Key.DirectionCenter); assertEquals(1, m.profiles.size)

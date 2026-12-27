@@ -63,7 +63,7 @@ class TvSheetsTest {
     private fun words(n: androidx.compose.ui.semantics.SemanticsNode): String { val c = n.config
         return listOfNotNull(c.getOrNull(SemanticsProperties.TestTag), c.getOrNull(SemanticsProperties.Text)?.joinToString("/") { it.text }, c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()).joinToString("|").ifEmpty { "#${n.id}" }.take(60) }
 
-    private fun walk(name: String, chinese: Boolean = false, all: Boolean = true, open: (Sheets) -> Unit) = runDesktopComposeUiTest(960, 540, testTimeout = LONG) {
+    private fun walk(name: String, chinese: Boolean = false, all: Boolean = true, open: (Sheets) -> Unit) = runDesktopComposeUiTest(960, 540) {
         if (chinese) Strings.language = Strings.Language.Chinese
         val sheets = Sheets()
         setContent {

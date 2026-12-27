@@ -145,3 +145,7 @@ val serverTools = tasks.register<Tar>("serverTools") {
 
 compose.resources { packageOfResClass = "local.vpnsync.resources" }
 tasks.configureEach { if (name != "zhStrings" && name != "serverTools" && ("Resource" in name || "resource" in name)) dependsOn(zhStrings, serverTools) }
+
+// The TV's tests press key after key through whole pages. Linux draws each step without a graphics chip there, and the
+// longest take more than the minute a test has otherwise (runComposeUiTest's own testTimeout can't make it longer).
+tasks.withType<Test>().configureEach { systemProperty("kotlinx.coroutines.test.default_timeout", "10m") }
