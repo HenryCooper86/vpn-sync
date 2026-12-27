@@ -622,7 +622,7 @@ ask_hidden() {
 	printf '%s' "$2" >&2; IFS= read -r "$1" || true
 	stty "$TTY_WAS"; TTY_WAS=""; echo >&2
 }
-cleanup() { [ -z "${ADDING:-}" ] || server_add_undo; [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; [ -z "${SYNC_LOCK:-}" ] || ! sync_mine || rm -rf "${SYNC_LOCK:?}"; }
+cleanup() { [ -z "${ADDING:-}" ] || server_add_undo; [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || one_folder_off "${BACKUPS_LOCK:?}" || true; [ -z "${SYNC_LOCK:-}" ] || ! sync_mine || one_folder_off "${SYNC_LOCK:?}" || true; }
 trap cleanup EXIT
 ensure_config_dir() {
 	mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
@@ -3566,6 +3566,17 @@ check_profiles() {
 	return 0
 }
 
+# What only one of several programs at the same moment can make. mkdir alone doesn't do: the one in Ubuntu 26.04 (uutils)
+# says to two at once that each has made the folder. A file the shell itself makes with "only if it isn't there" does.
+one_file() { ( set -C; : > "$1" ) 2>/dev/null; }
+# one_folder DIR: made, and this one's: the file "pid" in it is
+one_folder() {
+	mkdir "$1" 2>/dev/null || return 1
+	one_file "$1/pid" || { rmdir "$1" 2>/dev/null || true; return 1; }     # (somebody else's isn't empty, and stays)
+}
+# (file by file: with rm -r, what the next one puts in it at this moment could go too)
+one_folder_off() { rm -f "$1/pid" "$1/new" 2>/dev/null && rmdir "$1" 2>/dev/null; }
+
 # One sync of a server at a time, from the download until the files are in place: with two, the one that asked first could
 # put a device's old keys back over its new ones. A folder that only one can make, with who has it in it: cleanup takes it
 # away, however this ends. One that a program which died left behind is taken over.
@@ -3590,25 +3601,25 @@ sync_mine() { [ -n "$SYNC_LOCK" ] && [ "$(cat "$SYNC_LOCK/pid" 2>/dev/null)" = "
 # sync_lock: 1 when another sync goes on for too long, 2 when the folder for it can't be made
 sync_lock() {
 	local d="$CONFIG_DIR/$S_NAME.syncing" n=0 no=0 pid
-	until mkdir "$d" 2>/dev/null; do
+	# this very process: a sync runs in a subshell, which goes on when the command it belongs to is killed ($$ is that one's)
+	# shellcheck disable=SC2016
+	pid=$(exec sh -c 'echo $PPID') || return 2
+	SYNC_ME=$(sync_who "$pid")
+	until one_folder "$d"; do
 		if [ -d "$d" ]; then
 			no=0
 			if sync_dead "$d"; then
 				# one at a time takes a dead one away, and looks again first: else it could be the new one of whoever was quicker
-				if mkdir "$d.taking" 2>/dev/null; then
-					if sync_dead "$d" && rm -rf "${d:?}" 2>/dev/null; then rmdir "$d.taking" 2>/dev/null || true; continue; fi
-					rmdir "$d.taking" 2>/dev/null || true
-				else find "$d.taking" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true; fi
+				if one_file "$d.taking"; then
+					if sync_dead "$d" && one_folder_off "$d"; then rm -f "$d.taking"; continue; fi
+					rm -f "$d.taking"
+				else find "$d.taking" -maxdepth 0 -mmin +1 -exec rm -rf {} \; 2>/dev/null || true; fi
 			fi
 		else no=$((no + 1)); [ $no -le 5 ] || return 2; fi
 		n=$((n + 1)); [ $n -le "${VPNSYNC_SYNC_WAIT:-240}" ] || return 1
 		sleep 0.5
 	done
-	# this very process: a sync runs in a subshell, which goes on when the command it belongs to is killed ($$ is that one's)
-	# shellcheck disable=SC2016
-	if ! { sh -c 'echo $PPID' > "$d/new" && read -r pid < "$d/new"; } 2>/dev/null; then rm -rf "${d:?}"; return 2; fi
-	SYNC_ME=$(sync_who "$pid")
-	if ! { echo "$SYNC_ME" > "$d/new" && mv "$d/new" "$d/pid"; } 2>/dev/null; then rm -rf "${d:?}"; return 2; fi
+	if ! { echo "$SYNC_ME" > "$d/pid"; } 2>/dev/null; then one_folder_off "$d" || true; return 2; fi
 	SYNC_LOCK="$d"
 }
 
@@ -9107,18 +9118,18 @@ os.replace(new, path)
 # make. One that a program which died left behind is taken after an hour.
 BACKUPS_LOCK="$CONFIG_DIR/backups.lock" BACKUPS_LOCKED=0
 backups_lock() {
-	if mkdir "$BACKUPS_LOCK" 2>/dev/null; then BACKUPS_LOCKED=1; return 0; fi
+	if one_folder "$BACKUPS_LOCK"; then BACKUPS_LOCKED=1; return 0; fi
 	[ -n "$(find "$BACKUPS_LOCK" -maxdepth 0 -mmin +60 2>/dev/null)" ] || return 1
 	# (taken by a name of its own first: of two that find it old, one renames it. And looked at again under that
 	# name: it may be the new one of whoever was quicker, which goes back)
 	local old="$BACKUPS_LOCK.old.$$"
 	mv "$BACKUPS_LOCK" "$old" 2>/dev/null || return 1
 	if [ -z "$(find "$old" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then [ -e "$BACKUPS_LOCK" ] || mv "$old" "$BACKUPS_LOCK" 2>/dev/null || true; return 1; fi
-	rmdir "${old:?}" 2>/dev/null || true
-	mkdir "$BACKUPS_LOCK" 2>/dev/null || return 1
+	one_folder_off "${old:?}" || true
+	one_folder "$BACKUPS_LOCK" || return 1
 	BACKUPS_LOCKED=1
 }
-backups_unlock() { [ "$BACKUPS_LOCKED" = 0 ] || rmdir "${BACKUPS_LOCK:?}" 2>/dev/null || true; BACKUPS_LOCKED=0; }
+backups_unlock() { [ "$BACKUPS_LOCKED" = 0 ] || one_folder_off "${BACKUPS_LOCK:?}" || true; BACKUPS_LOCKED=0; }
 # (on a Mac a LaunchAgent; on Linux a systemd user timer, with its service next to it, when systemctl --user works)
 BACKUPS_UNIT="vpn-sync-backups"
 backups_agent_file() {

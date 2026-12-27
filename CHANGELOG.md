@@ -1,5 +1,11 @@
 # Release notes
 
+## Not released yet
+
+- `vpn-sync` on Ubuntu 26.04: syncs of one server at the same moment could still get in each other's way and stop with "another
+  sync took over" or "couldn't write". Ubuntu's new `mkdir` can tell two programs that each has made the same folder; the locks of
+  syncs and of backups no longer rely on it. Macs weren't affected.
+
 ## 1.21.0 (27 December 2026)
 
 - **Your servers on the TV**: how they are, who is connected, and the everyday actions: pause and resume a device, restart a
