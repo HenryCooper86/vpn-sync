@@ -5917,7 +5917,7 @@ class Taken(CLI_):
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
         '"ports", "open"': "compared with the first words of a command, for a shared firewall's question",
         '"server", "install"': "compared with the first words of a command, for a shared firewall's question",
@@ -5933,7 +5933,7 @@ class Taken(CLI_):
     }
     # What stands for a value the app works out.
     VALUES = {"way.rawValue": "linux", "entry": "tokyo", "way.entry": "tokyo", "holder(way)": "tokyo", "exit": "osaka", "s": "tokyo", "server": "tokyo", "srv": "tokyo", "a.server": "tokyo", "target.server": "tokyo", "old": "tokyo", "new": "kyoto", "device": "tv", "target.device": "tv",
-              "other": "osaka", "id": "hysteria2", "a.id": "hysteria2", "p.id": "xray", "kind": "ntfy", "lang": "en", "person": "Alex", 'person ?? "none"': "none", "String(p)": "2222",
+              "other": "osaka", "to.at": "192.168.1.20:47800", "id": "hysteria2", "a.id": "hysteria2", "p.id": "xray", "kind": "ntfy", "lang": "en", "person": "Alex", 'person ?? "none"': "none", "String(p)": "2222",
               "String(hours)": "12", "String(watchInterval)": "5", "String(a.used)": "1400000000000", "String(Int64(a.allowanceBytes))": "2199023255552", "String(dns)": "1", "client": "tv", 'names.joined(separator: ",")': "tv9", "what": "status", "a.vpn": "openvpn",
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "host": "www.apple.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
@@ -6006,7 +6006,6 @@ class MacApp(unittest.TestCase):
         "idle": (r"func checkIdleServers", "Idle auto-stop in the All Servers Overview: the same rule and setting (idleStopHours); the command can also look by itself, with a timer"),
         "overview": (r"struct FleetSheet", "All Servers Overview… in the Tools menu: the same list, from the same snapshots"),
         "best": (r'String\(localized: "Best Server Now"\)', "Best Server Now in the overview; the same rule, ServerRank.rank"),
-        "to-tv": (r"", "not in the app yet: Send to TV comes with the TV app's next step (docs/tv-app.md)"),
         "tui": (r"exec '.*' tui", "Tools → Open Menus in Terminal starts it"),
         "app": (r'Button\("Quit"\) \{ NSApp\.terminate\(nil\) \}', "it is the app: its Quit, and Open VPN Sync in the menu bar"),
         "web": (r"struct MenuBarPanel", "localhost web dashboard for Linux/terminal users; Mac users have the native app"),
@@ -6370,6 +6369,7 @@ class SendToTV(CLI_):
     def test_what_the_tv_says(self):
         at, got = self.tv(); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin="AAAA-AAAA-AAAA\n"); self.assertNotEqual(rc, 0); self.assertIn("isn't the code on the TV", out)
         at, _ = self.tv(answer="NotKept"); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin=self.CODE); self.assertNotEqual(rc, 0); self.assertIn("didn't take the profile", out)
+        at, _ = self.tv(answer="Disguised"); rc, out = self.run_cli("to-tv", "tokyo", "tv", at, stdin=self.CODE); self.assertNotEqual(rc, 0); self.assertIn("has the stronger disguise", out)
         # an answer that isn't the TV's: another code's, one to another message, none
         other = lambda m: self.seal(b"VPNSYNC-TV-REPLY 1\n", (hashlib.sha256(m).hexdigest() + " ok").encode(), "AAAAAAAAAAAA"); older = lambda m: self.seal(b"VPNSYNC-TV-REPLY 1\n", b"0" * 64 + b" ok")
         for r in (other, older, lambda m: b"ok"):

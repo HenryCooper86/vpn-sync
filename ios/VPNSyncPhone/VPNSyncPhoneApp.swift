@@ -40,7 +40,7 @@ struct VPNSyncPhoneApp: App {
                 .id(ObjectIdentifier(session.store))
                 .environmentObject(session)
                 .environmentObject(session.store)
-                .onOpenURL { url in store.startImport(url) }
+                .onOpenURL { url in if url.scheme?.lowercased() == "vpnsync" { store.startTV(url) } else { store.startImport(url) } }
                 .onChange(of: phase) { _, p in
                     switch p {
                     case .active: store.becameActive()
@@ -93,6 +93,7 @@ struct RootView: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
     @State private var importing = false
+    @State private var sendingToTV: TvSend?
     @EnvironmentObject var session: Session
 
     /// Locked, or in the background (what the app switcher's picture shows). Not when merely inactive: from
@@ -107,10 +108,12 @@ struct RootView: View {
         .sheet(isPresented: $importing, onDismiss: { store.pendingImport = nil }) {
             if let d = store.pendingImport { ImportSheet(data: d) }
         }
+        .sheet(item: $sendingToTV) { SendToTVSheet(server: $0.server, to: $0.to) }
         .toasts()
         // everything still scrolls; the bars aren't drawn (sheets get this from here too)
         .scrollIndicators(.never)
         .task(id: store.pendingImport != nil && !store.locked) { await showImport() }
+        .task(id: store.pendingTV != nil && !store.locked) { await showTV() }
         .onChange(of: [covered, store.locked], initial: true) { LockWindow.shared.show(covered, store) }
     }
 
@@ -118,14 +121,28 @@ struct RootView: View {
     /// close themselves for it, and this waits until they have.
     private func showImport() async {
         guard store.pendingImport != nil, !store.locked, !importing else { return }
+        if await clear() { importing = true }
+    }
+
+    private struct TvSend: Identifiable { let server: String, to: TvAddress; var id: String { to.at + to.code } }
+
+    private func showTV() async {
+        guard let to = store.pendingTV, !store.locked, let first = store.servers.first?.name, await clear() else { return }
+        store.pendingTV = nil
+        let chosen = store.prefs.string(forKey: "chosenServer").flatMap { store.live[$0] != nil ? $0 : nil }
+        sendingToTV = TvSend(server: chosen ?? first, to: to)
+    }
+
+    /// Waits until nothing is shown over the app's own view; false when it's no longer wanted.
+    private func clear() async -> Bool {
         for i in 0..<40 {
             guard let root = LockWindow.scene?.windows.first(where: { $0.windowLevel == .normal })?.rootViewController,
                   root.presentedViewController != nil else { break }
             if i == 10 { root.dismiss(animated: true) }       // a share sheet or file picker
             try? await Task.sleep(nanoseconds: 100_000_000)
-            if Task.isCancelled { return }
+            if Task.isCancelled { return false }
         }
-        importing = true
+        return true
     }
 }
 

@@ -2,6 +2,10 @@
 
 ## 1.19.2 (not released yet)
 
+- **VPN Sync for Android TV and Google TV**, a new app: it connects the TV itself, with WireGuard, and can do so whenever
+  the TV starts. No stronger disguise yet, and servers aren't managed on it yet.
+- **Send to TV…** for a device in every app (and `vpn-sync to-tv`): the profile goes straight to the TV over your own
+  network, encrypted with the code on its screen. With a phone, scan the TV's QR code.
 - Three syncs of one server at the same moment: one could stop with "another sync took over", or run beside another. Now
   they always wait for each other.
 

@@ -7694,7 +7694,7 @@ if not got.startswith(REPLY) or len(got) < n + 48: end("unknown")
 ek, mk = keys(got[n:n + 16])
 if not hmac.compare_digest(hmac.new(mk, got[:-32], hashlib.sha256).digest(), got[-32:]): end("unknown")
 name, _, answer = openssl("-d", ek, got[n + 16:-32]).decode("utf-8", "replace").partition(" ")
-end("unknown" if name != hashlib.sha256(m).hexdigest() else "sent" if answer == "ok" else "refused")
+end("unknown" if name != hashlib.sha256(m).hexdigest() else "sent" if answer == "ok" else "disguised" if answer == "Disguised" else "refused")
 '
 
 # tv_cmd SERVER DEVICE [ADDRESS]: the code is asked for (or read from stdin), not an argument that other programs see
@@ -7724,6 +7724,7 @@ tv_cmd() {
 		code) die "that isn't the code on the TV; look again (after 10 wrong ones the TV needs a new code)" ;;
 		none) die "no TV waits at $at: is its code still on the screen, is this Mac on the same network, and is every other VPN app on the TV off?" ;;
 		away) die "$at isn't an address on a home network" ;;
+		disguised) die "this profile has the stronger disguise, which the TV app can't use yet" ;;
 		refused) die "the TV didn't take the profile" ;;
 		openssl) die "openssl couldn't seal the profile" ;;
 		*) die "lost the connection to the TV; it isn't known whether it has the profile: look there" ;;

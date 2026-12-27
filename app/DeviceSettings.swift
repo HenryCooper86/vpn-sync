@@ -5,7 +5,7 @@ import AppKit
 
 /// A sheet about one device, or about a server's people.
 struct DeviceSheetTarget: Identifiable, Equatable {
-    enum Kind: String { case label, person, cap, hours, setupLink, auto, split, sites, two, people }
+    enum Kind: String { case label, person, cap, hours, setupLink, auto, split, sites, two, tv, people }
     let kind: Kind
     let server: String
     var device = ""
@@ -25,6 +25,7 @@ struct DeviceSheet: View {
         case .split: SplitSheet(server: target.server, device: target.device)
         case .sites: SitesSheet(server: target.server, device: target.device)
         case .two: TwoServersSheet(server: target.server, device: target.device)
+        case .tv: SendToTVSheet(server: target.server, device: target.device)
         case .people: PeopleSheet(server: target.server)
         }
     }
@@ -80,7 +81,7 @@ extension Model {
         Self.cliWords = (date, words, all)
         return all || words.contains(word)
     }
-    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud"]
+    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"]
     private static var cliWords: (date: Date?, words: Set<String>, all: Bool)?
 
     /// Runs a command that changes a device's settings and reads the report again. Why it failed, or nil.

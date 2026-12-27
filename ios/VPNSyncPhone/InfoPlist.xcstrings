@@ -36,6 +36,24 @@
           }
         }
       }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "Privacy - Local Network Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "To send a device's profile to VPN Sync on your TV, straight over your own network."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于把设备的配置直接通过你自己的网络发送到电视上的 VPN Sync。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

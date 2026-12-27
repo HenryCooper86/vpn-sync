@@ -41,6 +41,19 @@ before anything is decrypted) under another first line, with 200,000 rounds: the
 - The reply is sealed too, so another device that took the TV's address can't say yes in its place.
 - A message is at most 256 KB, is read within 10 seconds and one at a time.
 
+### The senders
+
+| | Where | Code |
+|---|---|---|
+| Command | `vpn-sync to-tv SERVER DEVICE [ADDRESS]`; the code is asked for or read from stdin, never an argument | `TV_PY`, `tv_cmd` in `vpn-sync` |
+| Mac | a device's **…** menu → **Send to TV…**, which runs the command | `app/SendToTVSheet.swift` |
+| iPhone | the device's page → **Send to TV…**, or the TV's QR code in the Camera | `ios/…/Model/TvSender.swift`, `Views/SendToTVViews.swift` |
+| Android, Windows, Linux | a device's menu or page; on Android also the QR code | `multiplatform/shared/…/tv/TvSender.kt`, `ui/devices/SendToTv.kt` |
+
+They take only addresses of a home network (10/8, 172.16/12, 192.168/16, 169.254/16), so a QR code that somebody else made
+can't have a profile sent over the internet. A scanned code only fills the sheet in: the person chooses the device and
+presses Send. The profile isn't written to the sender's disk (the command keeps it in its temporary folder while it runs).
+
 ## Keys
 
 The profile is in the Android Keystore's care, as the phone app's keys are (`KeystoreSecrets`), and in no backup. The TV

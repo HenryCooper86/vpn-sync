@@ -31512,6 +31512,16 @@
           }
         }
       }
+    },
+    "VPN Sync may not use your local network, where the TV is. Allow it in Settings → Privacy & Security → Local Network, then send again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 无法使用你的本地网络，而电视就在那里。请在“设置”→“隐私与安全性”→“本地网络”中允许它，然后再次发送。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
