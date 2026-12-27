@@ -255,7 +255,9 @@ a key with the remote:
 #### Your servers on the TV
 
 The TV can also show how your servers are, and do the everyday things: pause and resume a device, restart a VPN, reboot a
-server, install its updates (its security updates, newer VPN programs and VPN Sync's own tools on it). Everything else stays on the phone and the computer.
+server, install its updates (its security updates, newer VPN programs and VPN Sync's own tools on it). **Manage This
+Server…** opens everything else the other apps do: adding devices and guests, limits, people, privacy, networks, ports,
+server care.
 
 1. On the TV, choose **Add from Phone or Computer**.
 2. Send the servers: on the Mac **Settings → Other Devices → Send Servers to TV…**; on a phone, Windows and Linux
@@ -263,8 +265,14 @@ server, install its updates (its security updates, newer VPN programs and VPN Sy
    `vpn-sync to-tv --servers`.
 3. On the TV, choose a PIN of 6 digits. From then on **Manage Servers** is on its first screen.
 
-- Anyone with the remote can look: at the servers, the names of the devices and their addresses. Every change asks for
-  the PIN. Connect and Disconnect never do.
+- Anyone with the remote can look: at the servers, the names of the devices and their addresses. Changes and **Manage This
+  Server…** ask for the PIN; then it's good until you leave your servers, or for 5 minutes without pressing anything.
+  Connect and Disconnect never ask.
+- What the other apps copy, share or save is a QR code on the TV: scan it with the device that needs it. An OpenVPN
+  profile is a file and has no code; the device's setup link brings it along. Whoever sees the screen can scan the code, too.
+- In a text field, **OK** opens the keyboard and **Back** closes it.
+- Only on the phone and the computer: adding a server, import and export, backups, and stopping or starting a server at
+  its provider.
 - After 5 wrong tries the TV waits a minute, and longer after each further one.
 - Forgot the PIN? Send the servers again and choose a new one. What you send always takes the place of the servers that are on the TV.
 - The TV has the servers' SSH keys then. **Manage Servers → Remove…** takes them off, and needs no PIN. If a TV with servers on it is lost

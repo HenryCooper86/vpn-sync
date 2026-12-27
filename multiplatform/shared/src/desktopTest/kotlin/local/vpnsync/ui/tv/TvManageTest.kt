@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isFocused
@@ -123,6 +124,20 @@ class TvManageTest {
         while ("tv-reboot" !in now()) press(Key.DirectionDown)
         press(Key.DirectionCenter); focus("tv-sure-no"); picture("tvm-sure"); press(Key.DirectionCenter); focus("tv-reboot")
         now = 300_000; press(Key.DirectionCenter); focus("tv-key-5")
+    }
+
+    /** Nobody pressed anything for five minutes with a code on the screen: it goes, with all that was open. A press just before keeps it. */
+    @Test fun aCodeLeftOpenGoes() = runDesktopComposeUiTest(960, 540) {
+        pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }
+        focus("tv-add"); runOnIdle { s.enter(); s.open(TvServers.Page.Device("Tokyo", "alex-iphone")) }; focus("tv-pause"); press(Key.DirectionRight, Key.DirectionCenter); focus("tv-key-5"); type("042042")
+        waitUntil(timeoutMillis = 5_000) { "Trends" in now() }
+        var n = 0; while ("Show WireGuard QR" !in now() && n++ < 40) press(Key.DirectionDown)
+        press(Key.DirectionCenter); val code = SemanticsMatcher("a code") { c -> c.config.getOrNull(SemanticsProperties.ContentDescription)?.any { "QR code" in it } == true && c.boundsInRoot.height > 200 }
+        waitUntil("the code is there", timeoutMillis = 8_000) { onAllNodes(code).fetchSemanticsNodes().isNotEmpty() }
+        now = 299_000; press(Key.DirectionDown); now = 598_000; mainClock.advanceTimeBy(11_000); waitForIdle(); assertTrue(onAllNodes(code).fetchSemanticsNodes().isNotEmpty(), "still in use")
+        now = 599_000; mainClock.advanceTimeBy(11_000); waitForIdle()
+        assertTrue(onAllNodes(code).fetchSemanticsNodes().isEmpty(), "gone"); assertTrue(!s.unlocked); focus("tv-device-more")
+        val kept = store.profilesDir.walkTopDown().filter { it.isFile }.toList(); assertTrue(kept.isEmpty(), "left on disk: $kept")
     }
 
     /** In Chinese, to be looked at. */
