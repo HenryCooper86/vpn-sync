@@ -1,7 +1,9 @@
 // The TV app's screens (docs/tv-app.md): connect, and get a profile from a phone or computer.
 package local.vpnsync.ui.tv
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import local.vpnsync.model.formatBytes
+import local.vpnsync.resources.Res
+import local.vpnsync.resources.app_picture
 import local.vpnsync.tr
 import local.vpnsync.tv.TvCode
 import local.vpnsync.tv.TvEntry
@@ -60,6 +64,7 @@ import local.vpnsync.ui.VPNSyncTheme
 import local.vpnsync.ui.backdrop
 import local.vpnsync.ui.devices.QRImage
 import local.vpnsync.ui.palette
+import org.jetbrains.compose.resources.painterResource
 
 /** The app. It's always the dusk look: a TV in the evening is no place for a white screen. */
 @Composable
@@ -107,8 +112,11 @@ private fun TvHome(m: TvModel, remove: (TvEntry) -> Unit) {
         // left: how it is, and the one button
         Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
             val color = when (m.link) { TvLink.Connected -> palette.online; TvLink.Connecting -> palette.accentInk; TvLink.NoAnswer -> palette.warning; TvLink.Off -> palette.offline }
-            Box(Modifier.size(84.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                LucideIcon(when (m.link) { TvLink.Connected -> "shield-lock"; TvLink.NoAnswer -> "shield-alert"; TvLink.Connecting -> "refresh-cw"; TvLink.Off -> "power" }, size = 42.dp, tint = color)
+            // (the same room in every state, so nothing moves; connected, the app's own picture in a green ring)
+            Box(Modifier.size(104.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                if (m.link == TvLink.Connected)
+                    Image(painterResource(Res.drawable.app_picture), null, Modifier.fillMaxSize().border(4.dp, color, CircleShape).padding(7.dp).clip(CircleShape).testTag("tv-picture"))
+                else LucideIcon(when (m.link) { TvLink.NoAnswer -> "shield-alert"; TvLink.Connecting -> "refresh-cw"; else -> "power" }, size = 48.dp, tint = color)
             }
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                 Text(

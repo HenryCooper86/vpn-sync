@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -76,7 +78,11 @@ class TvAppTest {
         waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Got }; focus("tv-connect-now"); onNodeWithText("Tokyo is on this TV").assertExists()
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Connected }
         focus("tv-press"); onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Connected"); assertEquals(CONF, tunnel.up)
-        press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == null }; onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Not connected")
+        // connected, the app's own picture is there in place of an icon
+        onNodeWithTag("tv-picture", useUnmergedTree = true).assertExists()
+        val file = java.io.File("build/snapshots/tv-connected.png").apply { parentFile.mkdirs() }
+        javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
+        press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == null }; onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("Not connected"); onNodeWithTag("tv-picture", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun anotherAppsVpnIsSaidBeforeACodeIsShown() = runDesktopComposeUiTest(960, 540) {
