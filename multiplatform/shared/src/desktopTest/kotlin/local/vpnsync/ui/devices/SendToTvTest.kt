@@ -82,7 +82,7 @@ class SendToTvTest {
 
     @Test fun theTVGetsItsWireGuardProfileAndNothingElse() = fixture { f ->
         val got = CopyOnWriteArrayList<TvProfile>()
-        val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { got += it; TvReceiver.OK }, ended = {})
+        val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { got += it as TvProfile; TvReceiver.OK }, ended = {})
         val real = tv.start()
         try {
             val m = SendToTvModel(f.store, "Tokyo", "tv", send = { a, p -> assertEquals("192.168.1.20:47800", a.at); TvSender.send(real.copy(code = a.code), p) })

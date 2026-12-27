@@ -4,11 +4,11 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 
-/** Hands one device's profile to a TV that shows its code (docs/tv-app.md). Blocks: on a background thread. */
+/** Hands one device's profile, or servers, to a TV that shows its code (docs/tv-app.md). Blocks: on a background thread. */
 object TvSender {
-    enum class Result { Sent, NoTV, WrongCode, Disguised, NotTaken, Unknown }
+    enum class Result { Sent, NoTV, WrongCode, Disguised, NotTaken, TooOld, Unknown }
 
-    fun send(to: TvAddress, p: TvProfile, connectMs: Int = 6_000, answerMs: Long = 30_000): Result {
+    fun send(to: TvAddress, p: TvHandOver, connectMs: Int = 6_000, answerMs: Long = 30_000): Result {
         val m = TvSeal.seal(p, to.code)
         val (status, body) = try {
             Socket().use { s ->
@@ -25,6 +25,7 @@ object TvSender {
                 null -> Result.Unknown
                 TvReceiver.OK -> Result.Sent
                 WireGuardConf.Problem.Disguised.name -> Result.Disguised
+                TvReceiver.NOT_A_PROFILE -> if (p is TvServerKeys) Result.TooOld else Result.NotTaken
                 else -> Result.NotTaken
             }
             403 -> Result.WrongCode

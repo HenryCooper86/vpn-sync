@@ -17,6 +17,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import local.vpnsync.platform.Prefs
 import local.vpnsync.platform.Secrets
+import local.vpnsync.ssh.ExportedServer
 
 /** What the TV app needs of the system's VPN. The Android app has it (tvApp's WireGuardTunnel); the tests have one of their own. */
 interface TvTunnel {
@@ -57,6 +58,8 @@ class TvModel(
     private val keepAlive: (Boolean) -> Unit = {},
     /** Another app's VPN is on: Android then keeps what comes from the home network from every app it covers. */
     private val otherVpn: () -> Boolean = { false },
+    /** Keeps servers that were sent; false when the TV couldn't. */
+    private val takeServers: suspend (List<ExportedServer>) -> Boolean = { false },
 ) {
     val profiles = mutableStateListOf<TvEntry>()
     var chosen: TvEntry? by mutableStateOf(null); private set
@@ -260,12 +263,18 @@ class TvModel(
         lateinit var r: TvReceiver
         r = TvReceiver(host, taken = { p ->
             // (on the main thread, as all of this: the receiver's own waits for it)
-            val kept = kotlinx.coroutines.runBlocking(scope.coroutineContext.minusKey(Job)) { receiver === r && keep(p).also { if (it) got = TvEntry(p.server.trim().take(60), p.device.trim().take(60)) } }
+            val kept = kotlinx.coroutines.runBlocking(scope.coroutineContext.minusKey(Job)) {
+                receiver === r && when (p) {
+                    is TvProfile -> keep(p).also { if (it) got = TvEntry(p.server.trim().take(60), p.device.trim().take(60)) }
+                    is TvServerKeys -> takeServers(p.servers)
+                }
+            }
             if (kept) TvReceiver.OK else TvReceiver.NOT_KEPT
         }, ended = { why ->
             scope.launch {
                 if (receiver !== r) return@launch
                 stopAdding()
+                // (servers: their own part of the app shows what's next, TvServers.take)
                 adding = if (why == TvReceiver.End.Taken) got?.let { Adding.Got(it) } else Adding.Over
             }
         })

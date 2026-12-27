@@ -1,0 +1,140 @@
+package local.vpnsync.ui.tv
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import java.io.File
+import java.net.InetAddress
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import local.vpnsync.Strings
+import local.vpnsync.platform.MemoryPlatform
+import local.vpnsync.platform.MemoryPrefs
+import local.vpnsync.platform.MemorySecrets
+import local.vpnsync.store.Store
+import local.vpnsync.tv.CONF
+import local.vpnsync.tv.TvModel
+import local.vpnsync.tv.TvModelTest
+import local.vpnsync.tv.TvPin
+import local.vpnsync.tv.TvProfile
+import local.vpnsync.tv.TvServers
+
+/** The servers on the TV with nothing but a remote, on the made-up servers. */
+@OptIn(ExperimentalTestApi::class)
+class TvServerPagesTest {
+    init { runBlocking { Strings.load() }; Strings.language = Strings.Language.English }
+    private val scope = CoroutineScope(Job() + Dispatchers.Main)
+    private val store = Store(demo = true, platform = MemoryPlatform())
+    private val pin = TvPin(MemoryPrefs(), MemorySecrets())
+    private val m = TvModel(MemoryPrefs(), MemorySecrets(), TvModelTest.FakeTunnel(System::currentTimeMillis), scope, { InetAddress.getByName("127.0.0.1") })
+    private val s = TvServers(store, pin, { null })
+    @AfterTest fun reset() { store.end(); scope.cancel(); Strings.language = Strings.Language.System }
+
+    @Composable private fun Remote(content: @Composable () -> Unit) {
+        val focus = LocalFocusManager.current
+        val ways = mapOf(Key.DirectionUp to FocusDirection.Up, Key.DirectionDown to FocusDirection.Down, Key.DirectionLeft to FocusDirection.Left, Key.DirectionRight to FocusDirection.Right)
+        Box(Modifier.onKeyEvent { e -> ways[e.key]?.let { if (e.type == KeyEventType.KeyDown) focus.moveFocus(it); true } ?: false }) { content() }
+    }
+    private fun ComposeUiTest.press(vararg k: Any) { for (x in k.map { it as Key }) { onRoot().performKeyInput { pressKey(x) }; waitForIdle() } }
+    private fun ComposeUiTest.focused(tag: String) = runCatching { onNodeWithTag(tag).assertIsFocused() }.isSuccess
+    private fun ComposeUiTest.focus(tag: String) = waitUntil("$tag has the focus", timeoutMillis = 5_000) { focused(tag) }
+    private fun ComposeUiTest.picture(name: String) = javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File("build/snapshots/$name.png").apply { parentFile.mkdirs() })
+    private fun ComposeUiTest.type(d: String) { for (c in d) press(KEYS[c - '0']) }
+    private val KEYS = listOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+
+    @Test fun lookingAndAChange() = runDesktopComposeUiTest(960, 540) {
+        m.keep(TvProfile("Tokyo", "tv", CONF)); pin.set("0420")
+        setContent { Remote { TvApp(m, null, s) } }
+        focus("tv-press"); press(Key.DirectionRight); repeat(4) { press(Key.DirectionDown) }; focus("tv-manage"); picture("tv-home-manage")
+        press(Key.DirectionCenter); focus("tv-one-Tokyo")
+        waitUntil(timeoutMillis = 5_000) { store.live["Tokyo"]!!.health != null }; waitForIdle(); picture("tv-servers")
+        press(Key.DirectionCenter); focus("tv-vpn-openvpn"); waitUntil(timeoutMillis = 5_000) { s.extras("Tokyo").upkeep != null }; waitForIdle(); picture("tv-server")
+        press(Key.DirectionDown, Key.DirectionCenter); focus("tv-key-5"); onNodeWithText("Restart WireGuard on Tokyo?").assertExists()
+        type("99"); picture("tv-pin"); type("99")
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("tv-pin-note").assertTextEquals("That isn't the PIN.") }.isSuccess }
+        // with the digits on the screen: 0 4 2 0
+        focus("tv-key-5"); press(Key.DirectionDown, Key.DirectionDown); focus("tv-key-0"); press(Key.DirectionCenter)
+        press(Key.DirectionUp, Key.DirectionUp, Key.DirectionLeft); focus("tv-key-4"); press(Key.DirectionCenter)
+        press(Key.DirectionUp, Key.DirectionRight); focus("tv-key-2"); press(Key.DirectionCenter)
+        press(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown); focus("tv-key-0"); press(Key.DirectionCenter)
+        // back where it was asked, and it says what was done
+        focus("tv-vpn-wireguard"); waitUntil(timeoutMillis = 5_000) { store.toast != null }; assertEquals("WireGuard: restarted.", store.toast); picture("tv-done")
+    }
+
+    @Test fun devicesAndBack() = runDesktopComposeUiTest(960, 540) {
+        pin.set("0420"); setContent { Remote { TvApp(m, null, s) } }
+        focus("tv-add"); press(Key.DirectionDown); focus("tv-manage"); press(Key.DirectionCenter); focus("tv-one-Tokyo"); press(Key.DirectionCenter); focus("tv-vpn-openvpn")
+        waitUntil(timeoutMillis = 5_000) { store.live["Tokyo"]!!.let { it.usage != null && it.devices.isNotEmpty() } }; waitForIdle()
+        press(Key.DirectionRight); val names = store.live["Tokyo"]!!.allDevices.map { it.name }
+        repeat(names.size) { press(Key.DirectionDown) }; focus("tv-device-${names.last()}"); press(Key.DirectionCenter); focus("tv-pause"); picture("tv-device")
+        assertEquals(TvServers.Page.Device("Tokyo", names.last()), s.page)
+        runOnIdle { s.back() }; focus("tv-device-${names.last()}")
+        runOnIdle { s.back() }; focus("tv-one-Tokyo"); runOnIdle { s.back() }; assertNull(s.page); focus("tv-add")
+    }
+
+    @Test fun everythingOnAServersPageIsReached() = runDesktopComposeUiTest(960, 540) {
+        setContent { Remote { TvApp(m, null, s) } }; runOnIdle { s.open(TvServers.Page.One("Tokyo")) }
+        val live = store.live["Tokyo"]!!
+        waitUntil(timeoutMillis = 5_000) { live.usage != null && live.devices.isNotEmpty() && s.extras("Tokyo").upkeep != null }; focus("tv-vpn-openvpn"); waitForIdle()
+        val want = live.vpns.map { "tv-vpn-${it.first}" } + (if (s.canUpdate(s.extras("Tokyo").upkeep)) listOf("tv-updates") else emptyList()) + "tv-reboot" + live.allDevices.map { "tv-device-${it.name}" }
+        val seen = mutableSetOf<String>(); fun look() { want.firstOrNull { focused(it) }?.let { seen += it } }
+        look(); repeat(12) { press(Key.DirectionDown); look() }; picture("tv-server-end"); repeat(12) { press(Key.DirectionUp); look() }
+        press(Key.DirectionRight); look(); repeat(20) { press(Key.DirectionUp); look() }; repeat(20) { press(Key.DirectionDown); look() }
+        assertEquals(want.toSet(), seen)
+    }
+
+    @Test fun withoutAPinNothingIsChanged() = runDesktopComposeUiTest(960, 540) {
+        setContent { Remote { TvApp(m, null, s) } }; runOnIdle { s.open(TvServers.Page.One("Tokyo")) }
+        focus("tv-vpn-openvpn"); press(Key.DirectionCenter); focus("tv-no-pin"); picture("tv-no-pin"); press(Key.DirectionCenter); focus("tv-vpn-openvpn"); assertNull(store.toast)
+    }
+
+    @Test fun tooManyWrongTries() = runDesktopComposeUiTest(960, 540) {
+        pin.set("0420"); setContent { Remote { TvApp(m, null, s) } }; runOnIdle { s.open(TvServers.Page.One("Tokyo")) }
+        focus("tv-vpn-openvpn"); press(Key.DirectionCenter); focus("tv-key-5")
+        repeat(5) { n -> type("9999"); waitUntil(timeoutMillis = 5_000) { !s.checking && store.toast == null }; waitForIdle() }
+        assertTrue(pin.wait in 50..60); picture("tv-pin-wait"); type("0420"); assertIs<TvServers.Page.Ask>(s.page); assertNull(store.toast)
+        // (looked at again from the page: the wait is still there)
+        runOnIdle { s.back() }; focus("tv-vpn-openvpn"); press(Key.DirectionCenter); focus("tv-key-5"); type("0420"); assertIs<TvServers.Page.Ask>(s.page)
+    }
+
+    @Test fun choosingAPin() = runDesktopComposeUiTest(960, 540) {
+        setContent { Remote { TvApp(m, null, s) } }; runOnIdle { s.open(TvServers.Page.NewPin) }
+        focus("tv-key-5"); picture("tv-new-pin"); type("0420"); onNodeWithText("The same PIN again").assertExists(); type("0421"); onNodeWithText("Choose a PIN").assertExists()
+        assertTrue(!pin.exists); type("0420"); type("0420"); focus("tv-one-Tokyo"); assertTrue(pin.check("0420"))
+    }
+
+    @Test fun forgettingAsks() = runDesktopComposeUiTest(960, 540) {
+        setContent { Remote { TvApp(m, null, s) } }; runOnIdle { s.enter() }
+        focus("tv-one-Tokyo"); repeat(5) { press(Key.DirectionDown) }; focus("tv-forget"); press(Key.DirectionCenter); focus("tv-forget-no"); picture("tv-forget"); press(Key.DirectionCenter); focus("tv-forget")
+        press(Key.DirectionCenter); focus("tv-forget-no"); press(Key.DirectionRight); focus("tv-forget-yes"); press(Key.DirectionCenter); focus("tv-add"); assertTrue(!s.any)
+        assertTrue(runCatching { onNodeWithTag("tv-manage").assertExists() }.isFailure)
+    }
+}

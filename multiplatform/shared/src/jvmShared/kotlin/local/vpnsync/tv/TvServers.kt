@@ -1,0 +1,197 @@
+package local.vpnsync.tv
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import local.vpnsync.model.ServerUpkeep
+import local.vpnsync.model.ServiceAction
+import local.vpnsync.ssh.ExportedServer
+import local.vpnsync.store.ServerExtras
+import local.vpnsync.store.ServerLive
+import local.vpnsync.store.Store
+import local.vpnsync.store.importExported
+import local.vpnsync.store.remove
+import local.vpnsync.tr
+import local.vpnsync.ui.server.ServerActions
+import local.vpnsync.ui.server.confirmButtonTitle
+import local.vpnsync.ui.server.confirmMessage
+import local.vpnsync.ui.server.confirmTitle
+
+/** A change waiting for the PIN: what it's called, what will happen, and the doing. */
+class TvChange(val server: String, val title: String, val text: String, val button: String, val run: () -> Unit)
+
+/**
+ * The servers' part of the TV app (docs/tv-app.md): which of its screens is open, the PIN, and what may be done. What it
+ * shows and does is the phone app's [store]. All on the main thread.
+ */
+class TvServers(
+    val store: Store, val pin: TvPin,
+    /** The TV's own connection, for what to warn of. */
+    private val tv: () -> TvEntry?,
+    private val work: CoroutineDispatcher = Dispatchers.Default,
+) {
+    sealed class Page {
+        object All : Page()
+        data class One(val server: String) : Page()
+        data class Device(val server: String, val device: String) : Page()
+        class Ask(val change: TvChange, val from: Page) : Page()
+        /** Right after servers came, and only then. */
+        object NewPin : Page()
+        object Forget : Page()
+    }
+
+    /** null: the TV app's own first screen. */
+    var page: Page? by mutableStateOf(null); private set
+    /** What had the focus on the pages one came from, so that Back leads there again. */
+    val focus = mutableMapOf<Page?, String>()
+    private var front = true
+    private var live = false
+    private val extras = mutableMapOf<String, ServerExtras>()
+    private val busy = mutableMapOf<String, MutableState<String?>>()
+
+    init {
+        // (anyone may look, so nothing is locked: the PIN guards the changes)
+        store.lockEnabled = false
+        store.locked = false
+    }
+
+    val any: Boolean get() = store.servers.isNotEmpty()
+
+    fun extras(server: String): ServerExtras = extras.getOrPut(server) { ServerExtras() }
+    fun busy(server: String): MutableState<String?> = busy.getOrPut(server) { mutableStateOf(null) }
+
+    // MARK: the screens
+
+    fun open(p: Page?) { page = p; follow() }
+
+    fun back() = open(when (val p = page) {
+        is Page.One -> if (store.servers.size > 1) Page.All else null
+        is Page.Device -> Page.One(p.server)
+        is Page.Ask -> p.from
+        Page.Forget -> store.servers.singleOrNull()?.let { Page.One(it.name) } ?: Page.All
+        Page.All, Page.NewPin, null -> null
+    })
+
+    /** From the first screen: the one server there is, or all. */
+    fun enter() { if (any) open(store.servers.singleOrNull()?.let { Page.One(it.name) } ?: Page.All) }
+
+    /** The app is on the screen, or no longer: then the servers' screens close, and what was typed is gone. */
+    fun shown(yes: Boolean) {
+        front = yes
+        if (!yes) page = null
+        follow()
+    }
+
+    /** The servers are asked only while one of their screens is open. */
+    private fun follow() {
+        val now = front && page != null && page != Page.NewPin
+        if (now == live) return
+        live = now
+        if (now) store.becameActive() else store.wentToBackground()
+    }
+
+    // MARK: getting them
+
+    /**
+     * The servers a sender sent, in place of all that were here. The PIN goes with the old ones, and last: whoever sends
+     * servers may choose a new one, but not for servers they didn't send.
+     */
+    suspend fun take(sent: List<ExportedServer>): Boolean {
+        val names = sent.map { it.name }
+        if (sent.isEmpty() || names.toSet().size != names.size || sent.any { it.name.isBlank() || it.host.isBlank() || it.user.isBlank() || it.hostKey.isBlank() }) return false
+        try { store.importExported(sent) } catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
+        for (s in store.servers.toList()) if (s.name !in names) store.remove(s.name)
+        try { pin.clear() } catch (_: Exception) { return false }
+        extras.clear(); busy.clear(); focus.clear()
+        page = Page.NewPin
+        live = true          // (taking them over connects to them: not before their screens are open)
+        follow()
+        return true
+    }
+
+    /** The new PIN, typed twice; whether the TV keeps it. */
+    fun choosePin(p: String): Boolean {
+        if (page != Page.NewPin || pin.exists) return false
+        try { pin.set(p) } catch (_: Exception) { return false }
+        return true
+    }
+
+    fun forgetAll() {
+        for (s in store.servers.toList()) store.remove(s.name)
+        try { pin.clear() } catch (_: Exception) {}
+        extras.clear(); busy.clear(); focus.clear()
+        page = null
+        follow()
+    }
+
+    // MARK: changes
+
+    fun ask(c: TvChange) { if (busy(c.server).value == null) page?.let { open(Page.Ask(c, it)) } }
+
+    var checking: Boolean by mutableStateOf(false); private set
+
+    /** The PIN typed for the change on the screen: the right one does it. [said] hears whether it was. */
+    fun confirm(typed: String, said: (Boolean) -> Unit = {}) {
+        val p = page as? Page.Ask ?: return
+        if (checking) return
+        checking = true
+        store.scope.launch {
+            val right = try { withContext(work) { pin.check(typed) } } finally { checking = false }
+            // (Back was pressed, or the app left, while it was looked at: then nothing happens)
+            if (right && page === p) { open(p.from); if (busy(p.change.server).value == null) p.change.run() }
+            said(right)
+        }
+    }
+
+    fun pause(server: String, device: String, live: ServerLive, on: Boolean): TvChange {
+        val who = live.title(device)
+        val me = tv()?.let { it.server == server && it.device == device } == true
+        return TvChange(server,
+            if (on) tr("Pause %@?", who) else tr("Resume %@?", who),
+            when {
+                !on -> tr("It gets internet through the VPN again.")
+                me -> tr("This TV is that device. Its internet stops too, and to resume it from here you have to disconnect first.")
+                else -> tr("It stays connected but has no internet until you resume it.")
+            }, if (on) tr("Pause") else tr("Resume")) {
+            val b = busy(server)
+            b.value = if (on) tr("Pausing %@…", who) else tr("Resuming %@…", who)
+            store.launchChange { try { live.setPaused(device, on) } finally { b.value = null } }
+        }
+    }
+
+    /** Restart a VPN, start one that's stopped, or reboot. */
+    fun action(a: ServiceAction, live: ServerLive): TvChange {
+        val through = tv()?.server == a.server && (a.action == "reboot" || a.vpn == "wireguard")
+        val text = if (a.action == "start") tr("Devices can connect to it again.") else confirmMessage(a, store, a.server, live)
+        return TvChange(a.server,
+            if (a.action == "start") tr("Start %@ on %@?", a.vpnLabel, a.server) else confirmTitle(a, a.server),
+            if (through) text + " " + tr("This TV is connected through it, and reconnects on its own too.") else text,
+            if (a.action == "start") tr("Start") else confirmButtonTitle(a)) { ServerActions(store, a.server, live, busy(a.server)).run(a) }
+    }
+
+    /** Whether there's something [updates] would install. */
+    fun canUpdate(u: ServerUpkeep?): Boolean = u != null && ((u.security ?: 0) > 0 || u.programs.any { it.newer })
+
+    /** The security updates and the newer programs, one after the other. */
+    fun updates(server: String, u: ServerUpkeep): TvChange =
+        TvChange(server, tr("Install the updates on %@?", server),
+            tr("Security updates and newer VPN programs. Devices may drop for a few seconds and reconnect on their own. The server isn't restarted. It can take a few minutes."),
+            tr("Install")) {
+            val b = busy(server); val x = extras(server)
+            b.value = tr("Installing updates…")
+            store.launchChange {
+                try {
+                    val said = mutableListOf<String>()
+                    if ((u.security ?: 0) > 0) said += x.installSecurity(server, store)
+                    if (u.programs.any { it.newer }) said += x.updateAll(server, store)
+                    store.show(said.joinToString(" "))
+                } finally { b.value = null }
+            }
+        }
+}

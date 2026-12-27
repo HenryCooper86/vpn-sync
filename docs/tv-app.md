@@ -9,8 +9,8 @@ as the Android, Windows and Linux app (`multiplatform/tvApp`, with the screens a
 1. **Connect.** One screen: Connect, which server, whether it works, connect when the TV starts. WireGuard only.
 2. **Send to TV** from what a person already has: the `vpn-sync` command, the Android, Windows and Linux app, the Mac
    and the iPhone.
-3. **Servers on the TV:** the servers' pages of the Android app, made usable with a remote. Optional: the TV gets
-   servers' keys only when their owner sends them.
+3. **Servers on the TV:** how they are, who is connected, and the everyday actions, made for a remote. Optional: the TV
+   gets servers' keys only when their owner sends them.
 4. Later: the stronger disguise (AmneziaWG), and the VPN only for chosen apps.
 
 ## Connecting
@@ -58,8 +58,41 @@ They take only addresses of a home network (10/8, 172.16/12, 192.168/16, 169.254
 can't have a profile sent over the internet. A scanned code only fills the sheet in: the person chooses the device and
 presses Send. The profile isn't written to the sender's disk (the command keeps it in its temporary folder while it runs).
 
+## Servers on the TV
+
+Anyone in the room can look; every change asks for a PIN. Connect and Disconnect never do.
+
+| | |
+|---|---|
+| To see | each server: whether it answers, its VPNs, who is connected, traffic, updates that wait; each device: how it's connected, what it used, its limit |
+| To do | pause and resume a device, restart a VPN, reboot the server, install updates |
+| Not here | whatever needs typing or a file: adding devices and servers, limits, ports, add-ons, profiles |
+
+The screens are the TV's own (`ui/tv/TvServers.kt`); what they show and do is the phone app's `Store` and `ServerLive`. The TV
+is connected to its servers only while one of these screens is open; a change that has begun is finished all the same.
+
+### Getting them there
+
+The same code screen, port and seal as for a profile. The message has `servers` in it (what a `.vpnsync` file has for each,
+never a provider's key or token) in place of `server`, `device` and `conf`. A TV with 1.20 answers that it isn't a
+profile, and the sender then says that the TV's app needs an update.
+
+**What is sent replaces all servers on the TV.** That is what makes the PIN's reset safe, see below.
+
+### The PIN
+
+- 4 digits, chosen on the TV right after servers came, and only then. Until there is one, the TV only shows.
+- The question "Restart WireGuard on Tokyo?" and the PIN are one screen: what will happen is above the digits, and the
+  fourth right digit does it. It's asked for every change anew.
+- After 5 wrong tries it waits a minute, then twice as long after each further one, up to an hour. The tries are kept, and
+  the wait begins again when the app is started again: closing the app or changing the TV's clock doesn't shorten it.
+- Forgotten: send the servers again and choose a new one. Someone who has the remote but not the servers' keys can only
+  put servers of their own there, and yours are gone from the TV then.
+- It's kept as a PBKDF2 hash in the Keystore's care. It protects from people with the remote, not from someone who takes
+  the TV apart: a TV that is lost or sold with servers on it means new SSH keys for them.
+
 ## Keys
 
-The profile is in the Android Keystore's care, as the phone app's keys are (`KeystoreSecrets`), and in no backup. The TV
-holds its own device's profile and nothing else, so a TV that is sold or lost is one Remove (or Replace Keys) away from
-harmless.
+The profile is in the Android Keystore's care, as the phone app's keys are (`KeystoreSecrets`), and in no backup. Without
+servers sent to it, the TV holds its own device's profile and nothing else, so a TV that is sold or lost is one Remove (or
+Replace Keys) away from harmless.

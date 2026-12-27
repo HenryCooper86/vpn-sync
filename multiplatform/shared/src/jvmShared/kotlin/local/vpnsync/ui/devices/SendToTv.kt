@@ -102,6 +102,7 @@ internal class SendToTvModel(
 
     private fun said(r: TvSender.Result, a: TvAddress): String = when (r) {
         TvSender.Result.Sent -> ""
+        TvSender.Result.TooOld -> tr("The TV's VPN Sync is too old for this. Update it there first.")
         TvSender.Result.NoTV -> listOfNotNull(
             tr("No TV answered at %@. Its code must still be on the screen, both must be on the same network, and any other VPN app on the TV must be off.", a.at),
             if (store.vpnOn()) tr("A VPN is on here too: turn it off while you send.") else null,

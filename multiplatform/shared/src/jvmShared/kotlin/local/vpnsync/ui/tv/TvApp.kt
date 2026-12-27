@@ -59,6 +59,7 @@ import local.vpnsync.tv.TvEntry
 import local.vpnsync.tv.TvLink
 import local.vpnsync.tv.TvModel
 import local.vpnsync.tv.TvNote
+import local.vpnsync.tv.TvServers
 import local.vpnsync.tv.TvUpdate
 import local.vpnsync.ui.BackPress
 import local.vpnsync.ui.LucideIcon
@@ -70,18 +71,22 @@ import org.jetbrains.compose.resources.painterResource
 
 /** The app. It's always the dusk look: a TV in the evening is no place for a white screen. */
 @Composable
-fun TvApp(m: TvModel, update: TvUpdate? = null) {
+fun TvApp(m: TvModel, update: TvUpdate? = null, servers: TvServers? = null) {
     VPNSyncTheme(darkTheme = true) {
         Surface(Modifier.fillMaxSize().backdrop(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
             var removing by remember { mutableStateOf<TvEntry?>(null) }
             val adding = m.adding
             val gone = removing
+            val page = servers?.page
+            // (gone or never sent: no button)
+            val manage = servers?.takeIf { it.any }?.let { s -> { s.enter() } }
             TvScreen {
                 when {
                     adding != null -> { BackPress { m.stopAdding() }; TvAdd(m, adding) }
+                    servers != null && page != null -> TvServerPages(servers, page)
                     gone != null -> { BackPress { removing = null }; TvRemove(gone, { m.remove(gone); removing = null }, { removing = null }) }
-                    m.profiles.isEmpty() -> TvWelcome(m, update)
-                    else -> TvHome(m, update) { removing = it }
+                    m.profiles.isEmpty() -> TvWelcome(m, update, manage)
+                    else -> TvHome(m, update, manage) { removing = it }
                 }
             }
         }
@@ -90,7 +95,7 @@ fun TvApp(m: TvModel, update: TvUpdate? = null) {
 
 /** The focus starts on what's most likely wanted, so one press of OK does it. */
 @Composable
-private fun first(key: Any? = Unit): FocusRequester {
+internal fun first(key: Any? = Unit): FocusRequester {
     val f = remember { FocusRequester() }
     // (the button that was pressed is going, and takes the focus with it: asked for until it's there)
     LaunchedEffect(key) { repeat(20) { withFrameNanos { }; if (runCatching { f.requestFocus() }.getOrDefault(false)) return@LaunchedEffect } }
@@ -103,18 +108,19 @@ private fun AppPicture(ring: Color, modifier: Modifier) =
     Image(painterResource(Res.drawable.app_picture), null, modifier.border(4.dp, ring, CircleShape).padding(7.dp).clip(CircleShape).testTag("tv-picture"))
 
 @Composable
-private fun TvWelcome(m: TvModel, update: TvUpdate?) {
+private fun TvWelcome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         AppPicture(palette.accentInk, Modifier.size(112.dp))
         Text(tr("Put this TV on your VPN"), Modifier.padding(top = 20.dp), fontSize = 38.sp, fontWeight = FontWeight.Bold)
         Text(tr("Your phone or computer sends the TV its own profile. Nothing to type here."), Modifier.padding(top = 10.dp, bottom = 28.dp), fontSize = 19.sp, color = palette.secondary)
         TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.focusRequester(first()).testTag("tv-add"), main = true, size = 22)
+        if (manage != null) TvButton(tr("Manage Servers"), "server", manage, Modifier.padding(top = 14.dp).testTag("tv-manage"), size = 20)
         if (update != null) TvUpdateRow(update, Modifier.padding(top = 22.dp).width(560.dp))
     }
 }
 
 @Composable
-private fun TvHome(m: TvModel, update: TvUpdate?, remove: (TvEntry) -> Unit) {
+private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove: (TvEntry) -> Unit) {
     val chosen = m.chosen ?: return
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
         // left: how it is, and the one button
@@ -171,6 +177,7 @@ private fun TvHome(m: TvModel, update: TvUpdate?, remove: (TvEntry) -> Unit) {
                 Text(if (m.atStart) tr("On") else tr("Off"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = if (m.atStart && !focused) palette.online else LocalContentColor.current)
             }
             TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.padding(top = 10.dp).fillMaxWidth().testTag("tv-add"))
+            if (manage != null) TvButton(tr("Manage Servers"), "server", manage, Modifier.padding(top = 10.dp).fillMaxWidth().testTag("tv-manage"))
             if (update != null) TvUpdateRow(update, Modifier.padding(top = 10.dp).fillMaxWidth())
         }
     }
@@ -291,7 +298,7 @@ private fun Step(n: Int, text: String) = Row(Modifier.padding(top = 18.dp), hori
 }
 
 @Composable
-private fun Message(icon: String, tint: Color, title: String, text: String, button: @Composable () -> Unit) {
+internal fun Message(icon: String, tint: Color, title: String, text: String, button: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         LucideIcon(icon, size = 72.dp, tint = tint)
         Text(title, Modifier.padding(top = 20.dp), fontSize = 36.sp, fontWeight = FontWeight.Bold)
