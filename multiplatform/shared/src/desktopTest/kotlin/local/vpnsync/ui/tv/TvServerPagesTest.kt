@@ -1,5 +1,8 @@
 package local.vpnsync.ui.tv
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import local.vpnsync.tv.TvWork
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -88,6 +91,25 @@ class TvServerPagesTest {
         press(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown); focus("tv-key-0"); press(Key.DirectionCenter); picture("tv-pin-four"); type("42")
         // back where it was asked, and it says what was done
         focus("tv-vpn-wireguard"); waitUntil(timeoutMillis = 5_000) { store.toast != null }; assertEquals("WireGuard: restarted.", store.toast); picture("tv-done")
+    }
+
+    /** While updates are installed: every part, on a page that can be left, and what came of it stays until it was read. */
+    @Test fun howFarTheUpdatesAre() = runDesktopComposeUiTest(960, 540) {
+        for (zh in listOf(false, true)) {
+            if (zh) Strings.language = Strings.Language.Chinese else { pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }; focus("tv-add") }
+            val n = if (zh) "tv-zh-work" else "tv-work"
+            val w = TvWork("Tokyo", listOf("Server tools", "Security updates", "Xray (Reality)", "sing-box (Hysteria2)").map { local.vpnsync.tr(it) }) { 84_000 }
+            val gates = List(4) { CompletableDeferred<String>() }
+            runOnIdle { s.works["Tokyo"] = w; s.enter(); s.open(TvServers.Page.One("Tokyo")); s.open(TvServers.Page.Work("Tokyo")) }
+            scope.launch { gates.forEachIndexed { i, g -> w.step(i) { t -> if (i == 0) t.now = { "Installing helper packages (expect, qrencode, python3, vnstat)" }; g.await() } }; w.ended = true }
+            focus("tv-work-close"); picture("$n-1"); gates[0].complete("The server tools on Tokyo are now 1.22.0."); waitUntil(timeoutMillis = 5_000) { w.at == 2 }; waitForIdle(); picture("$n-2")
+            press(Key.DirectionCenter); focus(if (zh) "tv-updates" else "tv-vpn-openvpn"); picture("$n-row"); onNodeWithTag("tv-updates").assertExists()
+            while (!focused("tv-updates")) press(Key.DirectionDown); press(Key.DirectionCenter); focus("tv-work-close")
+            gates[1].complete("3 security updates installed. The server needs a restart to finish."); gates[2].complete("Xray (Reality) is now 26.11.9.")
+            if (zh) gates[3].complete("sing-box (Hysteria2) is now 1.14.7.") else gates[3].completeExceptionally(local.vpnsync.model.StoreError.Failed("sing-box wasn't updated"))
+            waitUntil(timeoutMillis = 5_000) { w.ended }; waitForIdle(); focus("tv-work-close"); picture("$n-end"); assertEquals(zh, w.allDone)
+            press(Key.DirectionCenter); focus("tv-updates"); assertEquals(null, s.works["Tokyo"])
+        }
     }
 
     /** Android gives the focus to what is drawn first, which is the button below the list: the list opens on its first server all the same. */

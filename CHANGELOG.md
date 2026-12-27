@@ -8,6 +8,8 @@
 - **The PIN once**, not for every change: it's good until you leave your servers, or for 5 minutes without pressing anything.
   Then what is open closes. Meanwhile the TV's screen can't be captured, as a device's private key may be on it.
 - What the other apps copy or share is a **QR code** on the TV.
+- **Install Updates** on the TV shows how far it is: every part, what it's at and for how long. You can leave the page and come
+  back to it, and what came of it stays there until you have read it.
 - On the TV, **Your servers** could open with **Remove the Servers…** selected. It opens on the first server now.
 - On Windows, Linux and Android, a keyboard no longer presses what's on a page while it is working on something, and a profile that
   was still coming when a device's page closed isn't kept any more.

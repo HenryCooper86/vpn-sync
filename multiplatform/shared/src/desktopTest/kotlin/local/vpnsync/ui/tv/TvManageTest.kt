@@ -164,6 +164,13 @@ class TvManageTest {
         val d = local.vpnsync.ui.devices.openDevice(sheets, store, "Tokyo", "alex-iphone", live); runOnIdle { d.start() }; waitUntil(timeoutMillis = 5_000) { d.files.isNotEmpty() }; assertTrue(files().isNotEmpty()); runOnIdle { d.closed() }; assertTrue(files().isEmpty())
     }
 
+    /** What is being done is said above the part one is in, for as long as it takes. */
+    @Test fun whatIsBeingDone() = runDesktopComposeUiTest(960, 540) {
+        enter(); while (!now().startsWith("tv-part-Health")) press(Key.DirectionDown); Thread.sleep(300); mainClock.advanceTimeBy(300); waitForIdle()
+        onNodeWithTag("tv-doing").assertDoesNotExist(); runOnIdle { s.busy("Tokyo").value = "Installing security updates…" }; waitForIdle(); onNodeWithTag("tv-doing").assertExists(); picture("tvm-doing")
+        runOnIdle { s.busy("Tokyo").value = null }; waitForIdle(); onNodeWithTag("tv-doing").assertDoesNotExist()
+    }
+
     /** In Chinese, to be looked at. */
     @Test fun inChinese() = runDesktopComposeUiTest(960, 540) {
         Strings.language = Strings.Language.Chinese; enter()

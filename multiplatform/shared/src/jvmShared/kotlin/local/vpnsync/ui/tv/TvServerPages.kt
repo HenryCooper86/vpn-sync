@@ -1,6 +1,7 @@
 // The servers on the TV (docs/tv-app.md): how they are, who is connected, and the everyday actions behind the PIN.
 package local.vpnsync.ui.tv
 
+import local.vpnsync.tv.TvWork
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -97,6 +98,7 @@ internal fun TvServerPages(s: TvServers, page: TvServers.Page) {
             is TvServers.Page.One -> s.store.live[page.server]?.let { One(s, page, it) } ?: LaunchedEffect(page) { s.open(null) }
             is TvServers.Page.Device -> s.store.live[page.server]?.let { Device(s, page, it) } ?: LaunchedEffect(page) { s.open(null) }
             is TvServers.Page.Manage -> s.store.live[page.server]?.let { TvManage(s, page, it) } ?: LaunchedEffect(page) { s.open(null) }
+            is TvServers.Page.Work -> s.works[page.server]?.let { Work(s, page, it) } ?: LaunchedEffect(page) { if (s.page == page) s.back() }
             is TvServers.Page.Ask -> if (s.unlocked) Sure(s, page.change) else if (s.pin.exists) Ask(s, page.change) else NoPin(s)
             TvServers.Page.NewPin -> NewPin(s)
             TvServers.Page.Forget -> Forget(s)
@@ -201,7 +203,8 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
     LaunchedEffect(live.link == ServerLive.Link.Live, live.upkeep?.summary) { if (live.link == ServerLive.Link.Live) x.loadUpkeep(name, s.store) }
     val u = ServerUpkeep.newest(live.upkeep, live.upkeepTime, x.upkeep, x.upkeepTime)
     val devices = live.allDevices
-    val updates = u != null && s.canUpdate(u)
+    val work = s.works[name]
+    val updates = work != null || u != null && s.canUpdate(u)
     val only = s.store.servers.size == 1
     // (what had the focus may be gone, such as Install Updates once they're installed: then the first one has it)
     val start = LocalStart.current
@@ -212,7 +215,7 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
     val waits = live.link is ServerLive.Link.Retrying
     Column(Modifier.fillMaxSize()) {
         val speed = live.history.lastOrNull()?.takeIf { live.link == ServerLive.Link.Live }?.let { "   ↓ ${formatRate(it.down)}   ↑ ${formatRate(it.up)}" } ?: ""
-        Header(name, busy ?: (state(live) + speed), "tv-one-state", if (busy != null) palette.accentInk else if (waits) palette.warning else palette.secondary, lead = { LinkDot(live, 16.dp) }) {
+        Header(name, busy ?: (state(live) + speed), "tv-one-state", if (busy != null) palette.accentInk else if (waits) palette.warning else palette.secondary, lead = { if (busy != null) TvSpinner(20.dp) else LinkDot(live, 16.dp) }) {
             live.health?.takeIf { live.link == ServerLive.Link.Live }?.let { h ->
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { Load(tr("CPU"), h.cpu / 100.0); Load(tr("Memory"), h.memFraction); Load(tr("Disk"), h.diskFraction) }
             }
@@ -237,7 +240,14 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
                     key("manage") {
                         Item(s, page, "tv-more", live.vpns.isEmpty() && devices.isEmpty(), { s.manage(name) }) { focused -> LucideIcon("settings", size = 22.dp); TvName(tr("Manage This Server…")); TvEnd("chevron-right", focused) }
                     }
-                    if (u != null && updates) key("updates") {
+                    if (work != null) key("updates") {
+                        Item(s, page, "tv-updates", false, { s.open(TvServers.Page.Work(name)) }) { focused ->
+                            if (!work.ended) TvSpinner(22.dp) else LucideIcon(if (work.allDone) "circle-check" else "triangle-alert", size = 22.dp, tint = if (work.allDone) palette.online else palette.warning)
+                            TvName(if (!work.ended) tr("Installing Updates") else if (work.allDone) tr("Updates Installed") else tr("Not everything was installed"))
+                            if (!work.ended) Text(tr("%lld of %lld", work.at, work.steps.size), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            TvEnd("chevron-right", focused)
+                        }
+                    } else if (u != null && updates) key("updates") {
                         Item(s, page, "tv-updates", false, { s.ask(s.updates(name, u)) }) { focused ->
                             LucideIcon("arrow-up", size = 22.dp)
                             TvName(tr("Install Updates"))
@@ -278,6 +288,45 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
                 }
             }
         }
+    }
+}
+
+/** The updates of a server while they're installed: every part with what it's at and how long it takes, and what came of it at the end. */
+@Composable
+private fun Work(s: TvServers, page: TvServers.Page.Work, w: TvWork) {
+    // (the time goes on by itself)
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(w.ended) { while (!w.ended) { delay(1000); tick++ } }
+    Column(Modifier.fillMaxSize()) {
+        Header(if (!w.ended) tr("Updating %@", page.server) else if (w.allDone) tr("%@ is up to date", page.server) else tr("Not everything was installed"),
+            if (!w.ended) tr("Step %lld of %lld. You can leave this page. Keep the TV on until it's done.", w.at, w.steps.size) else if (w.allDone) tr("All updates are installed.") else tr("Below is what went wrong. You can try again."),
+            "tv-work-state")
+        val scroll = rememberScrollState()
+        TvGroup(null, Modifier.weight(1f, fill = false)) {
+            Column(Modifier.fades({ scroll.canScrollBackward }, { scroll.canScrollForward }).verticalScroll(scroll)) {
+                for ((i, t) in w.steps.withIndex()) Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 9.dp).alpha(if (t.state == TvWork.State.Waits) 0.6f else 1f).semantics(mergeDescendants = true) {}.testTag("tv-step-$i"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                        when (t.state) {
+                            TvWork.State.Works -> TvSpinner(24.dp)
+                            TvWork.State.Done -> LucideIcon("circle-check", size = 24.dp, tint = palette.online)
+                            TvWork.State.Failed -> LucideIcon("triangle-alert", size = 24.dp, tint = palette.warning)
+                            TvWork.State.Waits -> Box(Modifier.size(18.dp).border(2.dp, palette.secondary, CircleShape))
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(t.name, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val note = if (t.state == TvWork.State.Works) t.now() else t.note
+                        if (note != null) Text(note, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = if (t.state == TvWork.State.Failed) palette.warning else palette.secondary)
+                    }
+                    Text(when (t.state) {
+                        TvWork.State.Waits -> if (w.ended) tr("Not installed") else tr("Waiting")
+                        else -> { tick; "%d:%02d".format(t.seconds / 60, t.seconds % 60) }
+                    }, fontSize = 17.sp, color = palette.secondary)
+                }
+            }
+        }
+        TvButton(if (w.ended) tr("Done") else tr("Leave It Running"), if (w.ended) "check" else null, { s.back() }, kept(s, page, "tv-work-close", true).padding(top = 18.dp).widthIn(min = 220.dp).heightIn(min = 56.dp), main = w.ended)
     }
 }
 

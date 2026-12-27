@@ -72,6 +72,10 @@ Anyone in the room can look; changes need a PIN. Connect and Disconnect never do
 The screens are the TV's own (`ui/tv/TvServerPages.kt`); what they show and do is the phone app's `Store` and `ServerLive`. The TV
 is connected to its servers only while one of these screens is open; a change that has begun is finished all the same.
 
+**Install Updates** has a page of its own (`TvWork`): each part with a tick, a spinner or "Waiting", its time, and what the
+installer says it's at. The server gives no percentage, so none is made up. The page can be left, the row on the server's page
+says how far it is, and the result stays until it was looked at.
+
 ### The other apps' pages, with a remote
 
 **Manage This Server…** has the parts of a server at the left and the chosen one at the right (`ui/tv/TvManage.kt`). What's in

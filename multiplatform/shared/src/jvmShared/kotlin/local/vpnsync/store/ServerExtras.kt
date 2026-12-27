@@ -69,14 +69,16 @@ class ServerExtras {
     }
 
     /** Updates one program. Returns what to say. */
-    suspend fun update(id: String, server: String, store: Store): String {
-        val text = try {
+    suspend fun update(id: String, server: String, store: Store): String =
+        try { updateNow(id, server, store) } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e) }
+
+    /** The same; throws when it wasn't updated. */
+    suspend fun updateNow(id: String, server: String, store: Store): String {
+        try {
             val out = store.newTool(server, "vpn-update", "apply", shellQuoted(id), timeout = 300)
             val new = updatedPrograms(out).map { tr("%@ is now %@.", programName(it.id), it.version) }
-            if (new.isEmpty()) tr("Nothing newer to install.") else new.joinToString(" ")
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e) }
-        loadUpkeep(server, store)
-        return text
+            return if (new.isEmpty()) tr("Nothing newer to install.") else new.joinToString(" ")
+        } finally { loadUpkeep(server, store) }
     }
 
     /** Updates every program with a newer version, one after the other. Returns what to say. */
@@ -90,14 +92,16 @@ class ServerExtras {
     }
 
     /** Installs the server's security updates now. Returns what to say. */
-    suspend fun installSecurity(server: String, store: Store): String {
-        val text = try {
+    suspend fun installSecurity(server: String, store: Store): String =
+        try { securityNow(server, store) } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e) }
+
+    /** The same; throws when they weren't installed. */
+    suspend fun securityNow(server: String, store: Store): String {
+        try {
             // (minutes on a small server; it goes on by itself when the connection is lost)
             val out = store.newTool(server, "vpn-update", "security", timeout = 1800)
-            SecurityInstall.parse(out)?.text ?: tr("The security updates are installed.")
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { said(e) }
-        loadUpkeep(server, store)
-        return text
+            return SecurityInstall.parse(out)?.text ?: tr("The security updates are installed.")
+        } finally { loadUpkeep(server, store) }
     }
 
     private fun programName(id: String): String = upkeep?.programs?.firstOrNull { it.id == id }?.name ?: id

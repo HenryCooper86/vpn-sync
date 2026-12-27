@@ -139,14 +139,19 @@ class TvServersTest {
             c.respond = { cmd, stdin -> stdin?.decodeToString()?.takeIf { cmd.endsWith("bash -s") && "STARTED" in it }?.let { scripts += it; ok(Regex("STARTED [0-9a-f]{16}").find(it)!!.value + "\n") } }
             c.linesFor = { _, cmd -> if ("/follow " in cmd) end else null }
             s.ask(s.updates("Tokyo", old)); s.confirm("042042")
-            assertEquals("Updating the server tools on Tokyo…", s.doing("Tokyo")); assertTrue("--no-openvpn --no-wireguard" in scripts.single())
+            assertEquals(TvServers.Page.Work("Tokyo"), s.page, "how far it is"); val w = s.works["Tokyo"]!!; assertEquals(listOf("Server tools"), w.steps.map { it.name }); assertEquals(TvWork.State.Works, w.steps[0].state)
+            end.trySend("|==> Installing vpn-sync tools"); assertEquals("Installing vpn-sync tools", w.steps[0].now()); now += 65_000; assertEquals(65, w.steps[0].seconds)
+            assertEquals("Installing updates…", s.doing("Tokyo")); assertTrue("--no-openvpn --no-wireguard" in scripts.single())
             // one thing at a time
-            s.ask(s.updates("Tokyo", old)); assertEquals(TvServers.Page.One("Tokyo"), s.page)
+            s.back(); assertEquals(TvServers.Page.One("Tokyo"), s.page); assertTrue(s.works["Tokyo"] === w); s.ask(s.updates("Tokyo", old)); assertEquals(TvServers.Page.One("Tokyo"), s.page)
             end.trySend("=RC 0"); end.close()
             assertEquals("The server tools on Tokyo are now ${ServerTools.version}.", fx.store.toast); assertNull(s.doing("Tokyo")); assertTrue(commands.none { "vpn-update security" in it || "vpn-update apply" in it })
+            // not looked at yet: it stays to be read, and goes once it was
+            assertTrue(w.ended && w.allDone); s.open(TvServers.Page.Work("Tokyo")); s.back(); assertNull(s.works["Tokyo"])
             // it fails: that's said, and nothing more is installed
             end = Channel(Channel.UNLIMITED); s.ask(s.updates("Tokyo", all)); s.confirm("042042"); end.trySend("|no space left"); end.trySend("=RC 1"); end.close()
-            assertEquals("The install failed on Tokyo. no space left", fx.store.toast); assertNull(s.doing("Tokyo")); assertTrue(commands.none { "vpn-update security" in it })
+            val f = s.works["Tokyo"]!!; assertEquals("The install failed on Tokyo. no space left", f.steps[0].note); assertEquals(listOf(TvWork.State.Failed, TvWork.State.Waits), f.steps.map { it.state }); assertTrue(f.ended && !f.allDone)
+            assertEquals("The server tools on Tokyo are now ${ServerTools.version}.", fx.store.toast, "read on its page, not said twice"); s.back(); assertNull(s.doing("Tokyo")); assertTrue(commands.none { "vpn-update security" in it })
             // other servers come meanwhile: it's no longer followed, now or at the next start
             end = Channel(Channel.UNLIMITED); s.ask(s.updates("Tokyo", old)); s.confirm("042042"); assertTrue(fx.platform.prefs.string("setup.Tokyo") != null)
             take("Tokyo"); assertNull(fx.platform.prefs.string("setup.Tokyo")); assertNull(s.doing("Tokyo"))

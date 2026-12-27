@@ -3,6 +3,15 @@
 // is new there is here too. The PIN was typed before any of it is shown.
 package local.vpnsync.ui.tv
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -127,7 +136,11 @@ internal fun TvManage(s: TvServers, page: TvServers.Page.Manage, live: ServerLiv
                     LaunchedEffect(Unit) { delay(250); there = true }
                     Box(Modifier.weight(1f).fillMaxHeight().testTag("tv-part")) {
                         if (there) ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.3.em)) {
-                            RemoteScroll(active = within && !sheets.covered, Modifier.fillMaxSize(), spacing = 14.dp) { Part(s, page, live) }
+                            Column(Modifier.fillMaxSize()) {
+                                // what's being done, where one looks: the button that began it is only off meanwhile
+                                s.doing(page.server)?.let { Doing(it) }
+                                RemoteScroll(active = within && !sheets.covered, Modifier.weight(1f).fillMaxWidth(), spacing = 14.dp) { Part(s, page, live) }
+                            }
                         }
                     }
                 }
@@ -140,6 +153,15 @@ internal fun TvManage(s: TvServers, page: TvServers.Page.Manage, live: ServerLiv
             }
         }
     }
+}
+
+@Composable
+private fun Doing(what: String) = Row(
+    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(palette.accent).padding(horizontal = 16.dp, vertical = 11.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("tv-doing"),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    CompositionLocalProvider(LocalContentColor provides Color.White) { TvSpinner(20.dp) }
+    Text(what, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

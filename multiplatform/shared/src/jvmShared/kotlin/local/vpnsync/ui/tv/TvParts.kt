@@ -5,6 +5,7 @@
 // the remote is. Nothing moves or grows, so names and numbers stay in their columns.
 package local.vpnsync.ui.tv
 
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -151,3 +152,7 @@ internal val FOCUS_INK = Color(0xFF16142D)
 internal fun TvScreen(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.padding(horizontal = 48.dp, vertical = 27.dp)) { WithRoom(content) }
 }
+
+/** Something is going on: in the colour of the words beside it, so it's seen on white too. */
+@Composable
+internal fun TvSpinner(size: Dp) = CircularProgressIndicator(Modifier.size(size), strokeWidth = 3.dp, color = LocalContentColor.current, trackColor = LocalContentColor.current.copy(alpha = 0.22f))
