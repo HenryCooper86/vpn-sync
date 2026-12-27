@@ -87,7 +87,11 @@ internal fun TvServerPages(s: TvServers, page: TvServers.Page) {
     BackPress { s.back() }
     LaunchedEffect(s.unlocked) { while (s.unlocked) { delay(10_000); s.lockIfLeft() } }
     val start = remember(page) { Start(s.focus[page]) }
-    CompositionLocalProvider(LocalStart provides start) { Box(Modifier.fillMaxSize().onPreviewKeyEvent { s.touched(); false }) {
+    CompositionLocalProvider(LocalStart provides start) { Box(Modifier.fillMaxSize().onPreviewKeyEvent {
+        s.touched()
+        // (the time was over with this key: what is still drawn doesn't get it, nor anything else of a page that is gone)
+        s.page != page
+    }) {
         when (page) {
             TvServers.Page.All -> All(s)
             is TvServers.Page.One -> s.store.live[page.server]?.let { One(s, page, it) } ?: LaunchedEffect(page) { s.open(null) }

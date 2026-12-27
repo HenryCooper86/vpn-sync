@@ -1,5 +1,8 @@
 package local.vpnsync.tvapp
 
+import local.vpnsync.platform.MemoryPrefs
+import android.view.WindowManager.LayoutParams
+import androidx.compose.runtime.LaunchedEffect
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -49,7 +52,7 @@ object Tv {
     /** The made-up servers, for pictures and tests: debug builds, `--ez demo true`. Their PIN is 042042. */
     var demo = false
         // (Android's word that the TV has started comes before the activity, and has made one with the real ones)
-        set(on) { if (on != field) made = null; field = on }
+        set(on) { if (on != field && made != null) { servers.store.end(); made = null }; field = on }
 
     fun model(context: Context): TvModel = made ?: run {
         val app = context.applicationContext
@@ -60,7 +63,7 @@ object Tv {
         val store = Store(demo = demo, platform = platform, appVersion = { "" })
         store.vpnOn = { made?.on == true }
         servers = TvServers(store, if (demo) TvPin(MemorySecrets()).apply { set("042042") } else TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
-        TvModel(platform.prefs, platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
+        TvModel(if (demo) MemoryPrefs() else platform.prefs, if (demo) MemorySecrets() else platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
             otherVpn = { otherVpn(app) }, takeServers = { servers.take(it) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
@@ -115,7 +118,12 @@ class TvActivity : FragmentActivity() {
         Strings.systemIsChinese = resources.configuration.locales[0].language == "zh"
         val ready = mutableStateOf(false)
         lifecycleScope.launch { Tv.words(); ready.value = true }
-        setContent { if (ready.value) TvApp(m, Tv.update, Tv.servers) }
+        setContent {
+            // while everything is open a private key may be on the screen, as a code: in no screenshot, recording or list of recent apps
+            val secret = Tv.servers.unlocked && !Tv.demo
+            LaunchedEffect(secret) { if (secret) window.addFlags(LayoutParams.FLAG_SECURE) else window.clearFlags(LayoutParams.FLAG_SECURE) }
+            if (ready.value) TvApp(m, Tv.update, Tv.servers)
+        }
         Tv.resume(this)
     }
 

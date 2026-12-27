@@ -3,6 +3,7 @@
 // menus, questions and sheets are in the app's one window, each with the focus to itself.
 package local.vpnsync.ui
 
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -108,22 +109,22 @@ internal val REMOTE_EDGES = PaddingValues(horizontal = 38.4.dp, vertical = 21.6.
 
 /** [content] as large as it has to be on a TV, with [LocalRemote] set. */
 @Composable
-internal fun ForRemote(content: @Composable () -> Unit) {
+internal fun ForRemote(heard: (PlatformTextInputMethodRequest) -> PlatformTextInputMethodRequest = { it }, content: @Composable () -> Unit) {
     val d = LocalDensity.current
-    CompositionLocalProvider(LocalRemote provides true, LocalDensity provides Density(d.density * LARGER, d.fontScale)) { KeyboardOnOk(content) }
+    CompositionLocalProvider(LocalRemote provides true, LocalDensity provides Density(d.density * LARGER, d.fontScale)) { KeyboardOnOk(heard, content) }
 }
 
 /** The keyboard comes when OK is pressed in a field, not when the arrows only pass it: it covers the page, and has the arrows to itself. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun KeyboardOnOk(content: @Composable () -> Unit) {
+private fun KeyboardOnOk(heard: (PlatformTextInputMethodRequest) -> PlatformTextInputMethodRequest, content: @Composable () -> Unit) {
     val waits = remember { arrayOfNulls<CompletableDeferred<Unit>>(1) }
     val asks = remember {
         PlatformTextInputInterceptor { request, next ->
             val ok = CompletableDeferred<Unit>()
             waits[0] = ok
             // (until the field is left)
-            try { ok.await(); next.startInputMethod(request) } finally { if (waits[0] === ok) waits[0] = null }
+            try { ok.await(); next.startInputMethod(heard(request)) } finally { if (waits[0] === ok) waits[0] = null }
         }
     }
     InterceptPlatformTextInput(asks) {

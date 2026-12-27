@@ -113,7 +113,7 @@ private fun TvPart.title(live: ServerLive) = when (this) {
 @Composable
 internal fun TvManage(s: TvServers, page: TvServers.Page.Manage, live: ServerLive) {
     val sheets = remember(page) { Sheets() }
-    ForRemote {
+    ForRemote({ s.store.platform.heard(it) { s.touched() } }) {
         SheetHost(sheets) {
             val rail = remember(page) { FocusRequester() }
             // Right goes into the part, to where one was in it; Left and Back lead to the list of them, and from there Back leads out

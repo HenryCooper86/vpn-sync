@@ -102,6 +102,22 @@ class TvServersTest {
         s.enter(); s.manage("Tokyo"); s.yes(); s.confirm("042042"); assertIs<TvServers.Page.Ask>(s.page); assertFalse(s.unlocked)
     }
 
+    /** What takes long doesn't keep everything open: the PIN is needed again after five minutes, and the work goes on. */
+    @Test fun lockedAlsoWhileItWorks() {
+        take("Tokyo"); s.choosePin("042042"); s.enter(); s.manage("Tokyo"); s.confirm("042042"); assertIs<TvServers.Page.Manage>(s.page)
+        s.busy("Tokyo").value = "Installing updates…"; now += 300_000; s.lockIfLeft()
+        assertFalse(s.unlocked); assertEquals(TvServers.Page.One("Tokyo"), s.page); assertEquals("Installing updates…", s.doing("Tokyo"))
+        // and with the PIN the pages open all the same; another change waits
+        s.manage("Tokyo"); s.confirm("042042"); assertIs<TvServers.Page.Manage>(s.page)
+        s.back(); s.ask(s.action(ServiceAction("Tokyo", "openvpn", "restart"), fx.store.live["Tokyo"]!!)); assertEquals(TvServers.Page.One("Tokyo"), s.page)
+    }
+
+    /** Another server of the same name shows nothing of the old one's. */
+    @Test fun aNewServerOfTheSameNameIsNew() {
+        take("Tokyo"); val old = fx.store.live["Tokyo"]!!; fx.platform.prefs.setString("devices.Tokyo", "[\"old-phone\"]")
+        take("Tokyo"); assertTrue(old !== fx.store.live["Tokyo"]); assertNull(fx.platform.prefs.string("devices.Tokyo")); assertEquals(1, fx.store.live.size)
+    }
+
     /** What the other apps' pages began here goes by the server's name too. */
     @Test fun whatWasBegunOnItsPagesEndsWithItsServer() {
         take("Tokyo"); s.choosePin("042042"); s.enter(); var after = false

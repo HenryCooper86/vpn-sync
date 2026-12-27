@@ -242,6 +242,8 @@ class Store(
         private set
 
     /** Where a device's profiles are downloaded to (cleared at start and in the background: they hold private keys). */
+    /** Whose files are in [profilesDir]: the device page that is open. */
+    internal var profilesOf: Any? = null
     val profilesDir: File get() = File(demoDir ?: platform.cacheDir, "profiles")
 
     init {

@@ -1,5 +1,11 @@
 package local.vpnsync.platform
 
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.KeyEvent
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.ExperimentalComposeUiApi
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
@@ -38,6 +44,16 @@ class AndroidPlatform(context: Context, val bridge: ActivityBridge = ActivityBri
 
     override val os = "android"
     override val tv = kind == "android-tv"
+    @OptIn(ExperimentalComposeUiApi::class)
+    override fun heard(request: PlatformTextInputMethodRequest, typed: () -> Unit) = object : PlatformTextInputMethodRequest {
+        override fun createInputConnection(outAttributes: EditorInfo): InputConnection = object : InputConnectionWrapper(request.createInputConnection(outAttributes), true) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean { typed(); return super.commitText(text, newCursorPosition) }
+            override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean { typed(); return super.setComposingText(text, newCursorPosition) }
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean { typed(); return super.deleteSurroundingText(beforeLength, afterLength) }
+            override fun setSelection(start: Int, end: Int): Boolean { typed(); return super.setSelection(start, end) }
+            override fun sendKeyEvent(event: KeyEvent?): Boolean { typed(); return super.sendKeyEvent(event) }
+        }
+    }
     override val dataDir: File = app.filesDir
     override val cacheDir: File = app.cacheDir
     override val prefs: Prefs = JsonFilePrefs(File(app.filesDir, "prefs.json"))

@@ -132,6 +132,14 @@ fun Store.remove(name: String) {
     save()
 }
 
+/** Another server got [name]: nothing of the one before it stays, not its devices, traffic or ports. Its key and address are already the new one's. */
+internal fun Store.startAfresh(name: String) {
+    dropLive(name)
+    for (k in Kept.perServer) prefs.remove(k + name)
+    reachLog(name).file.delete()
+    addLive(name)
+}
+
 // MARK: a server added by hand
 
 /**

@@ -3,6 +3,8 @@
 // desktopMain); the tests use MemoryPlatform.
 package local.vpnsync.platform
 
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.ExperimentalComposeUiApi
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import local.vpnsync.tr
@@ -60,6 +62,9 @@ interface Platform {
     val os: String
     /** Used with a remote, from across the room: nothing to paste or share to there (Android TV; [os] is "android"). */
     val tv: Boolean get() = false
+    /** [request] all the same, but [typed] hears of every letter: a keyboard on the screen has the keys to itself (Android TV). */
+    @OptIn(ExperimentalComposeUiApi::class)
+    fun heard(request: PlatformTextInputMethodRequest, typed: () -> Unit): PlatformTextInputMethodRequest = request
     /** The app's own folders (created). */
     val dataDir: File
     val cacheDir: File

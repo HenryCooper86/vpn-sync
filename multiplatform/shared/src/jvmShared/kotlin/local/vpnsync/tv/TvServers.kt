@@ -1,5 +1,6 @@
 package local.vpnsync.tv
 
+import local.vpnsync.store.startAfresh
 import local.vpnsync.store.ServerCare
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -32,8 +33,8 @@ import local.vpnsync.ui.server.confirmButtonTitle
 import local.vpnsync.ui.server.confirmMessage
 import local.vpnsync.ui.server.confirmTitle
 
-/** A change waiting for the PIN: what it's called, what will happen, and the doing. */
-class TvChange(val server: String, val title: String, val text: String, val button: String, val run: () -> Job?)
+/** A change waiting for the PIN: what it's called, what will happen, and the doing. [opens]: it only opens pages, also while something is being done. */
+class TvChange(val server: String, val title: String, val text: String, val button: String, val opens: Boolean = false, val run: () -> Job?)
 
 /** The parts of [TvServers.Page.Manage], in the order they're listed. */
 enum class TvPart { Devices, Traffic, Activity, Health, Ports, Care, Server, All }
@@ -107,10 +108,10 @@ class TvServers(
     /** A key was pressed on the servers' screens. (One that comes too late is asked for the PIN like any other.) */
     fun touched() { lockIfLeft(); pressed = clock() }
 
-    /** Left alone for [LEFT]: the PIN is needed again. Not while something is being done here: then somebody waits for it. */
+    /** Left alone for [LEFT]: the PIN is needed again. (What is being done goes on, and the server's own page says so.) */
     fun lockIfLeft() {
         val p = page
-        if (!unlocked || clock() - pressed < LEFT || (p is Page.Manage && doing(p.server) != null)) return
+        if (!unlocked || clock() - pressed < LEFT) return
         unlocked = false
         if (p is Page.Manage) open(p.from)
     }
@@ -123,7 +124,7 @@ class TvServers(
         lockIfLeft()
         if (unlocked) return open(to)
         pin.look()
-        open(Page.Ask(TvChange(server, tr("Manage %@", server), tr("Devices, limits, traffic, updates and the rest. The PIN is good until you leave your servers, or for 5 minutes without pressing anything."), tr("Go On")) { open(to); null }, from))
+        open(Page.Ask(TvChange(server, tr("Manage %@", server), tr("Devices, limits, traffic, updates and the rest. The PIN is good until you leave your servers, or for 5 minutes without pressing anything."), tr("Go On"), opens = true) { open(to); null }, from))
     }
 
     fun back() = open(when (val p = page) {
@@ -165,6 +166,8 @@ class TvServers(
         stopChanges()
         try { store.importExported(sent) } catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
         for (s in store.servers.toList()) if (s.name !in names) store.remove(s.name)
+        // (one of the same name isn't the same server: nothing of the old one's devices and traffic)
+        for (n in names) store.startAfresh(n)
         pin.clear()
         extras.clear(); care.clear(); busy.clear(); focus.clear()
         page = Page.NewPin
@@ -231,7 +234,7 @@ class TvServers(
 
     private fun go(p: Page.Ask) {
         open(p.from)
-        if (doing(p.change.server) == null) p.change.run()?.let { j -> running += j; j.invokeOnCompletion { store.scope.launch { running -= j } } }
+        if (p.change.opens || doing(p.change.server) == null) p.change.run()?.let { j -> running += j; j.invokeOnCompletion { store.scope.launch { running -= j } } }
     }
 
     fun pause(server: String, device: String, live: ServerLive, on: Boolean): TvChange {

@@ -140,6 +140,30 @@ class TvManageTest {
         val kept = store.profilesDir.walkTopDown().filter { it.isFile }.toList(); assertTrue(kept.isEmpty(), "left on disk: $kept")
     }
 
+    /** The key that comes when the time is over does nothing on the page that is still drawn, however quick. */
+    @Test fun aKeyThatComesTooLate() = runDesktopComposeUiTest(960, 540) {
+        pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }
+        focus("tv-add"); runOnIdle { s.enter(); s.open(TvServers.Page.Device("Tokyo", "alex-iphone")) }; focus("tv-pause"); press(Key.DirectionRight, Key.DirectionCenter); focus("tv-key-5"); type("042042")
+        waitUntil(timeoutMillis = 5_000) { "Trends" in now() }; press(Key.DirectionDown); assertTrue("Pause Internet" in now(), now())
+        now = 300_000; onRoot().performKeyInput { keyDown(Key.DirectionCenter); keyUp(Key.DirectionCenter) }; waitForIdle()
+        Thread.sleep(300); waitForIdle(); assertTrue("paused" !in (store.toast ?: ""), "${store.toast}"); assertTrue(!s.unlocked); focus("tv-device-more")
+    }
+
+    /** Closed while its files are still coming: none is left on the disk. */
+    @Test fun filesThatComeTooLate() = runDesktopComposeUiTest(960, 540) {
+        pin.set("042042"); setContent { Remote { TvApp(m, null, s) } }
+        focus("tv-add"); runOnIdle { s.enter(); s.open(TvServers.Page.Device("Tokyo", "alex-iphone")) }; focus("tv-pause")
+        val sheets = local.vpnsync.ui.Sheets(); val live = store.live["Tokyo"]!!
+        fun files() = store.profilesDir.walkTopDown().filter { it.isFile }.toList()
+        repeat(12) { i ->
+            val d = local.vpnsync.ui.devices.openDevice(sheets, store, "Tokyo", "alex-iphone", live)
+            runOnIdle { d.start() }; Thread.sleep(i * 3L); runOnIdle { d.closed(); if (i % 2 == 0) d.load() }; Thread.sleep(80); waitForIdle(); Thread.sleep(40); waitForIdle()
+            assertTrue(files().isEmpty(), "after ${i * 3} ms: ${files()}")
+        }
+        // open it has them
+        val d = local.vpnsync.ui.devices.openDevice(sheets, store, "Tokyo", "alex-iphone", live); runOnIdle { d.start() }; waitUntil(timeoutMillis = 5_000) { d.files.isNotEmpty() }; assertTrue(files().isNotEmpty()); runOnIdle { d.closed() }; assertTrue(files().isEmpty())
+    }
+
     /** In Chinese, to be looked at. */
     @Test fun inChinese() = runDesktopComposeUiTest(960, 540) {
         Strings.language = Strings.Language.Chinese; enter()

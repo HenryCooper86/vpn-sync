@@ -2,6 +2,7 @@
 // subscription address and setup link, Replace Keys, Lost Device and Remove (DeviceSheet in DeviceViews.swift).
 package local.vpnsync.ui.devices
 
+import kotlinx.coroutines.Job
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,7 +60,7 @@ import local.vpnsync.ui.traffic.TrendsCard
 internal fun openDevice(sheets: Sheets, store: Store, server: String, device: String, live: ServerLive): DeviceSheetModel {
     val m = DeviceSheetModel(sheets, store, server, device, live)
     // the profile files hold private keys: they are deleted when the sheet closes, not when its content is composed again
-    m.me = sheets.open(live.title(device), onClose = { Profiles.clear(store.profilesDir) }) { DeviceSheetContent(m) }
+    m.me = sheets.open(live.title(device), onClose = { m.closed() }) { DeviceSheetContent(m) }
     return m
 }
 
@@ -73,26 +74,39 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
     val sub = DeviceSubscription()
     val setup = DeviceSetupLink()
     private var started = false
+    private var closed = false
+    private var loading: Job? = null
+
+    /** What's still on its way isn't fetched or written any more. */
+    fun closed() {
+        closed = true
+        loading?.cancel()
+        if (store.profilesOf == null || store.profilesOf === this) { Profiles.clear(store.profilesDir); store.profilesOf = null }
+    }
+
+    /** Fetches the files, and what [then] does, for as long as the page is open. */
+    fun load(then: suspend () -> Unit = {}): Job? = if (closed) null else store.launchWork { loadFiles(); then() }.also { loading = it }
 
     /** Loads what the sheet shows, once: the profiles, the subscription address and the setup link. */
     fun start() {
         if (started) return
         started = true
-        store.launchWork { loadAll() }
+        load { loadSubscription() }
     }
 
-    suspend fun loadAll() {
-        started = true
-        loadFiles()
-        loadSubscription()
-    }
+    suspend fun loadAll() { started = true; load { loadSubscription() }?.join() }
 
-    suspend fun loadFiles() {
+    private suspend fun loadFiles() {
+        store.profilesOf = this
         loadingFiles = true; filesError = null
         try { files = Profiles.fetch(device, server, store) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { filesError = said(e) }
-        finally { loadingFiles = false }
+        finally {
+            loadingFiles = false
+            // (a file that was being written as the page closed is there only now)
+            if (closed && (store.profilesOf == null || store.profilesOf === this)) { Profiles.clear(store.profilesDir); store.profilesOf = null }
+        }
     }
 
     suspend fun loadSubscription() {
@@ -146,9 +160,8 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
                 }
                 files = emptyList()
                 // (the new profiles hold keys: not on this device while the app is away or locked)
-                store.awaitFront()
-                loadFiles()
-                loadSubscription()
+                if (!closed) store.awaitFront()
+                load { loadSubscription() }?.join()
             } finally { rekeying = false }
         }
     }
@@ -178,7 +191,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
     val ready = !store.inBackground && !store.locked
     LaunchedEffect(ready) {
         if (!ready) { wasAway = true; return@LaunchedEffect }
-        if (wasAway && !m.loadingFiles && !m.rekeying && (m.files.isEmpty() || m.files.any { !it.url.exists() })) store.launchWork { m.loadFiles() }
+        if (wasAway && !m.loadingFiles && !m.rekeying && (m.files.isEmpty() || m.files.any { !it.url.exists() })) m.load()
         wasAway = false
     }
     BusyOverlay(m.busy || m.rekeying) {
