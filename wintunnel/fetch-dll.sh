@@ -16,7 +16,9 @@ is() { [[ "$(sum "$1")" == "$2" ]] || { echo "$1 isn't the one that was checked:
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 curl -fsSL --retry 3 -m 300 -o "$tmp/nt.zip" "$NT_URL"
 is "$tmp/nt.zip" "$NT_SHA256"
-unzip -q "$tmp/nt.zip" "wireguard-nt/bin/$arch/wireguard.dll" wireguard-nt/LICENSE.txt -d "$tmp"
+files=("wireguard-nt/bin/$arch/wireguard.dll" wireguard-nt/LICENSE.txt)
+if command -v unzip > /dev/null; then unzip -q "$tmp/nt.zip" "${files[@]}" -d "$tmp"
+else (cd "$tmp" && "${SYSTEMROOT:-}/System32/tar.exe" -xf nt.zip "${files[@]}"); fi # (Windows' own reads zip; Git's bash there has no unzip)
 # (what the program itself compares with, before it installs or loads it)
 is "$tmp/wireguard-nt/bin/$arch/wireguard.dll" "$(sed -n "s/.*dllSHA256$arch *= *\"\([0-9a-f]*\)\".*/\1/p" dll.go)"
 cmp "$tmp/wireguard-nt/LICENSE.txt" wireguard-dll-LICENSE.txt || { echo "the driver's licence is another one now" >&2; exit 1; }
