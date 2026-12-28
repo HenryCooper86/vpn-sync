@@ -15,7 +15,7 @@
 
 VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一切都只发生在你的设备和你自己的服务器之间。一共有三类机器：
 
-- **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。
+- **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。把服务器发送给 Android TV 之后，电视也能管理它们。
 - **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
 - **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。
 
@@ -26,6 +26,7 @@ flowchart LR
         term["终端（Mac 或 Linux）"] --> cli
         phone["iPhone 和 iPad 应用"]
         kmp["Android、Windows 和 Linux 应用"]
+        tv["Android TV 应用"]
     end
     subgraph server["你的每台服务器"]
         tools["服务器工具<br/>/usr/local/sbin/vpn-*"]
@@ -37,6 +38,7 @@ flowchart LR
     cli -- "SSH" --> tools
     phone -- "SSH" --> tools
     kmp -- "SSH" --> tools
+    tv -- "SSH" --> tools
     devices["使用普通 VPN 应用的设备"] -- "VPN 流量" --> vpns
     devices -- "HTTPS：订阅、<br/>设置页面、设备自己的页面" --> sub
 ```
@@ -51,7 +53,8 @@ flowchart LR
 | `app/` | Mac 应用：一个窗口和一个菜单栏面板。它做的每件事都是运行 `vpn-sync` 命令 | SwiftUI |
 | `ios/` | iPhone 和 iPad 应用，自带 SSH 客户端（`ios/VPNSyncPhone/SSH/`，基于 swift-nio-ssh） | SwiftUI |
 | `shared/` | Mac 应用、iPhone 应用和演示共用的 Swift 代码：服务器工具输出的解析器、云服务商 API、加密的导出文件、中英文字符串 | Swift |
-| `multiplatform/` | Android、Windows 和 Linux 应用，同一套代码，自带 SSH 客户端（sshj） | Kotlin, Compose Multiplatform |
+| `multiplatform/` | Android、Windows 和 Linux 应用以及 Android TV 应用，同一套代码（`shared/`、`androidApp/`、`desktopApp/`、`tvApp/`），自带 SSH 客户端（sshj） | Kotlin, Compose Multiplatform |
+| `homegate/` | 让这台 Mac 充当“访问家里”中家里那一端的程序 | Go |
 | `server/` | 所有要放到服务器上的东西：`install.sh`、`bin/` 里的工具、`lib/` 里的库、`addons/` 里的附加组件、`systemd/` 里的 systemd 单元 | bash, Python |
 | `install-mac.sh`, `install-linux.sh` | 把命令和服务器安装包放到这台电脑上，并构建 Mac 应用 | bash |
 | `packaging/` | Homebrew 的 formula 和 cask | Ruby |
@@ -72,7 +75,7 @@ flowchart LR
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
 ```
-TOOLS	1.16.0
+TOOLS	1.22.0
 UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
@@ -126,7 +129,7 @@ flowchart LR
     c --> rep["vpn-report collect"] --> n["vpn-notify check<br/>ntfy、Telegram、Webhook"]
 ```
 
-- 统计数据在 `/var/lib/vpn-sync/usage/`：每天一个文件（`day-YYYY-MM-DD.tsv`），每小时一个，每台设备每小时一个，另有 `seen.tsv`（设备上次用的是哪种 VPN，从什么时候开始）。小时文件 2 天后删除，日文件 400 天后删除。
+- 统计数据在 `/var/lib/vpn-sync/usage/`：每天一个文件（`day-YYYY-MM-DD.tsv`），每小时一个，每台设备每小时一个，另有 `seen.tsv`（设备上次用的是哪种 VPN，从什么时候开始）。小时文件 2 天后删除，日文件 400 天后删除。`vpn-usage history` 把日文件加总：每一天，以及每台设备的每个月。应用据此算出趋势（`UsageHistory`），Swift、Kotlin 和命令三处算法相同（`tests/parity/history.txt`）。
 - 限额按天或按月，按设备或按人员（其所有设备之和），超过时提醒或暂停。最后一天、上网时段（最多 7 条规则，按所有者的时区）和手动暂停的工作方式相同。每次运行都重新计算，顺序是：手动暂停、最后一天、限额、上网时段。
 - 暂停不会吊销任何东西：设备的 VPN 地址会被放进 `VPNSYNC-BLOCK` 链丢弃，这条链在 `FORWARD` 中排第一，IPv4 和 IPv6 都是如此。在 Reality 和 sing-box 附加组件上，设备会从运行中的配置里移除，直到恢复。
 - 限速是 WireGuard 和 OpenVPN 上的 `tc` policer。
@@ -168,7 +171,7 @@ sequenceDiagram
 - **选择网站**（`vpn-sub sites`）：写在一台设备的订阅的 Clash 配置里的规则，由 `lib/subrender.py` 生成。
 - **自动连接：** `vpn-sub invite --auto` 生成一个设置页面，其中有给 WireGuard 应用的描述文件，按需连接的规则写在里面（`lib/subauto.py`）。设备何时连接，不由服务器决定。
 - **我受到保护了吗？** 只在应用里、在设备上运行：向两个公共服务询问它们看到的地址，并查出访问 DNS 服务器走的是哪个网络接口。
-- **云服务商：** 应用向 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云查询服务器的地址、流量额度和防火墙，也可以创建、停止和启动服务器。VPN Sync 只会移除它自己添加的防火墙规则。
+- **云服务商：** 应用向 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云查询服务器的地址、流量额度和防火墙，也可以停止和启动服务器；Mac 应用和命令还可以创建和删除服务器。VPN Sync 只会移除它自己添加的防火墙规则。
 
 ## 安全模型
 
@@ -182,7 +185,8 @@ sequenceDiagram
 | 订阅令牌 | 需要时向服务器询问 | 同左 | 同左 | 同左 | `/etc/vpn-sync/sub/tokens.tsv`（仅 root） |
 | 设备的 VPN 密钥 | 在你同步到桌面的配置文件里 | 显示时从服务器读取 | 同左 | 同左 | 在每个 VPN 的配置里 |
 
-- **应用会上锁：** iPhone 上用 Face ID，Android 上用生物识别提示。
+- **应用会上锁：** Mac 上用触控 ID 或密码，iPhone 上用 Face ID，Android 上用生物识别提示，Windows 上用 Windows Hello。电视在更改前会询问 PIN 码。
+- **电视**把自己的配置，以及发送给它的服务器的 SSH 密钥，保存在应用的私有存储里，由 Android Keystore 加密保护；它不会拿到云密钥。
 - **主机密钥会被固定**，在添加服务器时完成；密钥变化会阻止所有连接，直到你信任新的密钥（**Fetch New Host Key…**）。iPhone 从 Mac 的导出里得到固定好的密钥；Android 和桌面应用在第一次连接时显示指纹并固定它。
 - **iPhone 导出**用口令加密（AES-GCM），口令只显示一次。从 Mac 应用导出时，只有你勾选了才带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认带上已保存的，加 `--no-key` 则不带。
 - **一个机密能打开什么：** 订阅地址或设置链接会把 VPN 交给持有它的人；设备页面的地址只显示该设备的用量，别的什么都没有；本地的 `vpn-sync web` 面板只监听 127.0.0.1，并且带一个每次启动都会更新的密钥。
@@ -213,18 +217,19 @@ flowchart LR
 |---|---|---|
 | `server` | Ubuntu | ShellCheck；Python 测试（订阅、报告、提醒、计数器、网页面板、文档、版本）；在一次性的 Docker 容器里测试服务器工具，使用真实的 WireGuard、OpenVPN、iptables 和 `tc` |
 | `linux` | Ubuntu | 命令（`tests/test_cli.py`，用替身代替 ssh、云和钥匙串）以及 Linux 安装 |
-| `mac` | macOS | 再测一遍命令、共享的 Swift、iPhone 应用的逻辑、为 Apple 芯片和 Intel 构建的 Mac 应用、为模拟器构建的 iPhone 应用，以及用最旧的受支持 Xcode 构建 |
+| `mac` | macOS | 再测一遍命令、共享的 Swift、iPhone 应用的逻辑、为 Apple 芯片和 Intel 构建的 Mac 应用、为模拟器构建的 iPhone 应用、用最旧的受支持 Xcode 构建、“访问家里”的 Go 辅助程序，以及发布签名脚本 |
 | `mac-controls (1)`–`(4)` | macOS | 在虚构的服务器上逐个按下 Mac 应用自己的按钮（`tests/app-buttons.txt`）：每个按钮必须恰好运行它那一行写明的命令，菜单也必须一样 |
-| `multiplatform` | Ubuntu | Kotlin 测试、Android 应用和桌面应用 |
+| `multiplatform` | Ubuntu | Kotlin 测试、Android 应用、电视应用和桌面应用 |
 | `desktop` | Ubuntu, Windows | 打包、安装并启动桌面应用（`.msi`、`.deb`、`.rpm`、`.tar.gz`） |
 | `real` | Ubuntu | 每周或按需运行：在 Debian、Ubuntu、AlmaLinux、Rocky、Fedora 和 CentOS Stream 上真实安装，真实的 Reality、AmneziaWG、AdGuard 和证书 |
 
-**版本**在 `app/Info.plist`（Mac 应用；安卓和桌面应用也从这里取版本）、iPhone 项目的 `MARKETING_VERSION`、`vpn-sync` 的 `VPN_SYNC_VERSION` 行（命令）和 `server/lib/VERSION`（服务器工具，也在 `shared/ServerTools.swift` 和 `ServerTools.kt` 里）。`tests/test_version.py` 让它们保持一致：Mac 应用和命令的版本相同，服务器工具与 `ServerTools.swift` 一致，应用与服务器工具的主版本号和次版本号相同、并且不比它旧，`CHANGELOG.md` 里每个版本都有一节。
+**版本**在 `app/Info.plist`（Mac 应用；安卓、电视和桌面应用也从这里取版本）、iPhone 项目的 `MARKETING_VERSION`、`vpn-sync` 的 `VPN_SYNC_VERSION` 行（命令）和 `server/lib/VERSION`（服务器工具，也在 `shared/ServerTools.swift` 和 `ServerTools.kt` 里）。`tests/test_version.py` 让它们保持一致：Mac 应用和命令的版本相同，服务器工具与 `ServerTools.swift` 一致，应用与服务器工具的主版本号和次版本号相同、并且不比它旧，`CHANGELOG.md` 里每个版本都有一节。
 
 **发布**在 GitHub 上进行，以更新日志的那一节作为说明。随后 `.github/workflows/release.yml` 构建并附上这些文件：Mac 应用的 zip 和 dmg（临时签名，所以 macOS 会询问一次）、手机和电视的 Android APK（用 VPN Sync 自己的密钥签名，该密钥保存在 GitHub secrets 里，所以更新能覆盖旧版本安装）、Windows 的 `.msi`，以及 Linux 的 `.deb`、`.rpm` 和 `.tar.gz`（x64 和 arm64），最后对所有文件生成一个 `SHA256SUMS`。构建任何东西之前，它会先检查标签与应用的版本是否一致。
 
 **发布之后：**
 
+- 在维护者的 Mac 上运行 `packaging/sign-release.sh vX.Y.Z`，为 `SHA256SUMS` 签名。在此之前，应用的**更新**按钮会说更新还没准备好（[updates.md](updates.md)）。
 - 网站的下载页面根据这个发布版填写，每个文件都带着大小和 SHA-256（用网站自己仓库里的一个脚本）。
 - Homebrew tap（`HenryCooper86/homebrew-vpn-sync`）用 `packaging/homebrew/update-formula.sh` 换上新标签的 URL 和 SHA-256；发布工作流会打印公式和 cask 以便对照，但不推送任何东西。
 - 服务器用 `vpn-sync update <server> tools`（或应用里的**更新**）得到新工具：命令打包服务器安装包，经 SSH 管道传到服务器上的一个私有文件夹，用 sudo 在那里运行 `install.sh`，然后删除它。`install.sh` 最后才写入版本，所以中途停止的安装仍被算作旧版本。

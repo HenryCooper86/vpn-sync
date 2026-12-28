@@ -92,8 +92,8 @@ devices online, speed, CPU and memory, data allowance, and which ports answer fr
 **Tools → Am I Protected?** on the Mac, the shield at the top of the iPhone's list of servers, and **Am I Protected?**
 above the servers in the other apps look at the device you hold and give one answer:
 
-- **Your address:** two public services (1.1.1.1 and checkip.amazonaws.com) say which address they see. It should be one of
-  your servers'.
+- **Your address:** public services (1.1.1.1 and checkip.amazonaws.com; for IPv6, Cloudflare and api6.ipify.org) say which
+  address they see. It should be one of your servers'.
 - **Site names:** the DNS servers this device asks should be reached through the VPN. If one is your router, the network
   you are on can see which sites you open.
 - **Around the VPN:** sites that the VPN's profile sends directly (China Direct does), IPv6 that leaves by another way, or a VPN app that only sets a proxy, which some programs don't use.
@@ -678,7 +678,7 @@ name. If the provider doesn't answer after the request went out, it keeps the ke
 provider's console.
 
 On the command line, `vpn-sync cloud create <provider> <name> --region REGION --size SIZE` does the same, for
-`lightsail`, `hetzner`, `digitalocean` and `vultr`:
+`lightsail`, `hetzner`, `digitalocean`, `vultr`, `tencent` and `alibaba`:
 
 ```
 vpn-sync cloud regions hetzner                 the regions, with the word --region takes
@@ -789,7 +789,7 @@ in `ios/` and add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`; for
 ## Settings
 
 Open with the gear or ⌘, for notifications, limit alerts, appearance, the iPhone export, and in **Cloud** the
-Lightsail key and the Hetzner, DigitalOcean and Vultr tokens.
+Lightsail key, the Hetzner, DigitalOcean and Vultr tokens, and the Tencent Cloud, Alibaba Cloud and Huawei Cloud keys.
 
 **Notifications** (**Settings → General**): **Device activity** is **Server alerts only**, **Connects only** or
 **Connects & disconnects**. Disconnects are off by default. **Repeat cooldown** (off, 5 minutes, 15 minutes or
@@ -1190,7 +1190,9 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and
   once a day, and when you turn it on it asks public DNS resolvers (Cloudflare's and Google's, over HTTPS) whether
   the name leads to it. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org,
-  then ipv6.icanhazip.com) for its IPv6 address.
+  then ipv6.icanhazip.com) for its IPv6 address. With Encrypted DNS on, the server sends the site names its devices look up
+  to the service you chose (Quad9, Cloudflare, Mullvad or AliDNS). **Am I Protected?** asks public services which address
+  they see, only when you open it: 1.1.1.1 and checkip.amazonaws.com, and for IPv6 Cloudflare and api6.ipify.org.
 - **A newer VPN Sync:** once a day while the Mac app is open, it asks GitHub's public list of releases
   (api.github.com) for the number of the newest one, so that it can say when one is out. Nothing is sent but that
   request: no account, no token, nothing about you or your servers. **Settings → General → Check for new versions**
@@ -1244,9 +1246,9 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   address. The key is new at every start. It can run a sync, the usage list, the security audit and doctor, and
   nothing else.
 - **Safe hardening** (**Apply Safe Hardening**, `vpn-sync audit <server> --harden`) makes the files that hold keys
-  and secrets readable by root alone, and turns off SSH password logins when a key login is set up. It doesn't touch
+  and secrets readable by root alone, turns MPTCP off in the kernel, and turns off SSH password logins when a key login is set up. It doesn't touch
   firewalls, ports, folders or VPN settings, and it doesn't check anything beyond SSH, fail2ban, updates,
-  permissions, key age and open TCP ports. Servers still download software as before; the downloads of 1.8.0 are
+  permissions, key age, MPTCP and open TCP ports. Servers still download software as before; the downloads of 1.8.0 are
   checked against their SHA-256 as they arrive.
 - **Create Cloud Server…** talks to the provider you choose with the token or key you saved, and keeps the new SSH
   key in the same place as your other keys.

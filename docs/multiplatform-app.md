@@ -12,7 +12,7 @@ The iPhone app's set, screen for screen:
 - **Servers:** every saved server, its VPNs, how many devices are online, a 15-minute speed line, limit attention,
   the total speed, how long each server takes to answer, and "Best right now".
 - **Server:** the ports with their dots (does each VPN answer from this network), Check Profiles, the data
-  allowance (Lightsail, Hetzner, Vultr), the speed test, then Devices · Traffic · Activity.
+  allowance (Lightsail, Hetzner, Vultr, Tencent Cloud, Alibaba Cloud), the speed test, then Devices · Traffic · Activity.
   - Devices: who's online (live, `vpn-status --watch`), from where, speed, usage, limit meter, Paused.
   - A device: its connections, Pause/Resume, usage limit, last day, profiles (QR codes; share or save the
     `.conf`, `.ovpn` and links), subscription address, its own page, one-time setup link, Connect Automatically (`vpn-sub invite --auto`), label, person, speed cap, internet
@@ -40,6 +40,12 @@ The iPhone app's set, screen for screen:
     `OverageGuard.kt`.
   - Guest Pass, People, Message… (on every device's page), Networks, Upkeep (updates, security updates, Update All), the second SSH port, services
     (start/stop/restart a VPN, reboot), Start/Stop Server at the cloud provider when its key or token was imported.
+  - **Reach Home** (`vpn-home`; `ui/server/HomeSheet.kt`), **Stronger Disguise** for AmneziaWG (`vpn-addon strong`;
+    `DisguiseSheet.kt`) and **Find a Better Site…** for Reality's cover site (`CoverSite.kt`), on the server's page.
+  - **Choose Sites** (`vpn-sub sites`; `ui/devices/SitesSheet.kt`) and **Two Servers in a Row** (`vpn-relay`;
+    `TwoServersSheet.kt`), for a device.
+  - **Send to TV…** for a device, and **Send Servers to TV…** in Settings (`ui/devices/SendToTv.kt`, `tv/TvSender.kt`). The
+    TV app is a part of its own: [tv-app.md](tv-app.md).
 - **Settings:** servers (import, add, remove), app lock, warning level, language (system, English, 中文), speeds in
   MB/s or Mbit/s, remove a provider's key or token.
 
@@ -47,7 +53,7 @@ Not in this app, as on the iPhone: creating and deleting cloud servers, snapshot
 add-ons and port hopping, changing ports, the IPv6 switch, turning subscriptions on, restoring and scheduling backups,
 removing old guest passes by itself, servers that watch each other, renaming and uninstalling a server (the Mac app and
 the `vpn-sync` command do these). Linux has no app lock. Setting up a new server is in this app (see below). Siri and Shortcuts are the iPhone's
-own; nothing stands in for them here. No background notifications in the first version.
+own; nothing stands in for them here. No background notifications.
 
 ## Getting servers in
 
@@ -170,7 +176,7 @@ Material 3 pieces in the Mac app's look (`ui/Theme.kt`), light and dark followin
 indigo to violet (a pale version on Light), flat cards with a hairline edge, pills, the purple accent, and the colours
 that carry meaning (the VPNs' dots, download blue and upload orange, limit amber and red). Narrow windows and phones: the servers list,
 then a server. Wide windows, tablets and desktops: the servers in a sidebar beside the server's page, as on the
-iPad. Desktop has a menu bar (File: Import, Add Server, Export for Phone, Settings, Quit; Help) and keyboard shortcuts
+iPad. Desktop has a menu bar (File: Import Servers, Add Server, This Computer's vpn-sync, Export to Other Devices, Settings, Quit; Help) and keyboard shortcuts
 on a server's page (Ctrl+R check, Ctrl+N add device, Ctrl+1/2/3 tabs).
 
 ## A newer version
@@ -243,10 +249,12 @@ servers, ported, with no network: for pictures and for the UI tests.
   - `local.vpnsync.probe`: the VPN handshakes that colour the port dots;
   - `local.vpnsync.cloud`: Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud;
   - `local.vpnsync.store`: the store, the server watcher, the extras (upkeep, networks, SSH port);
+  - `local.vpnsync.tv`: the TV app's logic, and sending to a TV;
   - `local.vpnsync.ui`: the screens (Compose).
   `commonMain` holds the strings (`tr`) and the resources; `androidMain` / `desktopMain` the platform parts (key
   storage, file pickers, sharing, the app lock, opening links), behind interfaces in `jvmShared`.
 - `androidApp/` — the Android application (minSdk 26, Android 8). `local.vpnsync.android`.
+- `tvApp/` — the Android TV application (minSdk 26). `local.vpnsync.tvapp`; see [tv-app.md](tv-app.md).
 - `desktopApp/` — the desktop application and its packages: Windows `.msi` (x64), Linux `.deb`, `.rpm` and a
   `.tar.gz` of the app folder (x64, arm64).
 

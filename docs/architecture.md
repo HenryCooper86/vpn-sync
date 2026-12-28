@@ -18,7 +18,8 @@ For what each feature does and how to use it, see [the guide](guide.md). 中文�
 VPN Sync has no service of its own: no account, no cloud, no telemetry. Everything is between your devices and
 your own servers. There are three kinds of machines:
 
-- **Your Mac, iPhone, Android phone or PC**, where VPN Sync runs. It manages the servers over SSH.
+- **Your Mac, iPhone, Android phone or PC**, where VPN Sync runs. It manages the servers over SSH. An Android TV can
+  manage them too, once you send them to it.
 - **Your servers** (any Linux machine with SSH: Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud, Huawei Cloud, a box at home). They run
   the VPNs and a small set of VPN Sync tools that count, limit and report.
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
@@ -31,6 +32,7 @@ flowchart LR
         term["Terminal (Mac or Linux)"] --> cli
         phone["iPhone and iPad app"]
         kmp["Android, Windows and Linux app"]
+        tv["Android TV app"]
     end
     subgraph server["Each of your servers"]
         tools["Server tools<br/>/usr/local/sbin/vpn-*"]
@@ -42,6 +44,7 @@ flowchart LR
     cli -- "SSH" --> tools
     phone -- "SSH" --> tools
     kmp -- "SSH" --> tools
+    tv -- "SSH" --> tools
     devices["Devices with ordinary VPN apps"] -- "VPN traffic" --> vpns
     devices -- "HTTPS: subscription,<br/>setup page, own page" --> sub
 ```
@@ -58,7 +61,8 @@ iPhone app and the Android/desktop app can all do the same things and agree on w
 | `app/` | The Mac app: a window and a menu bar panel. It runs the `vpn-sync` command for everything it does | SwiftUI |
 | `ios/` | The iPhone and iPad app, with its own SSH client (`ios/VPNSyncPhone/SSH/`, on swift-nio-ssh) | SwiftUI |
 | `shared/` | Swift used by the Mac app, the iPhone app and the demo: parsers for what the server tools print, cloud provider APIs, the sealed export file, the English and Chinese strings | Swift |
-| `multiplatform/` | The Android, Windows and Linux app, one codebase, with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
+| `multiplatform/` | The Android, Windows and Linux app and the Android TV app, one codebase (`shared/`, `androidApp/`, `desktopApp/`, `tvApp/`), with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
+| `homegate/` | The program that lets this Mac be the one at home for Reach Home | Go |
 | `server/` | Everything that goes onto a server: `install.sh`, the tools in `bin/`, their libraries in `lib/`, add-ons in `addons/`, systemd units in `systemd/` | bash, Python |
 | `install-mac.sh`, `install-linux.sh` | Put the command and the server bundle on this computer, and build the Mac app | bash |
 | `packaging/` | The Homebrew formula and cask | Ruby |
@@ -89,7 +93,7 @@ of the address, and the VPN tunnel addresses; at each address the usual SSH port
 For example `vpn-update status` prints, among other lines,
 
 ```
-TOOLS	1.16.0
+TOOLS	1.22.0
 UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
@@ -220,7 +224,7 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
 - **Am I Protected?** runs in the app alone, on the device: it asks two public services for the address they see, and
   looks up which interface the DNS servers are reached by.
 - **Cloud providers:** the apps ask Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud or Huawei Cloud for a server's address, its data
-  allowance, its firewall, and can create, stop and start servers. VPN Sync only removes firewall rules it added.
+  allowance, its firewall, and can stop and start servers; the Mac app and the command can also create and delete them. VPN Sync only removes firewall rules it added.
 
 ## Security model
 
@@ -234,7 +238,10 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
 | Subscription tokens | asked of the server when needed | the same | the same | the same | `/etc/vpn-sync/sub/tokens.tsv` (root only) |
 | Devices' VPN keys | in the profiles you sync to the Desktop | read from the server when shown | the same | the same | in each VPN's configuration |
 
-- **The apps lock:** Face ID on the iPhone, the biometric prompt on Android.
+- **The apps lock:** Touch ID or the password on the Mac, Face ID on the iPhone, the biometric prompt on Android, Windows
+  Hello on Windows. The TV asks for its PIN before a change.
+- **A TV** keeps its own profile, and the SSH keys of the servers sent to it, in private app storage, wrapped by the
+  Android Keystore; it gets no cloud keys.
 - **Host keys are pinned** when a server is added, and a changed key stops every connection until you trust the
   new one (**Fetch New Host Key…**). The iPhone gets the pinned keys in the Mac's export; the Android and desktop
   app shows the fingerprint on the first connection and pins it.
@@ -281,13 +288,13 @@ and `real` run again on their own:
 |---|---|---|
 | `server` | Ubuntu | ShellCheck; the Python tests (subscriptions, reports, alerts, counters, the web dashboard, docs, versions); the server tools in throwaway Docker containers with real WireGuard, OpenVPN, iptables and `tc` |
 | `linux` | Ubuntu | The command (`tests/test_cli.py`, with stand-ins for ssh, the cloud and the Keychain) and the Linux install |
-| `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, and a build with the oldest supported Xcode |
+| `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, a build with the oldest supported Xcode, the Go helper for Reach Home, and the release signing script |
 | `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
-| `multiplatform` | Ubuntu | The Kotlin tests, the Android app and the desktop app |
+| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app |
 | `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`) |
 | `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |
 
-**Versions** live in `app/Info.plist` (the Mac app; the Android and desktop app take theirs from it), the
+**Versions** live in `app/Info.plist` (the Mac app; the Android, TV and desktop apps take theirs from it), the
 iPhone project's `MARKETING_VERSION`, the `VPN_SYNC_VERSION` line of `vpn-sync` (the command) and
 `server/lib/VERSION` (the server tools, also in `shared/ServerTools.swift` and `ServerTools.kt`).
 `tests/test_version.py` keeps them in step: the Mac app and the command have the same version, the server tools
@@ -302,6 +309,8 @@ the tag matches the app's version before it builds anything.
 
 **After a release:**
 
+- `packaging/sign-release.sh vX.Y.Z`, on the maintainer's Mac, signs `SHA256SUMS`. Until then the apps' **Update** button
+  says the update isn't ready ([updates.md](updates.md)).
 - The website's download pages are filled in from that release, every file with its size and SHA-256 (a script
   in the website's own repository).
 - The Homebrew tap (`HenryCooper86/homebrew-vpn-sync`) is given the new tag's URL and SHA-256 with

@@ -116,6 +116,11 @@ profile, and the sender then says that the TV's app needs an update.
 - It's kept as a PBKDF2 hash in the Keystore's care. It protects from people with the remote, not from someone who takes
   the TV apart: a TV that is lost or sold with servers on it means new SSH keys for them.
 
+## A newer version
+
+When one is out, the first screen has a row with **Update**; it is checked and installed as in the other apps
+([updates.md](updates.md)).
+
 ## Keys
 
 The profile is in the Android Keystore's care, as the phone app's keys are (`KeystoreSecrets`), and in no backup. Without

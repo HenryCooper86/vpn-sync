@@ -7,7 +7,7 @@ English | [简体中文](README.zh-CN.md)
 <h1 align="center">VPN Sync</h1>
 
 <p align="center">
-  <b>See and control your own VPN servers from your Mac, iPhone, iPad, Android phone, or Windows or Linux computer.</b><br>
+  <b>See and control your own VPN servers from your Mac, iPhone, iPad, Android phone or TV, or Windows or Linux computer.</b><br>
   OpenVPN, WireGuard and VLESS + Reality. Free and open source.
 </p>
 
@@ -34,7 +34,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | | |
 |---|---|
 | **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used, today, this month and by the hour. Trends: this month against the last, a calendar of every day, and when a limit is used up. How well the link holds up and which VPN is blocked where you are. Every server at once, and the best one to use now. A 24-hour report of connects, drops and why |
-| **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person (apps such as Hiddify show the device what it has left, and each device has a page of its own with charts of what it used and a message from you), internet hours and a speed cap per device, pause a device, restart a VPN. A guest pass in one step, removed by itself later. New keys for a lost device |
+| **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person (apps such as Hiddify show the device what it has left, and each device has a page of its own with charts of what it used and a message from you), internet hours and a speed cap per device, pause a device, restart a VPN. A guest pass in one step: it stops after its last day, and can remove itself some days later. New keys for a lost device |
 | **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes, or with a dynamic DNS name that follows it. One subscription address per device for the link VPNs, a one-time setup link, a VPN that turns itself on away from home (iPhone, iPad, Mac), profiles with Chinese sites direct, and a choice of which sites use the VPN on each device. In through one server and out through another |
 | **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG (with a stronger disguise), Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. Reach Home: shared folders, a printer or a camera at home, through the VPN. Privacy switches: devices kept apart, encrypted DNS, fewer logs. A security audit with safe hardening. **Am I Protected?** checks the device in your hands. `vpn-sync doctor` checks the whole setup |
@@ -54,49 +54,53 @@ Windows and Linux.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/mac-devices.png" alt="Devices"></td>
-    <td width="50%"><img src="docs/images/mac-traffic.png" alt="Traffic"></td>
+    <td width="50%"><img src="docs/images/mac-devices.webp" alt="Devices"></td>
+    <td width="50%"><img src="docs/images/mac-traffic.webp" alt="Traffic"></td>
   </tr>
   <tr>
-    <td align="center"><b>Devices</b>: who's online, limits and pauses</td>
-    <td align="center"><b>Traffic</b>: today, this month, link quality, data allowance</td>
+    <td align="center"><b>Devices</b>: how each device connects, how fast, and its limit</td>
+    <td align="center"><b>Traffic</b>: today, the month, the speed and the data allowance</td>
   </tr>
 </table>
 
 <p align="center">
   <img src="docs/images/iphone-tour.gif" alt="The iPhone app" width="195">
   &nbsp;
-  <img src="docs/images/iphone-server.png" alt="A server on the iPhone" width="195">
+  <img src="docs/images/iphone-server.webp" alt="A server on the iPhone" width="195">
   &nbsp;
-  <img src="docs/images/iphone-traffic.png" alt="Traffic on the iPhone" width="195">
+  <img src="docs/images/iphone-traffic.webp" alt="Traffic on the iPhone" width="195">
   &nbsp;
-  <img src="docs/images/iphone-networks.png" alt="What works on each network" width="195">
+  <img src="docs/images/iphone-networks.webp" alt="What works on each network" width="195">
 </p>
 
 <p align="center">
-  <img src="docs/images/iphone-home.png" alt="Reach Home" width="195">
+  <img src="docs/images/iphone-home.webp" alt="Reach Home" width="195">
   &nbsp;
-  <img src="docs/images/iphone-sites.png" alt="Choose Sites" width="195">
+  <img src="docs/images/iphone-sites.webp" alt="Choose Sites" width="195">
   &nbsp;
-  <img src="docs/images/iphone-disguise.png" alt="Stronger Disguise" width="195">
+  <img src="docs/images/iphone-disguise.webp" alt="Stronger Disguise" width="195">
   &nbsp;
-  <img src="docs/images/iphone-two.png" alt="Two Servers in a Row" width="195">
+  <img src="docs/images/iphone-two.webp" alt="Two Servers in a Row" width="195">
   <br>
   <sub>Things at home through the VPN, which sites use it, a stronger disguise for AmneziaWG, and two servers in a row</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/iphone-cover-site.png" alt="Finding a better cover site for Reality" width="195">
+  <img src="docs/images/iphone-cover-site.webp" alt="Finding a better cover site for Reality" width="195">
   &nbsp;
-  <img src="docs/images/iphone-sample.png" alt="Trying the app with sample servers" width="195">
+  <img src="docs/images/iphone-sample.webp" alt="Trying the app with sample servers" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-protected.webp" alt="Am I Protected?" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-auto.webp" alt="Connect Automatically" width="195">
   <br>
-  <sub>Finding a better cover site for Reality, and looking around with sample servers before you have one</sub>
+  <sub>A better cover site for Reality, sample servers to look around with before you have one, what the internet sees of this iPhone, and a VPN that turns itself on</sub>
 </p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/desktop.png" alt="The app on Windows and Linux"></td>
-    <td width="50%"><img src="docs/images/desktop-device.png" alt="A device, in dark mode"></td>
+    <td width="50%"><img src="docs/images/desktop.webp" alt="The app on Windows and Linux"></td>
+    <td width="50%"><img src="docs/images/desktop-device.webp" alt="A device, in dark mode"></td>
   </tr>
   <tr>
     <td align="center"><b>Windows and Linux</b>: the servers beside the one you look at</td>
@@ -105,14 +109,25 @@ Windows and Linux.
 </table>
 
 <p align="center">
-  <img src="docs/images/android-servers.png" alt="The servers on Android" width="195">
+  <img src="docs/images/android-servers.webp" alt="The servers on Android" width="195">
   &nbsp;
-  <img src="docs/images/android-server.png" alt="A server on Android" width="195">
+  <img src="docs/images/android-server.webp" alt="A server on Android" width="195">
   &nbsp;
-  <img src="docs/images/android-devices.png" alt="Devices on Android" width="195">
+  <img src="docs/images/android-devices.webp" alt="Devices on Android" width="195">
   &nbsp;
-  <img src="docs/images/android-traffic.png" alt="Traffic on Android" width="195">
+  <img src="docs/images/android-traffic.webp" alt="Traffic on Android" width="195">
 </p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/tv.webp" alt="VPN Sync on a TV"></td>
+    <td width="50%"><img src="docs/images/tv-server.webp" alt="A server on the TV"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>On the TV</b>: one button connects it, and your servers are beside it</td>
+    <td align="center"><b>A server on the TV</b>: its load, VPNs, updates and devices, with the remote</td>
+  </tr>
+</table>
 
 <p align="center">
   <img src="docs/images/icon-styles.webp" alt="The icon in the Default, Dark, Clear and Tinted styles" width="620"><br>
@@ -120,66 +135,109 @@ Windows and Linux.
 </p>
 
 <details>
-<summary><b>More screenshots</b>: guest pass, all servers, privacy, menu bar, add-ons, ports, check, activity, people, the 24-hour report</summary>
+<summary><b>More screenshots</b>: activity, all servers, the menu bar, home, sites, two servers, disguise, privacy, the audit, guest pass, add-ons and more</summary>
 <br>
+
+<b>See</b>
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/mac-guest.png" alt="Guest Pass"></td>
-    <td width="50%"><img src="docs/images/mac-fleet.png" alt="All Servers Overview"></td>
+    <td width="50%"><img src="docs/images/mac-activity.webp" alt="Activity"></td>
+    <td width="50%"><img src="docs/images/mac-fleet.webp" alt="All Servers Overview"></td>
   </tr>
   <tr>
-    <td align="center"><b>Guest Pass</b>: a device, a last day and a setup link in one go</td>
-    <td align="center"><b>All servers</b>: each one at a glance, and the best one now</td>
+    <td align="center"><b>Activity</b>: every connect, disconnect and limit, newest first</td>
+    <td align="center"><b>All servers</b>: side by side, and the best one now</td>
   </tr>
   <tr>
-    <td><img src="docs/images/mac-privacy.png" alt="Privacy & Protection"></td>
-    <td><img src="docs/images/mac-menubar.png" alt="Menu bar"></td>
+    <td><img src="docs/images/mac-menubar.webp" alt="Menu bar"></td>
+    <td><img src="docs/images/mac-report.webp" alt="The 24-hour report"></td>
   </tr>
   <tr>
-    <td align="center"><b>Privacy &amp; Protection</b>: four switches, and the security audit</td>
     <td align="center"><b>Menu bar</b>: every server at a glance</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/mac-auto.png" alt="Connect Automatically"></td>
-    <td><img src="docs/images/mac-protected.png" alt="Am I Protected?"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Connect Automatically</b>: a device's VPN that turns itself on</td>
-    <td align="center"><b>Am I Protected?</b> what the internet sees of this Mac, and what leaks</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/mac-addons.png" alt="Add a VPN or service"></td>
-    <td><img src="docs/images/mac-ports.png" alt="Change Ports"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Add-ons</b>: more VPNs and services</td>
-    <td align="center"><b>Change Ports</b>: profiles and firewall follow</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/mac-check.png" alt="Check"></td>
-    <td><img src="docs/images/mac-activity.png" alt="Activity"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Check</b>: what a sync would change</td>
-    <td align="center"><b>Activity</b>: connects, disconnects, limits</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/mac-people.png" alt="People"></td>
-    <td><img src="docs/images/mac-report.png" alt="The 24-hour report"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>People</b>: one limit for all of someone's devices</td>
     <td align="center"><b>24-hour report</b>: connects, drops and why</td>
   </tr>
 </table>
+
+<b>Go further</b>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/mac-home.webp" alt="Reach Home"></td>
+    <td width="50%"><img src="docs/images/mac-sites.webp" alt="Choose Sites"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Reach Home</b>: what's at home, wherever you are</td>
+    <td align="center"><b>Choose Sites</b>: which sites use the VPN, for each device</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-two.webp" alt="Two Servers in a Row"></td>
+    <td><img src="docs/images/mac-disguise.webp" alt="Stronger Disguise"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Two Servers in a Row</b>: in through one, out through another</td>
+    <td align="center"><b>Stronger Disguise</b>: for networks that block the usual one</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-auto.webp" alt="Connect Automatically"></td>
+    <td><img src="docs/images/mac-tv.webp" alt="Send to TV"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Connect Automatically</b>: when a device's VPN turns on by itself</td>
+    <td align="center"><b>Send to TV</b>: a profile to the TV, with nothing to type on it</td>
+  </tr>
+</table>
+
+<b>Protect</b>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/mac-privacy.webp" alt="Privacy &amp; Protection"></td>
+    <td width="50%"><img src="docs/images/mac-protected.webp" alt="Am I Protected?"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Privacy &amp; Protection</b>: who can reach whom, and what the server keeps</td>
+    <td align="center"><b>Am I Protected?</b> what the internet sees of this Mac</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-audit.webp" alt="Security audit"></td>
+    <td><img src="docs/images/mac-check.webp" alt="Check"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Security audit</b>: what to tighten on the server, and safe hardening</td>
+    <td align="center"><b>Check</b>: what a sync would change, before it runs</td>
+  </tr>
+</table>
+
+<b>Set up</b>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/mac-guest.webp" alt="Guest Pass"></td>
+    <td width="50%"><img src="docs/images/mac-addons.webp" alt="Add a VPN or service"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Guest Pass</b>: a visitor's device, its last day, cap and setup link in one go</td>
+    <td align="center"><b>Add-ons</b>: more VPNs and services, next to what's there</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/mac-ports.webp" alt="Change Ports"></td>
+    <td><img src="docs/images/mac-people.webp" alt="People"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Change Ports</b>: profiles and firewall follow</td>
+    <td align="center"><b>People</b>: one limit for all of someone's devices</td>
+  </tr>
+</table>
+
 </details>
 
 <sub>All servers, devices and addresses shown are made up.</sub>
 
 ## Install
 
-**Mac**, macOS 14 or later, Apple silicon or Intel. Download `VPN-Sync-….zip` from the
-[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest), unzip it and move **VPN Sync** to
+**Mac**, macOS 14 or later, Apple silicon or Intel. Download `VPN-Sync-….dmg` (or the `.zip`) from the
+[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest), open it and move **VPN Sync** to
 Applications. The app isn't notarized by Apple, so macOS asks once: open it, then **System Settings → Privacy &
 Security → Open Anyway**. It brings the `vpn-sync` command with it. `shasum -a 256 -c SHA256SUMS`, next to the
 download, checks that the file is the one the release made.

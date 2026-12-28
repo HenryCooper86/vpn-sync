@@ -1,7 +1,7 @@
 # Answers for App Store Connect
 
 What goes into the fields that are not text files. Each answer is checked against the iPhone app's code (ios/VPNSyncPhone and
-shared/) as of 1.10.0. Check again if the app changes: a new network call or library changes the privacy answer.
+shared/) as of 1.22.0. Check again if the app changes: a new network call or library changes the privacy answer.
 
 ## App information
 
@@ -17,7 +17,7 @@ shared/) as of 1.10.0. Check again if the app changes: a new network call or lib
 ## Age rating
 
 The questionnaire has the same answers all the way down: None for violence, sexual content, profanity, horror, drugs, gambling, contests; no
-unrestricted web access (the app opens only the project's website and the cloud provider's console page, in the browser), no user-generated content shared between users,
+unrestricted web access (the app opens only the project's website, a device's own page on the person's server and what they share at home with Reach Home, in the browser or the Files app), no user-generated content shared between users,
 no messaging between users, no ads, no loot boxes. The result should be 4+ (the new scheme may show it as "All Ages" or 4+).
 If the questionnaire asks about "medical or wellness" or "parental controls", the answer is No.
 
@@ -28,9 +28,14 @@ If the questionnaire asks about "medical or wellness" or "parental controls", th
 Why this is true (checked in the code):
 - The app has no analytics, no crash-reporting library, no advertising ID, no accounts and no server of the developer's.
   Its only libraries are Apple's swift-nio, swift-nio-ssh and swift-crypto.
-- Its network traffic is: SSH to the servers the person added; HTTPS to AWS Lightsail, Hetzner Cloud, DigitalOcean or Vultr, only when
-  the person gave that provider's key or token, with that key, about the person's own server; and the project's website when the person
-  taps a help link (it opens in the browser, not inside the app).
+- Its network traffic is: SSH to the servers the person added, and a handshake to each of their VPN ports to see whether it answers;
+  HTTPS to AWS Lightsail, Hetzner Cloud, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud or Huawei Cloud, only when
+  the person gave that provider's key or token, with that key, about the person's own server; a plain request to Cloudflare (1.1.1.1),
+  Amazon (checkip.amazonaws.com) and, for IPv6, ipify.org, only when the person opens Am I Protected?, to learn which address they see
+  (nothing about the person or their servers is in it, and the answer stays on the device); the person's own TV over their own
+  network, when they press Send to TV; and the project's website when the person taps a help link (it opens in the browser, not
+  inside the app). Whether the three address services change the label is yours to decide: they are neither the developer nor a
+  partner, and get what any website gets.
 - What the person types or imports (servers, keys, tokens) stays on the device, in the Keychain (this device only) and the app's storage.
   Nothing is sent to the developer. "Collect" means data sent off the device to the developer or a partner in a way that lets it be
   kept longer than needed to serve the request; the person's own servers and cloud accounts are the person's own, not a partner.
