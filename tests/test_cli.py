@@ -4389,6 +4389,56 @@ class Devices(Calls):
             rc, out = self.run_cli("hours", "tokyo", "tv", bad); self.assertNotEqual(rc, 0, bad)
         self.assertEqual(self.log("ssh"), [])
 
+    def test_places(self):
+        for args, want in ((("2",), "tv 2"), (("20", "--action", "pause"), "tv 20 --action pause"), (("1", "--action", "alert"), "tv 1 --action alert"), (("none",), "tv none")):
+            self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("places", "tokyo", "tv", *args); self.assertEqual(rc, 0, out)
+            self.assertIn("/usr/local/sbin/vpn-usage places " + want, self.cmds()); self.assertIn("vpn-usage report", " ".join(self.cmds()))
+        # with no number: what the server says, and nothing else
+        self.ssh([["vpn-usage places tv$", 0, "places at once for tv: at most 2, pauses; in use from 3 places now (198.51.100.0/24,192.0.2.0/24)\n"]])
+        rc, out = self.run_cli("places", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("in use from 3 places now (198.51.100.0/24,192.0.2.0/24)\n"), out)
+        for args, want in ((("2",), ["2"]), (("3", "--action", "pause"), ["3", "--action", "pause"]), (("none",), ["none"])):
+            self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("person", "tokyo", "places", NASTY, *args); self.assertEqual(rc, 0, out)
+            self.assertEqual(self.words(self.cmds("vpn-usage person-places")[0], "vpn-usage"), ["person-places", NASTY] + want)
+
+    def test_places_bad_arguments(self):
+        # what vpn-usage wouldn't take is refused here, with its words and its exit code, and no server is asked
+        for args, why in ((("0",), "1 to 20"), (("21",), "1 to 20"), (("05",), "1 to 20"), (("2;id",), "1 to 20"), (("$(id)",), "1 to 20"), (("--action", "pause"), "1 to 20"), (("none", "--action", "pause"), "1 to 20"),
+                          (("2", "--actions", "pause"), "unknown option: --actions"), (("2", "pause"), "unknown option: pause"), (("2", "--action"), "alert or pause"), (("2", "--action", "stop"), "alert or pause"), (("2", "--action", "pause", "x"), "alert or pause")):
+            for before in (("places", "tokyo", "tv"), ("person", "tokyo", "places", "Al")):
+                rc, out = self.run_cli(*(before + args)); self.assertEqual(rc, 64, (before, args, out)); self.assertIn(why, out)
+        rc, out = self.run_cli("person", "tokyo", "places", "Al"); self.assertEqual(rc, 64, out); self.assertIn("1 to 20", out)
+        for bad in (("places",), ("places", "tokyo"), ("places", "tokyo", "t v"), ("places", "tokyo", "$(id)", "2"), ("person", "tokyo", "places"), ("person", "tokyo", "places", "@x", "2")):
+            rc, out = self.run_cli(*bad); self.assertEqual(rc, 1, (bad, out))
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_places_on_older_tools_and_the_tools_own_errors(self):
+        commands = (("places", "tokyo", "tv"), ("places", "tokyo", "tv", "2"), ("person", "tokyo", "places", "Al", "2"))
+        self.ssh([["test -x", 0, ""], ["vpn-usage (places|person-places)", 64, OLD_HELP]])
+        for a in commands:
+            rc, out = self.run_cli(*a); self.assertEqual(rc, 1, out); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", out); self.assertNotIn("vpn-usage collect", out)
+        for code, text in ((64, "give a number from 1 to 20, or none\n"), (66, "no device named tv\n"), (75, "vpn-usage is busy; try again\n")):
+            self.ssh([["test -x", 0, ""], ["vpn-usage (places|person-places)", code, text]])
+            for a in commands: rc, out = self.run_cli(*a); self.assertEqual(rc, code, (a, out)); self.assertIn(text, out)
+
+    def test_places_in_the_tables_the_live_view_and_json(self):
+        report = self.REPORT + ("PLACES\ttv\t2\tpause\nPLACES\told\t1\talert\nPPLACES\tAlex 陈\t3\tpause\nINUSE\ttv\t3\t198.51.100.0/24,192.0.2.0/24,2001:db8:1::/48\n"
+                                "INUSE\tpc\t2\t198.51.100.0/24,192.0.2.0/24\nPAUSED\tphone\tplaces\t2026-11-30\n")
+        self.ssh([["vpn-usage report", 0, report]])
+        rc, out = self.run_cli("usage", "tokyo"); self.assertEqual(rc, 0, out); row = {l.split()[0]: l for l in out.splitlines()}
+        self.assertIn("in use from 3 places, at most 2 places at once (pauses)", row["tv"]); self.assertTrue(row["old"].endswith("active, at most 1 places at once"), row["old"])
+        self.assertIn("in use from 2 places", row["pc"]); self.assertNotIn("at most", row["pc"]); self.assertIn("paused, in use from too many places", row["phone"])
+        rc, out = self.run_cli("limits", "tokyo"); self.assertIn("old ", out)
+        rc, out = self.run_cli("person", "tokyo"); self.assertTrue(out.splitlines()[-1].endswith("Alex 陈: tv, phone; at most 3 devices at once (pauses)"), out)
+        t = self.json_of("usage", "tokyo")["servers"][0]; d = {x["name"]: x for x in t["devices"]}
+        self.assertEqual(d["tv"]["places"], {"now": 3, "networks": ["198.51.100.0/24", "192.0.2.0/24", "2001:db8:1::/48"], "limit": 2, "action": "pause"})
+        self.assertEqual(d["pc"]["places"], {"now": 2, "networks": ["198.51.100.0/24", "192.0.2.0/24"], "limit": None, "action": None})
+        self.assertEqual(d["old"]["places"], {"now": None, "networks": [], "limit": 1, "action": "alert"}); self.assertIsNone(d["phone"]["places"])
+        self.assertEqual(d["phone"]["paused"]["reason"], "places"); self.assertEqual(t["people"][0]["places"], {"limit": 3, "action": "pause"})
+        self.assertIn("old", [x["name"] for x in self.json_of("limits", "tokyo")["servers"][0]["devices"]])
+        self.ssh([["vpn-status$", 0, "SNAPSHOT\t100\n" + report + "END\n"]])
+        rc, out = self.run_cli("live", "tokyo", "--once"); self.assertEqual(rc, 0, out)
+        self.assertIn("phone (in use from too many places)", out); self.assertIn("In use from several places: tv (3), pc (2)\n", out)
+
     def test_old_tools_say_so_and_other_errors_keep_their_code(self):
         self.ssh([["test -x", 0, ""], ["vpn-usage (label|person|cap|hours)", 64, OLD_HELP]])
         for a in (("label", "tokyo", "tv", "x"), ("cap", "tokyo", "tv", "--clear"), ("hours", "tokyo", "tv", "always"), ("person", "tokyo", "pause", "Al")):
@@ -4422,7 +4472,7 @@ class Devices(Calls):
         self.assertEqual(d["phone"]["cap"], {"down_kbit": 20000, "up_kbit": 500}); self.assertEqual(d["pc"]["hours"], "1-5 07:00-22:00"); self.assertIsNone(d["old"]["cap"])
         # (the last day is its own or its person's, whichever comes first, as the text says)
         self.assertEqual((d["phone"]["expires"], d["phone"]["expires_of_person"], d["tv"]["expires"], d["tv"]["expires_of_person"]), ("2026-12-01", None, "2026-12-31", "Alex 陈"))
-        self.assertEqual(t["people"], [{"name": "Alex 陈", "limit": {"daily_bytes": 2147483648, "monthly_bytes": 0, "action": "pause"}, "expires": "2026-12-31"}])
+        self.assertEqual(t["people"], [{"name": "Alex 陈", "limit": {"daily_bytes": 2147483648, "monthly_bytes": 0, "action": "pause"}, "expires": "2026-12-31", "places": None}])
         # limits: those with a limit, a pause, a last day, hours or a cap
         self.assertEqual([x["name"] for x in self.json_of("limits", "tokyo")["servers"][0]["devices"]], ["pc", "phone", "tv"])
         # more servers: each in its own entry; one that doesn't answer says so, and the exit code is 1
@@ -6018,6 +6068,7 @@ class MacApp(unittest.TestCase):
         "traffic": (r"struct Sparkline", "the charts, from the same snapshots"),
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
+        "places": (None, "not yet: Places at Once… comes with the apps' part of this release"),
     }
     # An option the app never passes: what it has in its place, or None and why.
     OPTIONS = {

@@ -298,11 +298,16 @@
 #   vpn-sync hours <server> <device> <spec | always>
 #                                         when it has internet: "1-5 07:00-22:00;6-7 08:00-23:30"
 #                                         (1 is Monday; 22:00-06:00 runs past midnight)
+#   vpn-sync places <server> <device> [N | none] [--action alert|pause]
+#                                         from how many places at the same time it may be in use, 1 to 20 (a place
+#                                         is a network): alert unless said; no N: what is set, and how many now
 #   vpn-sync person <server> [list]       who has which devices, and their data together
 #   vpn-sync person <server> set <device> <person | none>
 #   vpn-sync person <server> limit <person> [--daily SIZE] [--monthly SIZE] [--action alert|pause] | --clear
 #   vpn-sync person <server> expire <person> <yyyy-mm-dd | 30d | never>
 #   vpn-sync person <server> pause|resume <person>          all of their devices
+#   vpn-sync person <server> places <person> N | none [--action alert|pause]
+#                                         how many of their devices may be in use at the same time
 #
 # The last 24 hours (recorded on the server every minute, kept 7 days):
 #   vpn-sync report <server> [device] [--hours N]
@@ -529,7 +534,7 @@ ADDON_RE='^[a-z][a-z0-9-]{1,23}$'
 SIZE_RE='^[0-9]+(\.[0-9]+)?[KMGTkmgt]?([iI]?[bB])?$'
 DEFAULT_TUNNELS="10.8.0.1 10.7.0.1"
 # words that start a command, so a server can't have them as its name
-COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours networks split ddns ipv6 privacy at-home disguise two-servers to-tv "
+COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle web completion prefs tui live events online reach iphone app traffic trends show history addon alerts backup backups restore sub reality speed probe-info report status watch ports usage limits limit expire pause resume guest guard service aws cloud geo reboot server update ssh-port rekey label person cap hours places networks split ddns ipv6 privacy at-home disguise two-servers to-tv "
 PROVIDERS="hetzner digitalocean vultr tencent alibaba huawei"          # the clouds besides Lightsail (vpn-sync cloud)
 KEYED="tencent alibaba huawei"          # those of them with a key pair and a region to each server (see is_keyed)
 PROVIDER_WORDS="hetzner, digitalocean, vultr, tencent, alibaba or huawei"
@@ -5606,13 +5611,15 @@ usage_table() {
 		$1=="LABEL" { n[$2]=1; lb[$2]=$3 }
 		$1=="HOURS" { n[$2]=1; hr[$2]=$3 }
 		$1=="CAP" { n[$2]=1; cap[$2]=($3 > 0 ? " " $3/1000 " down" : "") ($4 > 0 ? " " $4/1000 " up" : "") }
+		$1=="PLACES" { n[$2]=1; most[$2]="at most " $3 " places at once" ($4=="pause" ? " (pauses)" : "") }
+		$1=="INUSE" { n[$2]=1; inuse[$2]=$3 }
 		END {
 			for (d in n) {
 				if (dev != "" && d != dev) continue
 				# the last day is its own or its person'"'"'s, whichever comes first
 				of=""; w=who[d]
 				if (w != "" && (w in pex) && (!(d in ex) || pex[w] < ex[d])) { ex[d]=pex[w]; of=" (" w ")" }
-				if (only && !(d in ld) && !(d in p) && !(d in ex) && !(d in hr) && !(d in cap)) continue
+				if (only && !(d in ld) && !(d in p) && !(d in ex) && !(d in hr) && !(d in cap) && !(d in most)) continue
 				lim="-"; used="-"; f=0
 				if (d in ld) {
 					lim=""
@@ -5623,11 +5630,13 @@ usage_table() {
 				}
 				# (near: at the part of a limit where the app warns, vpn-sync prefs warn)
 				st=(warn > 0 && f < 1 && f * 100 >= warn) ? "active, near its limit" : "active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="overage") ? "paused until the next month" : "paused by you"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="places") ? "paused, in use from too many places" : (p[d]=="overage") ? "paused until the next month" : "paused by you"
 				if (by[d] != "" && p[d] != "expired") st=st " (" by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d] of
 				if (d in hr) st=st ", hours " hr[d]
 				if (cap[d] != "") st=st ", at most" cap[d] " Mbit/s"
+				if (d in inuse) st=st ", in use from " inuse[d] " places"
+				if (d in most) st=st ", " most[d]
 				t=lb[d]; if (w != "" && !group) t=t (t=="" ? "" : ", ") w
 				# (what it is: as the user said, else as the apps work it out)
 				k=(d in kind) ? kind[d] : kindlabel(kindof(d, plat[d]))
@@ -5665,8 +5674,11 @@ import json, sys
 name, only = sys.argv[1], sys.argv[2] == "limits"
 out = {"name": name, "at": None, "day": None, "devices": [], "people": [], "uncounted": []}
 dev, ppl = {}, {}
-def d(n): return dev.setdefault(n, {"name": n, "label": None, "person": None, "today_down_bytes": 0, "today_up_bytes": 0, "month_down_bytes": 0, "month_up_bytes": 0, "limit": None, "paused": None, "expires": None, "expires_of_person": None, "hours": None, "cap": None})
-def p(n): return ppl.setdefault(n, {"name": n, "limit": None, "expires": None})
+def d(n): return dev.setdefault(n, {"name": n, "label": None, "person": None, "today_down_bytes": 0, "today_up_bytes": 0, "month_down_bytes": 0, "month_up_bytes": 0, "limit": None, "paused": None, "expires": None, "expires_of_person": None, "hours": None, "cap": None, "places": None})
+def p(n): return ppl.setdefault(n, {"name": n, "limit": None, "expires": None, "places": None})
+def places(n):
+	if d(n)["places"] is None: d(n)["places"] = {"now": None, "networks": [], "limit": None, "action": None}
+	return d(n)["places"]
 for line in sys.stdin:
 	f = line.rstrip("\n").split("\t"); k = f[0]
 	if k == "USAGEAT": out["at"], out["day"] = int(f[1]), f[2]
@@ -5678,6 +5690,9 @@ for line in sys.stdin:
 	elif k == "LABEL": d(f[1])["label"] = f[2]
 	elif k == "HOURS": d(f[1])["hours"] = f[2]
 	elif k == "CAP": d(f[1])["cap"] = {"down_kbit": int(f[2]), "up_kbit": int(f[3])}
+	elif k == "PLACES": places(f[1]).update(limit=int(f[2]), action=f[3])
+	elif k == "INUSE": places(f[1]).update(now=int(f[2]), networks=f[3].split(","))
+	elif k == "PPLACES": p(f[1])["places"] = {"limit": int(f[2]), "action": f[3]}
 	elif k == "PLIMIT": p(f[1])["limit"] = {"daily_bytes": int(f[2]), "monthly_bytes": int(f[3]), "action": f[4]}
 	elif k == "PEXPIRY": p(f[1])["expires"] = f[2]
 	elif k == "UNCOUNTED": out["uncounted"].append(f[1])
@@ -5685,7 +5700,7 @@ for x in dev.values():
 	# the last day is its own or its person, whichever comes first, as the text says
 	w = x["person"]
 	if w in ppl and ppl[w]["expires"] and (not x["expires"] or ppl[w]["expires"] < x["expires"]): x["expires"], x["expires_of_person"] = ppl[w]["expires"], w
-	if only and not (x["limit"] or x["paused"] or x["expires"] or x["hours"] or x["cap"]): continue
+	if only and not (x["limit"] or x["paused"] or x["expires"] or x["hours"] or x["cap"] or (x["places"] or {}).get("limit")): continue
 	out["devices"].append(x)
 out["devices"].sort(key=lambda x: x["name"])
 out["people"] = sorted(ppl.values(), key=lambda x: x["name"])
@@ -6604,8 +6619,20 @@ usage_run() {
 	if [ -n "$2" ]; then remote "$(sudo_prefix)/usr/local/sbin/vpn-usage report" </dev/null | usage_table 0 "$2" || true; fi
 }
 
+# places_opts N|none [--action alert|pause]: sets PL_ARGS; says and exits as vpn-usage does (64) for what it wouldn't take
+places_opts() {
+	local no="give a number from 1 to 20, or none"
+	if [ "${1:-}" = none ] && [ $# -eq 1 ]; then PL_ARGS=" none"; return 0; fi
+	[[ "${1:-}" =~ ^([1-9]|1[0-9]|20)$ ]] || { echo "vpn-sync: $no" >&2; exit 64; }
+	PL_ARGS=" $1"
+	[ $# -gt 1 ] || return 0
+	[ "$2" = --action ] || { echo "vpn-sync: unknown option: $2" >&2; exit 64; }
+	[[ $# -eq 3 && "$3" =~ ^(alert|pause)$ ]] || { echo "vpn-sync: --action: alert or pause" >&2; exit 64; }
+	PL_ARGS="$PL_ARGS --action $3"
+}
+
 # device_cmd label SERVER DEVICE TEXT|--clear | cap SERVER DEVICE [--down M] [--up M] | --clear
-#            | hours SERVER DEVICE SPEC|always
+#            | hours SERVER DEVICE SPEC|always | places SERVER DEVICE [N|none] [--action alert|pause]
 device_cmd() {
 	local cmd="$1" name="${2:-}" dev="${3:-}" args text
 	case "$cmd" in
@@ -6615,6 +6642,14 @@ device_cmd() {
 	esac
 	# (a cap with nothing said about it: the device as it is, which is what the menus run when every answer is left empty)
 	if [ "$cmd" = cap ] && [ -n "$name" ] && [ $# -eq 3 ]; then device_name "$dev"; "$0" limit "$name" "$dev"; return; fi
+	if [ "$cmd" = places ]; then
+		[ -n "$name" ] && [ -n "$dev" ] || die "usage: vpn-sync places <server> <device> [N | none] [--action alert|pause]"
+		device_name "$dev"
+		shift 3
+		# (with no number: what is set and how many places now, in the tool's words)
+		if [ $# -eq 0 ]; then usage_run "$name" "" "places $dev"; return; fi
+		places_opts "$@"; usage_run "$name" "$dev" "places $dev$PL_ARGS"; return
+	fi
 	[ -n "$name" ] && [ $# -ge 4 ] || die "usage: vpn-sync $cmd <server> <device> $text"
 	device_name "$dev"
 	shift 3
@@ -6652,10 +6687,10 @@ hours_spec() { # hours_spec TEXT: as the server wants it, or fails
 }
 
 # person_cmd SERVER [list] | set DEVICE PERSON|none | limit PERSON [options] | expire PERSON DATE
-#            | pause|resume PERSON
+#            | pause|resume PERSON | places PERSON N|none [--action alert|pause]
 person_cmd() {
 	local name="${1:-}" sub="${2:-list}" p="${3:-}" args
-	local use="usage: vpn-sync person <server> [list] | set <device> <person|none> | limit <person> [--daily SIZE] [--monthly SIZE] [--action alert|pause] | limit <person> --clear | expire <person> <yyyy-mm-dd|30d|never> | pause|resume <person>"
+	local use="usage: vpn-sync person <server> [list] | set <device> <person|none> | limit <person> [--daily SIZE] [--monthly SIZE] [--action alert|pause] | limit <person> --clear | expire <person> <yyyy-mm-dd|30d|never> | pause|resume <person> | places <person> <N|none> [--action alert|pause]"
 	[ -n "$name" ] || die "$use"
 	case "$sub" in
 		list) [ $# -le 2 ] || die "$use"; person_list "$name"; return ;;
@@ -6668,6 +6703,7 @@ person_cmd() {
 		limit) [ $# -ge 3 ] && [ -n "$p" ] || die "$use"; if [ $# -eq 3 ]; then person_list "$name"; return; fi ;;
 		expire) [ $# -eq 4 ] && [[ "$4" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,4}d|never)$ ]] || die "$use" ;;
 		pause|resume) [ $# -eq 3 ] || die "$use" ;;
+		places) [ $# -ge 3 ] && [ -n "$p" ] || die "$use" ;;
 		*) die "$use" ;;
 	esac
 	p=$(clean_text "person" "$p") || exit 1
@@ -6675,6 +6711,7 @@ person_cmd() {
 	case "$sub" in
 		limit) shift 3; limit_opts "$@"; args="$args$L_ARGS"; [[ "$L_ARGS" == *--clear* ]] || args="$args$(mac_tz)" ;;
 		expire) args="$args $4"; [ "$4" = never ] || args="$args$(mac_tz)" ;;
+		places) shift 3; places_opts "$@"; args="$args$PL_ARGS" ;;
 	esac
 	usage_run "$name" "" "$args"
 }
@@ -6689,6 +6726,7 @@ person_list() { # who has which devices, and their data together
 		$1=="PERSON" { dev[++n]=$2; who[n]=$3 }
 		$1=="PLIMIT" { ld[$2]=$3; lm[$2]=$4; la[$2]=$5 }
 		$1=="PEXPIRY" { ex[$2]=$3 }
+		$1=="PPLACES" { most[$2]="; at most " $3 " devices at once" ($4=="pause" ? " (pauses)" : "") }
 		END {
 			for (i=1; i<=n; i++) { w=who[i]; has[w]=has[w] (has[w]=="" ? "" : ", ") dev[i]; t[w]+=td[dev[i]]; m[w]+=md[dev[i]] }
 			for (w in has) {
@@ -6700,7 +6738,7 @@ person_list() { # who has which devices, and their data together
 						if (g > f || used == "-") used=sprintf("%d%% of month", g*100) }
 					lim=lim (la[w]=="pause" ? ", pause" : ", alert")
 				}
-				printf "%s\t%9s %9s  %-32s %-13s %-10s  %s: %s\n", w, sz(t[w]), sz(m[w]), lim, used, (w in ex) ? ex[w] : "-", w, has[w]
+				printf "%s\t%9s %9s  %-32s %-13s %-10s  %s: %s%s\n", w, sz(t[w]), sz(m[w]), lim, used, (w in ex) ? ex[w] : "-", w, has[w], most[w]
 			}
 		}' <<< "$OUT" | LC_ALL=C sort | cut -f2-)
 	[ -n "$rows" ] || { info "no people yet (vpn-sync person $1 set <device> <person>)"; return 0; }
@@ -8350,7 +8388,7 @@ _vpn_sync_bash() {
 	local servers
 	servers=$(VPNSYNC_NESTED=1 vpn-sync server list 2>/dev/null </dev/null | cut -f1)
 	if [ "$COMP_CWORD" -eq 1 ]; then
-		local cmds="tui to-tv prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
+		local cmds="tui to-tv prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours places person report rekey split addon reality sub service reboot update ssh-port ddns ipv6 privacy alerts backup restore geo aws cloud server doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version"
 		COMPREPLY=( $(compgen -W "$servers $cmds" -- "$cur") )
 		return
 	fi
@@ -8434,7 +8472,7 @@ _vpn_sync_bash() {
 		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
 			case "$cmd" in
-			rekey|split|pause|resume|limit|expire|label|cap|hours|show|guest|trends)
+			rekey|split|pause|resume|limit|expire|label|cap|hours|places|show|guest|trends)
 				local devs; devs=$(vpn-sync completion devices "$a" 2>/dev/null </dev/null)
 				COMPREPLY=( $(compgen -W "$devs" -- "$cur") ) ;;
 			sub) COMPREPLY=( $(compgen -W "status on off link rotate page push invite invites uninvite notice contact routing bypass sites" -- "$cur") ) ;;
@@ -8486,7 +8524,7 @@ _vpn_sync() {
 	_vpn_sync_devices() { local -a d; d=(${(f)"$(vpn-sync completion devices "$1" 2>/dev/null </dev/null)"}); compadd -a d }
 	if (( CURRENT == 2 )); then
 		compadd -a servers
-		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours person report \
+		compadd -- tui prefs live events online reach iphone app traffic trends show history backups status watch ports speed networks usage limits limit expire pause resume guest guard label cap hours places person report \
 			rekey split to-tv addon reality sub service reboot update ssh-port ddns ipv6 privacy at-home disguise two-servers alerts backup restore geo aws cloud server \
 			doctor audit guest-cleanup guest-pass overview best idle web completion version help --check --ip --add --remove --no-apps --help --version
 		return
@@ -8591,8 +8629,9 @@ _vpn_sync() {
 		guest-pass) (( CURRENT >= 4 )) && compadd -- --days --limit --cap --label --json ;;
 		limit) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd -- --daily --monthly --action --clear; fi ;;
 		expire) if (( CURRENT == 4 )); then _vpn_sync_devices $a; else compadd never 30d; fi ;;
-		label|cap|hours)
+		label|cap|hours|places)
 			if (( CURRENT == 4 )); then _vpn_sync_devices $a
+			elif [[ $cmd == places ]]; then compadd -- none --action alert pause
 			elif [[ $cmd == cap ]]; then compadd -- --down --up --clear
 			elif [[ $cmd == label ]]; then compadd -- --clear
 			else compadd always; fi ;;
@@ -8684,7 +8723,7 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == heartbeat ]]; then compadd off
 			elif [[ $b == set ]]; then compadd -- --lang; fi ;;
 		person)
-			if (( CURRENT == 4 )); then compadd list set limit expire pause resume
+			if (( CURRENT == 4 )); then compadd list set limit expire pause resume places
 			elif (( CURRENT == 5 )) && [[ $b == set ]]; then _vpn_sync_devices $a; fi ;;
 		*) compadd -a servers ;;
 		esac ;;
@@ -8750,8 +8789,9 @@ live_show() {
 		$1=="TOTALS" { totals=sprintf("Today %s, this month %s (through its %s)", sz($3+$4), sz($5+$6), $2) }
 		$1=="OVPN" { nr++; dev[nr]=$2; vpn[nr]="openvpn"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=$7; orow[$2]=nr }
 		$1=="WG" && $7>0 && now-$7 < 180 { nr++; dev[nr]=$2; vpn[nr]="wireguard"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=0 }
-		$1=="USAGEAT" { split("", paused); split("", lab); np=0 }
-		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3=="overage" ? "until the next month" : $3) }
+		$1=="USAGEAT" { split("", paused); split("", lab); np=0; ni=0 }
+		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3=="places" ? "in use from too many places" : $3=="overage" ? "until the next month" : $3) }
+		$1=="INUSE" { iu[++ni]=$2 " (" $3 ")" }
 		$1=="LABEL" { lab[$2]=$3 }
 		$1=="END" {
 			for (i=1; i<=ne; i++) {
@@ -8791,6 +8831,8 @@ live_show() {
 			}
 			line=""; for (i=1; i<=np; i++) line=line (i>1 ? ", " : "") pd[i] " (" paused[pd[i]] ")"
 			if (line != "") print "\nPaused: " line
+			several=""; for (i=1; i<=ni; i++) several=several (i>1 ? ", " : "") iu[i]
+			if (several != "") print (line == "" ? "\n" : "") "In use from several places: " several
 			if (clear) print "\n(every few seconds, until Ctrl-C)"
 			seen=1; fflush()
 		}' ${3:+"$3"} -
@@ -11183,6 +11225,8 @@ menu_device() {
 	E "Internet hours…" "when it has internet" 'hours "$SRV" "$DEV"; arg HOURS "When it has internet, like 1-5 07:00-22:00;6-7 08:00-23:30 (1 is Monday), or always"'
 	E "Speed cap…" "its top speed on OpenVPN and WireGuard" 'cap "$SRV" "$DEV"; opt --down MBIT "The most it downloads, in Mbit/s. 0: no cap. Empty: as it is"; opt --up MBIT "The most it uploads, in Mbit/s. 0: no cap. Empty: as it is"'
 	E "Remove its speed cap" "" 'cap "$SRV" "$DEV" --clear'
+	E "Places at once…" "from how many places it may be in use at the same time" 'places "$SRV" "$DEV"; arg N "At most how many places, 1 to 20? none: no limit"; optpick --action "When there are more:" alert pause'
+	E "Remove its limit of places" "" 'places "$SRV" "$DEV" none'
 	E "The last 24 hours" "connects, drops and why" 'report "$SRV" "$DEV"; opt --hours N "How many hours back, up to 168? Empty: 24"'
 	E "Its trends" "this month against the last one, the busiest day, each month, and where this one is heading" 'trends "$SRV" "$DEV"'
 	H "Who it is"
@@ -11229,6 +11273,8 @@ menu_people() {
 	E "A last day for a person…" "" 'person "$SRV" expire; arg PERSON "The person"; arg DAY "Their last day with internet: a date like 2027-01-31, 30d, or never"'
 	E "Pause a person…" "all of their devices" 'person "$SRV" pause; arg PERSON "The person"'
 	E "Resume a person…" "" 'person "$SRV" resume; arg PERSON "The person"'
+	E "Devices at once for a person…" "how many of their devices may be in use at the same time" 'person "$SRV" places; arg PERSON "The person"; arg N "At most how many devices, 1 to 20? none: no limit"; optpick --action "When there are more:" alert pause'
+	E "Remove their limit of devices at once…" "" 'person "$SRV" places; arg PERSON "The person"; lit none'
 }
 
 menu_reports() {
@@ -11662,6 +11708,15 @@ tui_zh() {
 	'Speed cap…') REPLY='限速…' ;;
 	'its top speed on OpenVPN and WireGuard') REPLY='它在 OpenVPN 和 WireGuard 上的最高速度' ;;
 	'Remove its speed cap') REPLY='移除它的限速' ;;
+	'Places at once…') REPLY='同时使用的地点数…' ;;
+	'from how many places it may be in use at the same time') REPLY='最多可以同时在几个地方使用' ;;
+	'At most how many places, 1 to 20? none: no limit') REPLY='最多几个地点，1 到 20？none：不限' ;;
+	'When there are more:') REPLY='超过时：' ;;
+	'Remove its limit of places') REPLY='移除它的地点数限制' ;;
+	'Devices at once for a person…') REPLY='某人同时使用的设备数…' ;;
+	'how many of their devices may be in use at the same time') REPLY='这个人最多可以有几台设备同时在使用' ;;
+	'At most how many devices, 1 to 20? none: no limit') REPLY='最多几台设备，1 到 20？none：不限' ;;
+	'Remove their limit of devices at once…') REPLY='移除某人同时使用设备数的限制…' ;;
 	'The last 24 hours') REPLY='最近 24 小时' ;;
 	'connects, drops and why') REPLY='连接、掉线及原因' ;;
 	'Who it is') REPLY='它是谁的' ;;
@@ -12319,7 +12374,7 @@ case "${1:-}" in
 	disguise) shift; disguise_cmd "$@"; exit ;;
 	two-servers) shift; two_cmd "$@"; exit ;;
 	rekey) shift; rekey_cmd "$@"; exit ;;
-	label|cap|hours) device_cmd "$@"; exit ;;
+	label|cap|hours|places) device_cmd "$@"; exit ;;
 	person) shift; person_cmd "$@"; exit ;;
 	networks) shift; networks_cmd "$@"; exit ;;
 	split) shift; split_cmd "$@"; exit ;;
