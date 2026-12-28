@@ -73,6 +73,7 @@ struct PersonView: View {
     @State private var busy = false
     @State private var limiting = false
     @State private var dating = false
+    @State private var placing = false
     @State private var assigning = false
     @State private var confirmClear = false
 
@@ -94,6 +95,7 @@ struct PersonView: View {
                             }
                         }
                     }
+                    if let l = u.personPlaces[person] { LabeledContent("Devices at once", value: l.summary) }
                     if let p = pauses.first(where: { $0.person == person }) { Label(p.label, systemImage: "pause.circle.fill").foregroundStyle(.orange) }
                     if let last = u.expiryNote(ofPerson: person) { LabeledContent("Internet", value: last.text) }
                 }
@@ -106,6 +108,7 @@ struct PersonView: View {
                     }
                     Button(u.personExpiry[person] == nil ? String(localized: "Set Last Day…") : String(localized: "Change Last Day…"), systemImage: "calendar") { dating = true }
                     Button(limit == nil ? String(localized: "Set Usage Limit…") : String(localized: "Edit Usage Limit…"), systemImage: "gauge.with.dots.needle.50percent") { limiting = true }
+                    Button("Devices at Once…", systemImage: "mappin.and.ellipse") { placing = true }
                     if limit != nil {
                         Button("Remove Limit", systemImage: "xmark.circle", role: .destructive) { confirmClear = true }
                             .confirmationDialog("Remove the usage limit for \(person)?", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -130,8 +133,9 @@ struct PersonView: View {
         .overlay { if busy { ProgressView() } }
         .sheet(isPresented: $limiting) { LimitSheet(server: server, target: .person(person), live: live) }
         .sheet(isPresented: $dating) { LastDaySheet(server: server, target: .person(person), live: live) }
+        .sheet(isPresented: $placing) { DeviceRuleSheet(rule: .places, server: server, device: person, live: live, person: true) }
         .sheet(isPresented: $assigning) { AssignSheet(server: server, person: person, live: live) }
-        .onChange(of: store.pendingImport) { _, d in if d != nil { limiting = false; dating = false; assigning = false } }
+        .onChange(of: store.pendingImport) { _, d in if d != nil { limiting = false; dating = false; placing = false; assigning = false } }
         .onChange(of: devices.isEmpty) { _, gone in if gone { dismiss() } }
     }
 

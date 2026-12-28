@@ -1,8 +1,9 @@
-// A device's label, person, speed cap and internet hours (vpn-usage label, person, cap, hours): the
-// section on its page and the editors.
+// A device's label, person, speed cap, internet hours and places at once (vpn-usage label, person, cap,
+// hours, places): the section on its page and the editors. The last one also edits how many of a person's
+// devices may be in use at once (vpn-usage person-places).
 import SwiftUI
 
-enum DeviceRule: String, Identifiable { case label, person, cap, hours; var id: String { rawValue } }
+enum DeviceRule: String, Identifiable { case label, person, cap, hours, places; var id: String { rawValue } }
 
 struct DeviceRulesSection: View {
     let device: String
@@ -20,6 +21,7 @@ struct DeviceRulesSection: View {
             row("Person", "person", u?.person[device], .person)
             row("Speed cap", "speedometer", u?.caps[device]?.summary, .cap)
             row("Internet hours", "clock", u?.hours[device]?.summary, .hours)
+            row("Places at once", "mappin.and.ellipse", u?.places[device]?.summary, .places)
             page("Choose Sites", "globe", chooseSites)
             page("Two Servers in a Row", "server.rack", twoServers)
         } header: { Text("Name and rules") }
@@ -42,7 +44,7 @@ struct DeviceRulesSection: View {
             HStack {
                 Label(title, systemImage: symbol)
                 Spacer(minLength: 12)
-                Text(value ?? String(localized: "None", comment: "A device has no label, person, speed cap or internet hours"))
+                Text(value ?? String(localized: "None", comment: "A device has no label, person, speed cap, internet hours or limit of places"))
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
@@ -59,6 +61,10 @@ struct DeviceRuleSheet: View {
     let server: String
     let device: String
     @ObservedObject var live: ServerLive
+    /// "device" is a person: how many of their devices may be in use at once (only .places).
+    var person = false
+    @State private var count = 2
+    @State private var pauses = false
     @State private var text = ""
     @State private var down = ""
     @State private var up = ""
@@ -75,6 +81,7 @@ struct DeviceRuleSheet: View {
                     case .person: personForm
                     case .cap: capForm
                     case .hours: hoursForm
+                    case .places: placesForm
                     }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
@@ -102,6 +109,7 @@ struct DeviceRuleSheet: View {
         case .person: "Person"
         case .cap: "Speed cap"
         case .hours: "Internet hours"
+        case .places: person ? "Devices at once" : "Places at once"
         }
     }
 
@@ -197,6 +205,30 @@ struct DeviceRuleSheet: View {
         }
     }
 
+    private var placesNow: PlacesLimit? { person ? live.usage?.personPlaces[device] : live.usage?.places[device] }
+
+    @ViewBuilder private var placesForm: some View {
+        Section {
+            Picker("At most", selection: $count) { ForEach(1...PlacesLimit.most, id: \.self) { Text(verbatim: String($0)).tag($0) } }
+        } footer: {
+            VStack(alignment: .leading, spacing: 8) {
+                if person { Text("How many of \(device)'s devices may be in use at the same time. A device in use from two places counts as two.") }
+                else { Text("How many places may use \(live.title(device))'s VPN at the same time. It takes 10 to 40 minutes to be sure, so a phone that changes networks isn't taken for two. People behind one router count as one place.") }
+                if count == 1 { Text("With 1, a phone that keeps switching between Wi-Fi and mobile data can look like two places. 2 is safer.").foregroundStyle(.orange) }
+            }
+        }
+        Section("When there are more:") {
+            Picker("When there are more:", selection: $pauses) {
+                Text("Only tell me").tag(false)
+                Text(person ? "Pause their devices" : "Pause it").tag(true)
+            }
+            .pickerStyle(.inline).labelsHidden()
+        }
+        if placesNow != nil {
+            Section { Button("No Limit", role: .destructive) { save("none") } }
+        }
+    }
+
     // MARK: saving
 
     private func load() {
@@ -209,6 +241,9 @@ struct DeviceRuleSheet: View {
             down = c.down > 0 ? SpeedCap.mbit(c.down) : ""
             up = c.up > 0 ? SpeedCap.mbit(c.up) : ""
         case .hours: hours = u?.hours[device] ?? InternetHours(rules: [.init(from: 1, to: 5)])
+        case .places:
+            guard let l = placesNow else { return }
+            count = min(max(l.max, 1), PlacesLimit.most); pauses = l.pauses
         }
     }
 
@@ -229,18 +264,19 @@ struct DeviceRuleSheet: View {
             if hours.rules.isEmpty { return "always" + timeZoneArg }
             guard InternetHours(spec: hours.spec) != nil else { return nil }
             return shellQuoted(hours.spec) + timeZoneArg
+        case .places: return "\(count) --action \(pauses ? "pause" : "alert")"
         }
     }
 
-    private func save() {
-        guard let a = arguments else { return }
+    private func save(_ what: String? = nil) {
+        guard let a = what ?? arguments else { return }
         working = true; error = nil
         store.change {
             defer { working = false }
             do {
-                _ = try await store.newTool(server, "vpn-usage", rule.rawValue, "\(shellQuoted(device)) \(a)")
+                _ = try await store.newTool(server, "vpn-usage", person ? "person-places" : rule.rawValue, "\(shellQuoted(device)) \(a)")
                 await live.refreshUsage()
-                store.show(String(localized: "Saved for \(live.title(device))."))
+                store.show(String(localized: "Saved for \(person ? device : live.title(device))."))
                 dismiss()
             } catch {
                 if answerLost(error) { await live.refreshUsage() }       // it may be set all the same
