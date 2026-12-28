@@ -277,6 +277,30 @@ for n in 7 007 1e1; do $U person $n $n >/dev/null; done; $U person-limit 7 --dai
 ok "7, 007 and 10 aren't the same" "$(wc -l < $D/people.tsv),$(cut -f1 $D/plimits.tsv),$(iptables -S VPNSYNC-BLOCK | grep -c DROP),$($U show 007 | wc -l)" "3,7,2,2"
 $U forget 7 >/dev/null; ok "forgotten alone" "$(cut -f1 $D/people.tsv | paste -sd,),$(cat $D/plimits.tsv)" "007,1e1,"
 
+# ---- places at once: the settings (vpn-report counts; its file is made up here)
+R=/var/lib/vpn-sync/report/places.tsv; mkdir -p "${R%/*}"
+sighted() { { printf 'AT\t%s\n' "$(date +%s)"; for x in "$@"; do printf '%s\n' "$x" | tr ' ' '\t'; done; } > $R; }          # sighted "DEV phone 3 a,b,c 3" ...
+only() { $U report | grep -E '^(PLACES|PPLACES|INUSE)	' | paste -sd'|'; }
+wg 0 0; status 0 0 $'END\n'; fresh; ok "no limit on places" "$($U places phone),$(only)" "places at once for phone: no limit,"
+$U places phone 2 >/dev/null; ok "alerts unless said" "$(only)" "PLACES	phone	2	alert"
+ok "with a pause" "$($U places phone 3 --action pause),$(only)" "places at once for phone: at most 3, pauses,PLACES	phone	3	pause"
+$U places phone 20 >/dev/null; ok "set again without saying: it alerts" "$(only)" "PLACES	phone	20	alert"
+for bad in 0 21 -1 02 1.5 x "" " " "2 3" --clear; do ok "refuses '$bad' places" "$(rc $U places phone "$bad"),$(only)" "64,PLACES	phone	20	alert"; done
+ok "and words it doesn't know" "$(rc $U places phone 2 --action stop),$(rc $U places phone 2 --action),$(rc $U places phone 2 pause),$(rc $U places phone 2 --action pause x),$(rc $U places phone none x)" 64,64,64,64,64
+ok "nor devices that aren't here" "$(rc $U places nobody 2),$(rc $U places 'a b' 2),$(rc $U places)" 66,64,64
+sighted "DEV phone 3 192.0.2.0,198.51.100.0,2001:db8:1:: 3" "DEV tv 1 - 1" "PERSON Ann 4 4"
+ok "in use from now" "$($U places phone),$(only)" "places at once for phone: at most 20, alerts only; in use from 3 places now (192.0.2.0,198.51.100.0,2001:db8:1::),PLACES	phone	20	alert|INUSE	phone	3	192.0.2.0,198.51.100.0,2001:db8:1::"
+ok "in the table" "$($U show phone | grep -c 'in use from 3 places, at most 20 places at once$')" 1
+$U places phone none >/dev/null; ok "none; what it's in use from is said without a limit too" "$(only)" "INUSE	phone	3	192.0.2.0,198.51.100.0,2001:db8:1::"
+sed -i "s/^AT.*/AT	$(($(date +%s) - 181))/" $R; ok "a count from over 3 minutes ago says nothing" "$(only),$(exits)" ",report 0, show 0"
+rm $R; ok "nor does none" "$(only),$(exits)" ",report 0, show 0"
+$U person phone Ann >/dev/null; $U person-places Ann 4 --action pause >/dev/null; ok "a person's devices" "$(only)" "PPLACES	Ann	4	pause"
+ok "in the table too" "$($U show | grep -c '^Ann: .*; at most 4 devices at once (pauses); phone$')" 1
+$U person-places Ann 5 >/dev/null; ok "alerts unless said" "$(only)" "PPLACES	Ann	5	alert"
+ok "what it can't take" "$(rc $U person-places Bob 2),$(rc $U person-places Ann 21),$(rc $U person-places Ann),$(rc $U person-places Ann none --action pause)" 66,64,64,64
+$U person-places Ann none >/dev/null; ok "none" "$(only)" ""
+$U places phone 2 >/dev/null; $U person-places Ann 2 >/dev/null; $U forget phone >/dev/null; ok "forget drops both" "$(only)$(cat $D/places.tsv $D/pplaces.tsv)" ""
+
 # ---- hours, at made-up times
 cat > /t/bin/date <<'X'
 #!/bin/sh
@@ -382,7 +406,7 @@ unset VPNSYNC_GUARD_IFACE VPNSYNC_NET_DIR VPNSYNC_BOOT_ID
 rm /t/now
 
 # an older version's files, and one without any of this
-wg 0 0; fresh; for f in people plimits pexpiry labels caps hours; do rm "${D:?}/$f.tsv"; done; printf 'tv\n' > $D/held.tsv; printf 'phone\tmanual\t2026-01-01\n' > $D/paused.tsv; $U collect
+wg 0 0; fresh; for f in people plimits pexpiry labels caps hours places pplaces; do rm "${D:?}/$f.tsv"; done; printf 'tv\n' > $D/held.tsv; printf 'phone\tmanual\t2026-01-01\n' > $D/paused.tsv; $U collect
 ok "an older version's pause stays" "$(cat $D/paused.tsv),$($U report | grep PAUSED)" "phone	manual	2026-01-01,PAUSED	phone	manual	2026-01-01"; ok "no other lines" "$($U report | grep -cE '^(PERSON|PLIMIT|PEXPIRY|LABEL|CAP|HOURS)')" 0
 ok "only root reads what's kept" "$(find $D -name '*.tsv' ! -name 'day-*' ! -name last.tsv ! -perm 600 | wc -l)" 0
 
