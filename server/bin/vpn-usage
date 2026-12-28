@@ -97,8 +97,8 @@
 # TUIC when counting is on for them (vpn-addon count; vpnsync-count adds up what sing-box says).
 #
 # Pausing drops the device's VPN addresses (IPv4 and IPv6) in the VPNSYNC-BLOCK chain, which is
-# the first rule of FORWARD: it can still connect but gets no internet. On Reality and the sing-box
-# add-ons the device is taken out until it's resumed. Data lives in /var/lib/vpn-sync/usage/ (one
+# the first rule of FORWARD: it can still connect but gets no internet. On Reality, AmneziaWG and the
+# sing-box add-ons the device is taken out until it's resumed. Data lives in /var/lib/vpn-sync/usage/ (one
 # file per day).
 # Why a device is paused is worked out again from the settings and the usage every time: by hand
 # first (until the next month, too, while that month lasts), then its last day, then limits, then hours, then too many

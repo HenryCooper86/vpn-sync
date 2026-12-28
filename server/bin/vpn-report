@@ -26,7 +26,9 @@
 #                   AT <epoch of the look>
 #                   DEV <name> <places> <network,network|-> <fresh>
 #                   PERSON <person> <devices in use at once> <fresh>
-#                 fresh: the same from WireGuard, AmneziaWG and OpenVPN alone, where a paused device stays connected
+#                 fresh: the same from WireGuard, OpenVPN and AmneziaWG alone. A paused device stays connected on
+#                 WireGuard and OpenVPN, so there this says whether it's still in use from too many. AmneziaWG takes
+#                 it out, as Reality and the sing-box add-ons do: it isn't seen any more, and only the time counts
 # "forget" takes a device out of both. The 7 days have only a number: that it was in use from 3 places, and when.
 # A device a network blocks never reaches the server, so that can't be seen here; the apps add it.
 #
@@ -333,7 +335,7 @@ class Places:
         young = lambda t, most: 0 <= self.now - int(t) < most
         out = {"last": last,
                "looks": [int(t) for t in s.get("looks", [])] if row else [],                    # when the last looks were
-               # name -> [look, network, 1: on a VPN where a paused device stays connected, its mark, its mark among those]
+               # name -> [look, network, 1: on WireGuard, OpenVPN or AmneziaWG, its mark, its mark among those]
                "seen": {n: [[int(t), str(net), int(k), int(a), int(b)] for t, net, k, a, b in v if young(t, PLACE_WINDOW)] for n, v in s.get("seen", {}).items()},
                "bytes": {k: [int(b), int(t)] for k, (b, t) in s.get("bytes", {}).items() if young(t, PLACE_WINDOW)},      # what each had received, and when that was asked
                "began": {k: int(t) for k, t in s.get("began", {}).items() if young(t, 2 * PLACE_PROOF)},                  # the newest beginning counted, by VPN, device and network
@@ -353,7 +355,7 @@ class Places:
             self.s["seen"].setdefault(name, []).append([self.now, net, int(stays), 0, 0])
 
     def grew(self, vpn, name, addr, received, key=""):
-        """How much the server has received from a device over a VPN that stays connected while it's paused."""
+        """How much the server has received from a device over WireGuard, OpenVPN or AmneziaWG."""
         k = "|".join((vpn, name) + ((key,) if key else ()))
         was = self.s["bytes"].get(k)
         self.s["bytes"][k] = [received, self.now]

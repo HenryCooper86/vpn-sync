@@ -172,7 +172,7 @@ flowchart LR
   `vpn-notify` reads). A count older than 3 minutes pauses nobody. Reality's times come from Xray's online list, the
   add-ons' networks from `vpnsync-count`.
 - A pause doesn't revoke anything: the device's VPN addresses are dropped in the `VPNSYNC-BLOCK` chain, first in
-  `FORWARD`, for IPv4 and IPv6. On Reality and the sing-box add-ons the device is taken out of the running
+  `FORWARD`, for IPv4 and IPv6. On Reality, AmneziaWG and the sing-box add-ons the device is taken out of the running
   configuration until it is resumed.
 - A speed cap is a `tc` policer on WireGuard and OpenVPN.
 - `vpn-notify` sends alerts through ntfy, Telegram or a webhook: a VPN down or back, a reboot, a new IP, memory or
