@@ -1,0 +1,168 @@
+package local.vpnsync.link
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import local.vpnsync.platform.MemoryPrefs
+import local.vpnsync.platform.MemorySecrets
+
+internal const val WG_KEY = "aGVsbG8gdGhpcyBpcyBhIGtleSBvZiAzMiBieXRlcyE="
+internal fun profile(host: String, mark: String = "") =
+    "[Interface]\nPrivateKey = $WG_KEY\nAddress = 10.7.0.9/24\n\n[Peer]\nPublicKey = $WG_KEY\nEndpoint = $host:443\nAllowedIPs = 0.0.0.0/0, ::/0\n# $mark\n"
+
+/**
+ * One tunnel, as WireGuard's Android library has it: what's there goes down before the next one goes up, and comes back when
+ * that one fails. It notes when two calls are in it at once.
+ */
+class FakeEngine(val now: () -> Long) : LinkEngine {
+    var may = true; var says = true; var asked = 0
+    var up: String? = null; var options: LinkOptions? = null
+    var answers = true; var slow = 0L
+    /** The network and the server are gone: nothing resolves, nothing answers. */
+    var dead = false
+    val fail = ArrayDeque<LinkFailed.Why>()
+    val log = mutableListOf<String>()
+    var inside = 0; var together = 0
+    private var answered = 0L
+
+    private suspend fun <T> alone(what: suspend () -> T): T {
+        inside++; together = maxOf(together, inside)
+        try { return what() } finally { inside-- }
+    }
+    private fun host(conf: String) = conf.substringAfter("Endpoint = ").substringBefore(":")
+
+    override fun allowed() = may
+    override suspend fun ask(): Boolean { asked++; may = says; return says }
+    override suspend fun up(profile: String, options: LinkOptions) = alone {
+        val before = up
+        if (before != null) { up = null; log += "down ${host(before)}" }
+        delay(slow)
+        (if (dead) LinkFailed.Why.NoName else fail.removeFirstOrNull())?.let { up = before; log += "fail ${host(profile)}"; throw LinkFailed(it) }
+        up = profile; this.options = options; answered = 0; log += "up ${host(profile)}"
+    }
+    override suspend fun down() = alone { delay(slow); up?.let { log += "down ${host(it)}" }; up = null }
+    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(1, 2, answered) }
+}
+
+/** What is wanted and what is, on a made-up tunnel and clock. The TV's own words for it are in TvModelTest. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class LinkModelTest {
+    private class Model(prefs: MemoryPrefs, secrets: MemorySecrets, engine: LinkEngine, scope: TestScope, now: () -> Long, alive: (Boolean) -> Unit, options: () -> LinkOptions) :
+        LinkModel(prefs, secrets, engine, scope.backgroundScope, "x.", now, alive, options) {
+        fun keep(server: String, device: String, conf: String) { val e = LinkEntry(server, device); secrets.set(account(e), conf); took(e) }
+        suspend fun <T> away(what: suspend () -> T): T = off(what)
+    }
+
+    private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {
+        val now = { scope.testScheduler.currentTime + 1_800_000_000_000L }
+        val engine = FakeEngine(now); val alive = mutableListOf<Boolean>(); var options = LinkOptions()
+        val m = Model(prefs, secrets, engine, scope, now, { alive += it }) { options }
+        val tokyo = LinkEntry("Tokyo", "phone"); val paris = LinkEntry("Paris", "phone")
+        fun two() { m.keep("Tokyo", "phone", profile(TOKYO)); m.keep("Paris", "phone", profile(PARIS)); m.choose(tokyo) }
+    }
+
+    private fun test(body: suspend TestScope.(Fx) -> Unit) = runTest { val f = Fx(this); f.two(); body(f); assertTrue(f.engine.together <= 1, "two calls in the engine at once") }
+
+    @Test fun whatIsFollowsWhatIsWanted() = test { f ->
+        f.engine.slow = 500
+        f.m.connect(); runCurrent()
+        assertEquals(LinkState.Connecting, f.m.link); assertTrue(f.m.on); assertNull(f.engine.up)          // (wanted at once, there later)
+        advanceTimeBy(600); assertEquals(LinkState.Connected, f.m.link); assertNotNull(f.engine.up); assertNotNull(f.m.since)
+        f.m.disconnect(); runCurrent()
+        assertEquals(LinkState.Off, f.m.link); assertNotNull(f.engine.up)
+        advanceTimeBy(600); assertNull(f.engine.up); assertNull(f.m.endpoint)
+        assertEquals(listOf(true, false), f.alive); assertEquals("false", f.prefs.values["x.on"])
+    }
+
+    @Test fun oneWorkerAtATime() = test { f ->
+        f.engine.slow = 700
+        repeat(9) { i -> if (i % 3 == 2) f.m.choose(if (f.m.chosen == f.tokyo) f.paris else f.tokyo) else f.m.press(); advanceTimeBy(130L * (i + 1)) }
+        f.m.connect(); f.m.choose(f.paris); advanceTimeBy(10_000)
+        assertEquals(1, f.engine.together); assertEquals(LinkState.Connected, f.m.link); assertEquals(profile(PARIS), f.engine.up)
+        f.m.connect(); f.m.disconnect(); advanceTimeBy(10_000)
+        assertEquals(1, f.engine.together)
+    }
+
+    @Test fun noAnswerComesFromTheHandshakes() = test { f ->
+        f.engine.answers = false; f.m.connect(); advanceTimeBy(14_000); assertEquals(LinkState.Connecting, f.m.link)
+        advanceTimeBy(2_000); assertEquals(LinkState.NoAnswer, f.m.link); assertNotNull(f.engine.up)       // (still up: nothing goes past it)
+        f.engine.answers = true; advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link)
+        f.engine.answers = false; advanceTimeBy(178_000); assertEquals(LinkState.Connected, f.m.link)
+        advanceTimeBy(3_000); assertEquals(LinkState.NoAnswer, f.m.link); assertNull(f.m.since); assertNotNull(f.engine.up)
+    }
+
+    @Test fun disconnectNeedsNoNetworkAndNoServer() = test { f ->
+        f.m.connect(); runCurrent(); f.engine.dead = true; advanceTimeBy(200_000); assertEquals(LinkState.NoAnswer, f.m.link)
+        f.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, f.m.link); assertNull(f.engine.up)
+        // and while the server's name is still being looked for
+        f.m.connect(); advanceTimeBy(5_000); assertEquals(LinkState.Connecting, f.m.link)
+        f.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, f.m.link)
+        f.engine.dead = false; advanceTimeBy(60_000); assertNull(f.engine.up); assertEquals(LinkState.Off, f.m.link); assertNull(f.m.note)
+    }
+
+    @Test fun switchingTakesTheOldTunnelDownFirst() = test { f ->
+        f.m.connect(); runCurrent(); f.engine.answers = false; f.engine.log.clear()
+        f.m.choose(f.paris); runCurrent()
+        assertEquals(listOf("down $TOKYO", "up $PARIS"), f.engine.log)
+        // what Tokyo answered isn't Paris's answer
+        assertEquals(LinkState.Connecting, f.m.link); assertNull(f.m.since); assertEquals("$PARIS:443", f.m.endpoint)
+        // one that fails doesn't leave the one before it up, which the engine has put back
+        f.engine.fail += LinkFailed.Why.Other; f.m.choose(f.tokyo); runCurrent()
+        assertNull(f.engine.up); assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.Failed, f.m.note)
+        // nor does one whose name isn't found: it may be the dead tunnel that keeps it from being found
+        f.m.connect(); runCurrent(); f.engine.fail += LinkFailed.Why.NoName; f.m.choose(f.paris); runCurrent(); assertNull(f.engine.up); assertEquals(LinkState.Connecting, f.m.link)
+        advanceTimeBy(4_000); assertEquals(profile(PARIS), f.engine.up)
+    }
+
+    @Test fun theOptionsAreThoseOfNow() = test { f ->
+        f.m.connect(); runCurrent(); assertEquals(LinkOptions(), f.engine.options)
+        f.options = LinkOptions(except = setOf("org.example.bank"), block = true)
+        f.m.choose(f.paris); runCurrent(); assertEquals(f.options, f.engine.options)
+    }
+
+    @Test fun heldDownForAChange() = test { f ->
+        f.engine.slow = 300
+        f.m.connect(); advanceTimeBy(1_000)
+        val change = CompletableDeferred<Unit>(); var during: String? = "not yet"
+        val job = launch { f.m.away { during = f.engine.up; change.await() } }
+        advanceTimeBy(1_000)
+        assertNull(during)                                          // (down before the change began)
+        assertEquals(LinkState.Connecting, f.m.link); assertEquals("true", f.prefs.values["x.on"]); assertEquals(listOf(true), f.alive)
+        // another server meanwhile: that one, but only afterwards
+        f.m.choose(f.paris); advanceTimeBy(5_000); assertNull(f.engine.up)
+        change.complete(Unit); job.join(); advanceTimeBy(1_000); assertEquals(profile(PARIS), f.engine.up); assertEquals(LinkState.Connected, f.m.link)
+        // Disconnect meanwhile stays one, and a change that fails brings it back as well
+        val second = CompletableDeferred<Unit>(); val j = launch { f.m.away { second.await() } }
+        advanceTimeBy(1_000); f.m.disconnect(); second.complete(Unit); j.join(); advanceTimeBy(5_000); assertNull(f.engine.up); assertEquals(LinkState.Off, f.m.link)
+        f.m.connect(); advanceTimeBy(1_000); runCatching { f.m.away { error("no") } }; advanceTimeBy(1_000); assertNotNull(f.engine.up); assertEquals(LinkState.Connected, f.m.link)
+        // one inside another ends with the outer one
+        f.m.away { f.m.away { }; delay(3_000); assertNull(f.engine.up) }; advanceTimeBy(1_000); assertNotNull(f.engine.up)
+        // and not while the tunnel is only just coming up
+        f.m.disconnect(); advanceTimeBy(1_000); f.m.connect(); advanceTimeBy(100); f.m.away { assertNull(f.engine.up) }
+        // while a name is still being looked for, the change doesn't wait for the end of that
+        advanceTimeBy(2_000); f.engine.dead = true; f.m.choose(f.tokyo); advanceTimeBy(1_500)
+        val asked = f.now(); f.m.away { assertTrue(f.now() - asked < 2_000); f.engine.dead = false }; advanceTimeBy(2_000); assertEquals(profile(TOKYO), f.engine.up)
+    }
+
+    @Test fun itsNamesAreItsOwn() = test { f ->
+        f.m.connect(); f.m.connectAtStart(true); runCurrent()
+        assertTrue(f.prefs.values.keys.all { it.startsWith("x.") }); assertEquals(setOf("x.Tokyo/phone", "x.Paris/phone"), f.secrets.values.keys)
+        assertTrue(f.prefs.values.values.none { WG_KEY in it })
+        // a server's name may have a "/" in it
+        f.m.keep("a/b", "phone", profile(PARIS)); val g = Fx(this, f.prefs, f.secrets); assertEquals(LinkEntry("a/b", "phone"), g.m.profiles.last()); assertTrue(g.m.atStart)
+        g.m.connectAgain(started = true); runCurrent(); assertEquals(LinkState.Connected, g.m.link)
+    }
+}
+
+internal const val TOKYO = "203.0.113.1"
+internal const val PARIS = "203.0.113.2"
