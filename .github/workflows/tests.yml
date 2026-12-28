@@ -19,6 +19,10 @@ on:
         description: "Of the app's controls, only the lines with one of these words (apart with |); empty: all of them"
         type: string
         default: ""
+      wintunnel:
+        description: Only what connects the Windows app's computer (wintunnel/), on a real Windows
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -27,6 +31,7 @@ concurrency:
 
 jobs:
   server:
+    if: ${{ !inputs.wintunnel }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -51,6 +56,7 @@ jobs:
   # The Android, Windows and Linux app (multiplatform/): its tests on the desktop JVM, the Android app built, and
   # the desktop app's folder with its own Java runtime (what the packages hold). The packages are made by the release.
   multiplatform:
+    if: ${{ !inputs.wintunnel }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -72,7 +78,7 @@ jobs:
   # The desktop app as people get it: the Windows .msi and the Linux .deb (and .rpm) built as the release builds
   # them, installed, and opened on the runner's screen (.github/desktop-smoke.sh). The pictures are the artifact.
   desktop:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.wintunnel
     strategy:
       fail-fast: false
       matrix:
@@ -154,7 +160,7 @@ jobs:
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
   # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. In four parts side by side: about forty minutes each on the runner.
   mac-controls:
-    if: github.event_name != 'schedule'        # (the Monday run is for what changes upstream: the server's side)
+    if: github.event_name != 'schedule' && !inputs.wintunnel        # (the Monday run is for what changes upstream: the server's side)
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
@@ -174,7 +180,7 @@ jobs:
           python3 tests/test_app_buttons.py ${words[@]+"${words[@]}"}
 
   mac:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.wintunnel
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -213,7 +219,7 @@ jobs:
   # xclip, xdg-open, notify-send, systemctl), the tests of what only Linux does, and install-linux.sh in a temporary home.
   # What is about the Mac's own apps is skipped there, and says so.
   linux:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.wintunnel
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -228,6 +234,62 @@ jobs:
         run: python3 tests/test_cli.py
       - name: The installer
         run: tests/test_install_linux.sh
+
+  # What connects the Windows app's computer (wintunnel/): its service installed, with WireGuard's driver, for a person without
+  # administrator's rights; connected to a server on the same computer; the block; everything removed. While it's connected this
+  # computer reaches nothing outside: each time is short, and the watchdog takes it down whatever happens. For pull requests
+  # that change it, and with "wintunnel" ticked.
+  wintunnel-changed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      yes: ${{ steps.look.outputs.yes }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: look
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if grep -E '^(wintunnel/|\.github/workflows/tests\.yml$)' <<< "$changed"; then echo yes=true >> "$GITHUB_OUTPUT"; fi
+
+  wintunnel:
+    needs: wintunnel-changed
+    if: ${{ !cancelled() && (inputs.wintunnel || needs.wintunnel-changed.outputs.yes == 'true') }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: wintunnel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: wintunnel/go.mod, cache-dependency-path: wintunnel/go.sum }
+      - name: Built for Intel and ARM, each with WireGuard's driver (ARM is only built)
+        run: |
+          for arch in amd64 arm64; do
+            GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/out/$arch/vpn-sync-tunnel.exe" .
+            ./fetch-dll.sh $arch "$RUNNER_TEMP/out/$arch"
+          done
+          ls -l "$RUNNER_TEMP"/out/*
+      - name: Its own tests (none may be skipped here)
+        run: |
+          go vet -tags trial ./...
+          go test -v -count 1 . | tee "$RUNNER_TEMP/tests.txt"
+          ! grep -e '--- SKIP' "$RUNNER_TEMP/tests.txt"
+      - name: The watchdog
+        shell: pwsh
+        run: Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '"Start-Sleep 540; sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe"'
+      - name: Installed, connected, blocked, removed
+        timeout-minutes: 10
+        run: TRIAL_FOLDER=$(cygpath -w "$RUNNER_TEMP/out/amd64") go test -tags trial -v -count 1 -timeout 8m ./trial
+      - name: Taken down, if it wasn't
+        if: always()
+        shell: pwsh
+        run: |
+          sc.exe delete 'WireGuardTunnel$vpnsync'
+          taskkill /F /IM vpn-sync-tunnel.exe
+          exit 0
 
   real:
     if: inputs.real || github.event_name == 'schedule'
