@@ -5460,6 +5460,16 @@
         }
       }
     },
+    "Another person on this computer installed the part that connects, so only they can connect here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件是这台电脑上的另一个用户安装的，所以只有该用户能在这里连接。"
+          }
+        }
+      }
+    },
     "Another way in for VPN Sync when a network blocks the usual SSH port. Keys only, next to the server's own SSH, which isn't changed. VPN Sync tries it when the first doesn't answer.": {
       "localizations": {
         "zh-Hans": {
@@ -10590,6 +10600,16 @@
         }
       }
     },
+    "If Windows stops the VPN service, the block ends too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果 Windows 停止了 VPN 服务，阻止功能也会随之结束。"
+          }
+        }
+      }
+    },
     "Install openresolv or systemd-resolved, then press Connect: the VPN's name server needs one of them.": {
       "localizations": {
         "zh-Hans": {
@@ -11799,6 +11819,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在启动；准备好后会重新连接。"
+          }
+        }
+      }
+    },
+    "It's disconnected, but it may connect again when this computer starts. Is the disk full?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已断开，但电脑下次启动时可能会再次连接。是不是磁盘满了？"
           }
         }
       }
@@ -21929,6 +21959,26 @@
         }
       }
     },
+    "The VPN Sync Tunnel service is switched off in Windows. Switch it on in Services, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 中的“VPN Sync Tunnel”服务已被禁用。请在“服务”中启用它，然后点“连接”。"
+          }
+        }
+      }
+    },
+    "The block can't be kept while connecting again. Press Disconnect, then Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新连接时无法保持阻止状态。请先点“断开”，再点“连接”。"
+          }
+        }
+      }
+    },
     "The block can't be lifted because nft is missing. Restart this computer, or install nftables and try again.": {
       "localizations": {
         "zh-Hans": {
@@ -21955,6 +22005,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未能重新启用阻止上网：在连接之前，这台电脑可以不经过 VPN 上网。"
+          }
+        }
+      }
+    },
+    "The block is off now: until you connect, this computer can use the internet outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止功能现在已停止：在你重新连接之前，这台电脑可以不经 VPN 上网。"
           }
         }
       }
@@ -21999,12 +22059,32 @@
         }
       }
     },
+    "The part that connects doesn't answer. Restart this computer and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件没有回应。请重启电脑后再试。"
+          }
+        }
+      }
+    },
     "The part that connects doesn't understand this version of VPN Sync. Update VPN Sync.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "负责连接的组件无法识别这个版本的 VPN Sync。请更新 VPN Sync。"
+          }
+        }
+      }
+    },
+    "The part that connects has changed with this version of VPN Sync. Windows asks for permission once more to install the new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件随这个版本的 VPN Sync 更新了。Windows 会再请求一次权限来安装新版。"
           }
         }
       }
@@ -22159,12 +22239,32 @@
         }
       }
     },
+    "This copy of VPN Sync doesn't have the part that connects. Install VPN Sync again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这份 VPN Sync 缺少负责连接的组件。请重新安装 VPN Sync。"
+          }
+        }
+      }
+    },
     "This copy of VPN Sync doesn't have the part that connects. Install VPN Sync from its .deb, .rpm or .tar.gz.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这个 VPN Sync 副本不带负责连接的组件。请用 .deb、.rpm 或 .tar.gz 安装 VPN Sync。"
+          }
+        }
+      }
+    },
+    "This profile doesn't send everything through the VPN, so nothing outside it can be blocked. Switch the block off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个配置文件没有让所有流量都走 VPN，因此无法阻止 VPN 之外的连接。请关闭该开关。"
           }
         }
       }
@@ -27612,6 +27712,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Windows 电脑"
+          }
+        }
+      }
+    },
+    "Windows asks once for permission to install the part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 会请求一次权限，用来安装负责连接的组件。"
+          }
+        }
+      }
+    },
+    "Windows didn't let the part that connects run. An antivirus program may have stopped it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 没有让负责连接的组件运行。可能是被杀毒软件拦下了。"
           }
         }
       }
