@@ -13,3 +13,8 @@ const (
 //
 //go:embed wireguard-dll-LICENSE.txt
 var dllLicence []byte
+
+// The licences of what is compiled into this program, which ask to go wherever it goes. TestNotices compares them with what is.
+//
+//go:embed vpn-sync-tunnel-LICENSES.txt
+var notices []byte

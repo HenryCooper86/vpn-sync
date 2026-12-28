@@ -24,12 +24,12 @@ dependencies {
 // The part that connects a Linux computer (linux/link), carried in the app for the copy from the .tar.gz to install.
 tasks.named<ProcessResources>("processResources") { from("linux/link") { into("linux-link") } }
 
-// What connects a Windows computer (wintunnel/): the service's program, WireGuard's driver and its licence, for Intel and
-// for ARM, as wintunnel/build.sh leaves them. They go into the app's resources, so into the .msi, and no Windows package is
+// What connects a Windows computer (wintunnel/): the service's program, WireGuard's driver, and the licences of both, for
+// Intel and for ARM, as wintunnel/build.sh leaves them. They go into the app's resources, so into the .msi, and no Windows package is
 // made without them.
 if (hostOs == "windows") {
     val built = rootProject.file("../wintunnel/out")
-    val files = listOf("amd64", "arm64").flatMap { a -> listOf("vpn-sync-tunnel.exe", "wireguard.dll", "wireguard-dll-LICENSE.txt").map { "$a/$it" } }
+    val files = listOf("amd64", "arm64").flatMap { a -> listOf("vpn-sync-tunnel.exe", "wireguard.dll", "wireguard-dll-LICENSE.txt", "vpn-sync-tunnel-LICENSES.txt").map { "$a/$it" } }
     val resources = layout.buildDirectory.dir("windows-resources")
     val windowsTunnel = tasks.register<Sync>("windowsTunnel") {
         from(built) { include(files) }
