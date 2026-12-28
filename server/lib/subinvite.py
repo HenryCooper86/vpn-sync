@@ -106,7 +106,7 @@ def works(p, first):
 # tell how much the person's other devices used.
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 FIELDS = ("upload", "download", "total", "expire")          # (upload: from the device)
-PAUSES = ("manual", "overage", "daily", "monthly", "expired", "hours")
+PAUSES = ("manual", "overage", "daily", "monthly", "expired", "places", "hours")
 RULE = re.compile(r"([1-7])(?:-([1-7]))? ([0-9]{2}):([0-9]{2})-([0-9]{2}):([0-9]{2})")          # as vpn-usage keeps them
 RULES = re.compile(r"[1-7](?:-[1-7])? [0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}(?:;[1-7](?:-[1-7])? [0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}){0,6}")
 KIND = re.compile(r"[a-z][a-z0-9-]{1,23}")          # wg, ovpn, reality or an add-on's id
@@ -792,6 +792,8 @@ S = {
     "monthly": ("Paused: this month's data limit is used up. It has internet again on %s.", "已暂停：本月的流量额度用完了，%s恢复。"),
     "hours": ("Paused: it's outside its internet hours. Internet again %s.", "已暂停：现在不在上网时段内，%s恢复。"),
     "outside": ("Paused: it's outside its internet hours.", "已暂停：现在不在上网时段内。"),
+    "places": ("Paused: this VPN is in use from too many places. Turn it off where you don't need it; it comes back by itself, after an hour at the earliest.",
+               "已暂停：这个 VPN 同时在太多地方使用。请在不需要的地方关掉它；最早一小时后会自动恢复。"),
     "expired": ("Paused: its last day is over.", "已暂停：最后一天已经过去。"),
     "again_day": ("The limit starts again at midnight.", "额度在午夜重新开始。"),
     "again_month": ("The limit starts again on %s.", "额度在%s重新开始。"),

@@ -641,6 +641,17 @@ class DevicePage(Devices):
         r = dict(subinvite.good(self.record("mine")), off=3600, paused=["monthly", calendar.timegm((2026, 3, 31, 22, 0, 0)), 2 * 3600])
         self.assertIn("It has internet again on 1 April.", subinvite.Status(r, "en", calendar.timegm((2026, 3, 10, 12, 0, 0))).page())
 
+    def test_in_use_from_too_many_places(self):
+        """vpn-usage's reason "places": nobody knows when it's back, as that depends on where it's turned off."""
+        try:
+            self.assertEqual(self.userinfo(self.report[:-1] + ["PLACES\tmine\t2\tpause", "INUSE\tmine\t3\t192.0.2.0,198.51.100.0,203.0.113.0", "PAUSED\tmine\tplaces\t2026-12-11"]), 0)
+            r = self.record("mine")
+        finally:
+            self.assertEqual(self.userinfo(self.report), 0)
+        self.assertEqual(r["paused"][:2], ["places", 0]); self.assertNotIn("192.0.2", json.dumps(r))
+        self.assertIn("<p>Paused: this VPN is in use from too many places. Turn it off where you don&#x27;t need it; it comes back by itself, after an hour at the earliest.</p>", subinvite.Status(subinvite.good(r), "en", self.at).page())
+        self.assertIn("<p>已暂停：这个 VPN 同时在太多地方使用。请在不需要的地方关掉它；最早一小时后会自动恢复。</p>", subinvite.Status(subinvite.good(r), "zh", self.at).page())
+
     def test_unknown_and_bad_are_404(self):
         for path in ("/u/" + "Z" * 43, "/u/short", "/u/%s/x" % self.tokens["mine"], "/u/", "/u/" + self.tokens["mine"]):          # (not the address's secret)
             head, body = self.fetch(path)

@@ -43,7 +43,7 @@ printf 'tv,10.8.0.2,fddd:1::2\n' > /etc/openvpn/server/ipp.txt
 wg() { printf 'PRIV\tPUB\t51820\toff\nPK\tPSK\t1.2.3.4:5\t10.7.0.2/32\t1\t%s\t%s\t25\n' "$1" "$2" > /t/wgdump; }
 status() { printf 'TITLE,x\nCLIENT_LIST,tv,1.2.3.4:5,10.8.0.2,,%s,%s,x,%s,UNDEF,0,0\n%s' "$1" "$2" "$SINCE" "$3" > /run/openvpn-server/status-server.log; }
 used() { $U report | awk -F'\t' -v n="$1" '$1=="USAGE" && $2==n {print $3+$4}'; }
-paused() { awk -F'\t' -v n="$1" '$1==n {print $2}' $D/paused.tsv; }
+paused() { awk -F'\t' -v n="$1" '$1""==n"" {print $2}' $D/paused.tsv; }
 fresh() { rm -rf $D; mkdir -p $D; : > /t/log; wg 0 0; status 0 0 $'END\n'; $U collect; }
 
 fresh; wg 100 50; $U collect; ok "counts WireGuard" "$(used phone)" 150
@@ -212,7 +212,7 @@ ok "the add-on removed: the same" "$(used phone),$(ls $D | grep -c sb-)" 1333,0
 rm -rf $ADDON_DIR /t/bin/systemctl /t/bin/xray /t/bin/awg; unset ADDON_DIR; echo '"reality"' > /t/xray.json
 
 # ---- people
-who() { awk -F'\t' -v n="$1" '$1==n {print $2 "/" $4}' $D/paused.tsv; }
+who() { awk -F'\t' -v n="$1" '$1""==n"" {print $2 "/" $4}' $D/paused.tsv; }
 use() { wg "$1" 0; status "$2" 0 $'END\n'; $U collect; }
 rc() { "$@" >/dev/null 2>/t/err && echo 0 || echo $?; }
 wg 0 0; fresh; $U person phone "Ann Lee" >/dev/null; $U person tv "Ann Lee" >/dev/null
@@ -278,7 +278,7 @@ ok "7, 007 and 10 aren't the same" "$(wc -l < $D/people.tsv),$(cut -f1 $D/plimit
 $U forget 7 >/dev/null; ok "forgotten alone" "$(cut -f1 $D/people.tsv | paste -sd,),$(cat $D/plimits.tsv)" "007,1e1,"
 
 # ---- places at once: the settings (vpn-report counts; its file is made up here)
-R=/var/lib/vpn-sync/report/places.tsv; mkdir -p "${R%/*}"
+R=/var/lib/vpn-sync/report/places.tsv; mkdir -p "${R%/*}"; rm -f $R
 sighted() { { printf 'AT\t%s\n' "$(date +%s)"; for x in "$@"; do printf '%s\n' "$x" | tr ' ' '\t'; done; } > $R; }          # sighted "DEV phone 3 a,b,c 3" ...
 only() { $U report | grep -E '^(PLACES|PPLACES|INUSE)	' | paste -sd'|'; }
 wg 0 0; status 0 0 $'END\n'; fresh; ok "no limit on places" "$($U places phone),$(only)" "places at once for phone: no limit,"
@@ -345,6 +345,69 @@ ok "then the hours" "$($U resume phone | tail -n1),$(paused phone)" "phone is pa
 $U resume phone >/dev/null; ok "then nothing" "$(paused phone)" ""
 $U hours phone always >/dev/null; at "2026-03-10 23:59"; wg 15000 0; at "2026-03-11 00:00"; ok "midnight: traffic since is the new day's" "$(paused phone)" daily
 at "2026-03-12 00:01"; ok "over at the next one" "$(paused phone)" ""; ok "said once" "$(grep -c 'phone has internet again: a new day' /t/log)" 1
+# ---- places at once: pausing and lifting. look TIME ROW...: a minute with that count of vpn-report's
+look() { TZ=${zone:-UTC} /bin/date -d "$1" +%s > /t/now; sighted "${@:2}"; $U collect; }
+three="DEV phone 3 192.0.2.0,198.51.100.0,203.0.113.0"          # (and how many of them on WireGuard, AmneziaWG and OpenVPN)
+held() { awk -F'\t' -v n="$1" '$1""==n"" && $3 > 0 { print $3 "/" $4 "/" $5 }' $D/places-held.tsv; }
+again() { : > /t/now; wg 0 0; status 0 0 $'END\n'; echo 0 > /t/now; fresh; echo UTC > $D/tz; rm -f $R; TZ=UTC /bin/date -d "${1:-2026-03-02 12:00}" +%s > /t/now; }
+again; $U places phone 2 >/dev/null; look "2026-03-02 12:00" "$three 3"; ok "a limit that only tells: not paused" "$(paused phone)$(cat $D/places-held.tsv)" ""
+ok "  but known to be over, since when" "$(cat $D/places-over.tsv)" "phone	3	2	alert	$(cat /t/now)"
+a=$(cat $D/places-over.tsv); look "2026-03-02 12:01" "$three 3"; ok "  since then" "$(cat $D/places-over.tsv)" "$a"
+look "2026-03-02 12:02" "DEV phone 2 192.0.2.0,198.51.100.0 2"; ok "  and no more" "$(cat $D/places-over.tsv)" ""
+again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; ok "one that pauses" "$(paused phone),$($U report | grep PAUSED)" "places,PAUSED	phone	places	2026-03-02"
+ok "blocked" "$(iptables -S VPNSYNC-BLOCK | grep -c 10.7.0.2)" 2; ok "logged for the report" "$(grep -c -- '-- phone paused: places (3 at once, 2 allowed)$' /t/log)" 1
+ok "in the table" "$($U show phone | grep -c 'paused, in use from too many places')" 1
+look "2026-03-02 12:01" "$three 3"; $U collect; ok "said once" "$(grep -c 'paused: places' /t/log),$(held phone)" 1,3/2/1
+look "2026-03-02 12:59" "DEV phone 1 - 1"; ok "an hour at the earliest" "$(paused phone)" places
+look "2026-03-02 13:00" "DEV phone 1 - 1"; ok "then it's back by itself" "$(paused phone),$(iptables -S VPNSYNC-BLOCK | grep -c 10.7.0.2),$(grep -c 'phone has internet again: ' /t/log)" ",0,1"
+look "2026-03-02 14:00" "$three 3"; ok "the second pause of a day" "$(paused phone),$(held phone)" places,3/2/2
+look "2026-03-02 15:30" "DEV phone 1 - 1"; ok "lasts" "$(paused phone)" places; look "2026-03-02 23:59" "DEV phone 1 - 1"; ok "until midnight" "$(paused phone)" places
+look "2026-03-03 00:00" "DEV phone 1 - 1"; ok "and then it's back" "$(paused phone)$(cat $D/places-held.tsv)" ""
+look "2026-03-03 09:00" "$three 3"; ok "a new day: the first again" "$(held phone)" 3/2/1; look "2026-03-03 10:00" "DEV phone 1 - 1"; ok "for an hour" "$(paused phone)" ""
+look "2026-03-03 23:40" "$three 3"; look "2026-03-04 00:00" "DEV phone 1 - 1"; ok "a second one just before midnight is an hour too" "$(paused phone)" places; look "2026-03-04 00:40" "DEV phone 1 - 1"; ok "(over)" "$(paused phone)" ""
+# WireGuard and OpenVPN stay connected while they're paused: while it's still in too many places there, it stays paused
+again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; look "2026-03-02 13:00" "$three 3"; ok "still in use from 3 places after an hour: it stays" "$(paused phone)" places
+look "2026-03-02 13:30" "DEV phone 2 192.0.2.0,198.51.100.0 2"; ok "within the limit again: back" "$(paused phone)" ""
+again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 0"; look "2026-03-02 13:00" "$three 0"; ok "Reality and the add-ons take it out: there only the time counts" "$(paused phone)" ""
+# without a count, or with an old one, nothing is paused, and lifting goes by the time alone
+again; $U places phone 2 --action pause >/dev/null; sighted "$three 3"; at "2026-03-02 12:03:01"; ok "a count from over 3 minutes ago pauses nothing" "$(paused phone)$(cat $D/places-over.tsv)" ""
+rm $R; $U collect; ok "nor does a missing one" "$(paused phone)" ""; echo garbage > $R; $U collect; ok "nor one that isn't one" "$(paused phone)" ""
+look "2026-03-02 12:10" "$three 3"; at "2026-03-02 13:09"; ok "paused, and no count since" "$(paused phone)" places; at "2026-03-02 13:10"; ok "lifted by the time alone, whatever the old count says" "$(paused phone)" ""
+look "2026-03-05 12:00" "$three 3"; at "2026-03-01 12:00"; ok "a clock that was put back days doesn't pause it for days" "$(paused phone)" ""
+# at once when the limit allows it
+again; $U places phone 1 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; $U places phone 2 --action pause >/dev/null; ok "a higher limit that's still too low" "$(paused phone)" places
+$U places phone 3 --action pause >/dev/null; ok "raised to the count: back at once" "$(paused phone)" ""
+$U places phone 2 --action pause >/dev/null; ok "and a lower one takes effect at once" "$(paused phone),$(held phone)" places,3/2/2; $U places phone 2 >/dev/null; ok "only telling: back" "$(paused phone)" ""
+$U places phone 2 --action pause >/dev/null; $U places phone none >/dev/null; ok "no limit: back" "$(paused phone)" ""
+again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; look "2026-03-02 12:05" "DEV phone 4 a,b,c,d 4"; $U places phone 3 --action pause >/dev/null; ok "in use from more since: raised to what it was isn't enough" "$(paused phone),$(held phone)" places,4/3/1
+# resumed by hand
+again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; ok "resumed by hand" "$($U resume phone),$(paused phone)" "resumed phone,"
+ok "allowed until midnight" "$(cat $D/allow.tsv)" "phone	places	$(TZ=UTC /bin/date -d '2026-03-03 00:00' +%s)"; ok "said" "$(grep -c 'phone resumed by hand; not paused for its places again today' /t/log)" 1
+look "2026-03-02 23:59" "$three 3"; ok "left alone for the day" "$(paused phone),$(cut -f1,4 $D/places-over.tsv)" ",phone	pause"
+look "2026-03-03 00:00" "$three 3"; ok "not after it" "$(paused phone),$(cat $D/allow.tsv),$(held phone)" "places,,3/2/1"
+# with the other reasons
+again; $U places phone 2 --action pause >/dev/null; $U hours phone "1-5 16:00-18:00" >/dev/null; look "2026-03-02 16:30" "$three 3"; $U collect; ok "too many places, inside its hours" "$(paused phone)" places
+look "2026-03-02 17:40" "$three 0"; ok "back" "$(paused phone)" ""; look "2026-03-02 17:59" "$three 3"; look "2026-03-02 18:01" "$three 3"; ok "places before hours" "$(paused phone)" places
+$U limit phone --daily 1000 --action pause >/dev/null; wg 5000 0; look "2026-03-02 18:02" "$three 3"; ok "a data limit before places" "$(paused phone)" daily; ok "resumed from that one: the next is said" "$($U resume phone | tail -n1)" "phone is paused now: in use from too many places"
+ok "then its hours" "$($U resume phone | tail -n1)" "phone is paused now: it's outside its hours"
+again; $U places phone 2 --action pause >/dev/null; $U pause phone >/dev/null; look "2026-03-02 12:00" "$three 3"; ok "one that's paused already isn't paused twice" "$(paused phone),$(held phone),$(cut -f1 $D/places-over.tsv)" "manual,,phone"
+# a person's devices
+again; $U person phone Ann >/dev/null; $U person tv Ann >/dev/null; $U person-places Ann 2 --action pause >/dev/null; : > /t/log
+look "2026-03-02 12:00" "DEV phone 2 a,b 2" "DEV tv 1 - 1" "PERSON Ann 3 3"; ok "a person with too many in use: all are paused" "$(who phone),$(who tv),$(held @Ann)" "places/Ann,places/Ann,3/2/1"
+ok "logged" "$(grep -cE -- '-- (phone|tv) paused: places \(3 at once by the devices of Ann, 2 allowed\)$' /t/log),$(cut -f1-4 $D/places-over.tsv)" "2,@Ann	3	2	pause"
+look "2026-03-02 13:00" "PERSON Ann 0 3"; ok "stays while 3 are still on" "$(who phone)" places/Ann; look "2026-03-02 13:05" "PERSON Ann 2 2"; ok "one turned off: back" "$(who phone)$(who tv)" ""
+look "2026-03-02 14:00" "PERSON Ann 3 3"; $U resume tv >/dev/null; ok "one of them resumed" "$(who phone),$(who tv)" "places/Ann,"; look "2026-03-02 14:01" "PERSON Ann 3 3"; ok "  it's left alone" "$(who phone),$(who tv)" "places/Ann,"
+$U person-resume Ann >/dev/null; look "2026-03-02 14:02" "PERSON Ann 3 3"; ok "the person resumed" "$(who phone)$(who tv),$(grep -c '^@Ann	places	' $D/allow.tsv)" ",1"
+look "2026-03-03 00:00" "PERSON Ann 3 3"; ok "until midnight" "$(who phone),$(who tv)" places/Ann,places/Ann; $U person tv none >/dev/null; ok "a device that leaves is back" "$(who phone),$(who tv)" "places/Ann,"
+$U person-places Ann 3 --action pause >/dev/null; ok "a higher limit" "$(who phone)" ""
+look "2026-03-03 01:00" "DEV phone 2 a,b 2" "PERSON Ann 4 4"; $U places phone 1 --action pause >/dev/null; ok "the person's pause stays the reason" "$(who phone)" places/Ann; $U person-resume Ann > /t/r; ok "then its own" "$(who phone),$(grep -c 'phone is paused now: in use from too many places' /t/r)" places/,1
+$U person-places Ann 1 --action pause >/dev/null; $U forget phone >/dev/null; $U collect; ok "forget drops all of it, and of a person without devices" "$(cat $D/{places,pplaces,places-held,places-over,paused,allow}.tsv)" ""
+again; $U person phone "$odd" >/dev/null; $U person-places "$odd" 1 --action pause >/dev/null; TZ=UTC /bin/date -d "2026-03-02 12:00" +%s > /t/now; printf 'AT\t%s\nPERSON\t%s\t2\t2\n' "$(cat /t/now)" "$odd" > $R; $U collect; ok "any characters in the person's name" "$($U report | grep '^PAUSED' | cut -f5)" "$odd"
+again; for n in 7 007; do $U places $n 2 --action pause >/dev/null; done; look "2026-03-02 12:00" "DEV 007 3 a,b,c 3"; ok "7 isn't 007" "$(paused 7),$(paused 007)" ",places"
+# a full disk: nothing is paused; and with room again it is
+again; $U places phone 2 --action pause >/dev/null; TZ=UTC /bin/date -d "2026-03-02 12:00" +%s > /t/now; sighted "$three 3"; cp $D/places.tsv /t/places.was; full $U collect; full $U places phone 5
+ok "a full disk pauses nothing and keeps the settings" "$(paused phone)$(cat $D/places-held.tsv),$(same $D/places.tsv /t/places.was)" ",same"; $U collect; ok "with room again it does" "$(paused phone)" places
+full $U collect; ok "and one that's paused stays so" "$(paused phone),$(held phone)" places,3/2/1
 # until the next month (the apps' guard against going over): it has internet again by itself on the 1st
 $U limit phone --clear >/dev/null; at "2026-03-20 12:00"; : > /t/log
 $U pause phone --until-next-month >/dev/null; ok "paused until the next month" "$(paused phone),$($U report | grep PAUSED)" "overage,PAUSED	phone	overage	2026-03-20"
@@ -415,6 +478,8 @@ fresh; $U limit phone --daily 1GB --action pause >/dev/null; bad=0
 for i in $(seq 1 25); do $U collect & a=$!; $U pause phone >/dev/null & b=$!; $U collect & c=$!; wait $a || bad=1; wait $b || bad=1; wait $c || bad=1
 	[[ "$(paused phone)" == manual ]] || bad=1; $U resume phone >/dev/null || bad=1; [[ -z "$(paused phone)" ]] || bad=1; done
 ok "collect and pause at the same time" "$bad" 0
+fresh; $U places phone 2 --action pause >/dev/null; sighted "$three 3"; for i in $(seq 1 8); do $U collect & done; wait
+ok "too many places, seen by several at once: one pause" "$(paused phone),$(held phone),$(grep -c 'paused: places' /t/log)" "places,3/2/1,1"
 ok "no temporary files left" "$(find $D -name '.tmp.*' -o -name '*.new' | wc -l)" 0
 
 # guest passes: guest-cleanup removes only the devices marked as one, once their last day is long enough ago,
