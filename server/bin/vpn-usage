@@ -99,8 +99,8 @@
 # add-ons the device is taken out until it's resumed. Data lives in /var/lib/vpn-sync/usage/ (one
 # file per day).
 # Why a device is paused is worked out again from the settings and the usage every time: by hand
-# first (until the next month, too, while that month lasts), then its last day, then limits, then too many places at
-# once, then hours.
+# first (until the next month, too, while that month lasts), then its last day, then limits, then hours, then too many
+# places at once: its own limit of them, and last its person's.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -572,10 +572,11 @@ apply_limits() {
 					else if (ok_m) r="monthly"
 					else if (ok_pd) { r="daily"; w=p }
 					else if (ok_pm) { r="monthly"; w=p }
-					else if (was=="places" && whose != "" && key != "" && placed(key, n)) { r="places"; w=p }          # (as above)
-					else if (placed(n, n)) r="places"
-					else if (key != "" && placed(key, n)) { r="places"; w=p }
 					else if ((n in hours) && !inside(hours[n]) && !((n, "hours") in allowed)) { r="hours"; why=hours[n] }
+					else if (placed(n, n)) r="places"
+					# last, only for one that nothing else pauses: vpn-report counts those with this reason among the
+					# devices in use, and any other would keep the person paused for as long as it stays connected
+					else if (key != "" && placed(key, n)) { r="places"; w=p }
 					key=(w != "") ? key : n
 					if (r=="daily") why="daily limit reached " (w != "" ? "by the devices of " w " together " : "") "(" sz(du[key]) " of " sz(ld[key]) " today), back at midnight"
 					if (r=="monthly") why="monthly limit reached " (w != "" ? "by the devices of " w " together " : "") "(" sz(mu[key]) " of " sz(lm[key]) " this month), back on the 1st"

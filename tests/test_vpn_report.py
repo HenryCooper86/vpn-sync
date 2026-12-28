@@ -1220,6 +1220,23 @@ class Report(unittest.TestCase):
                 self.collect(T0 + k * 60); k += 1
             self.assertEqual(self.person(), (want, want), paused)
 
+    def test_places_a_persons_device_outside_its_hours_doesnt_keep_the_others_paused(self):
+        """The TV stays connected and counts for nothing, before the pause, during it and after one of the others is turned off."""
+        names = ["tv", "a", "b", "c"]
+        self.put("wg0.conf", "".join("# BEGIN_PEER %s\n[Peer]\nPublicKey = KEY-%s\nAllowedIPs = 10.7.0.2/32\n# END_PEER %s\n" % (n, n, n) for n in names))
+        self.put("usage/people.tsv", "".join(n + "\tAnn\n" for n in names)); self.put("paused", "tv\thours\t2026-01-20\n")
+        self.begin()
+        def looks(first, count, on):
+            for k in range(first, first + count):
+                for n in on:
+                    self.rx[n] = self.rx.get(n, 1) + 10; self.handshakes[n] = (T0 + k * 60 - 5, self.HOME + ":4000")
+                self.collect(T0 + k * 60)
+        looks(0, 12, names); self.assertEqual(self.person(), (3, 3))
+        self.put("paused", "tv\thours\t2026-01-20\n" + "".join(n + "\tplaces\t2026-01-20\tAnn\n" for n in names[1:]))
+        looks(12, 5, names); self.assertEqual(self.person(), (3, 3))
+        looks(17, 13, names[:3]); self.assertEqual(self.person(), (2, 2))
+        self.put("paused", ""); looks(30, 10, names[:3]); self.assertEqual(self.person(), (3, 3))          # (its hours began)
+
     def test_places_a_device_seen_from_thousands_of_networks_keeps_64(self):
         t = T0
         ips = {"%d.%d.%d.9" % (11 + i // 2500, i // 50 % 50, i % 50): t - 3 for i in range(3000)}

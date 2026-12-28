@@ -164,7 +164,7 @@ flowchart LR
   trends from that (`UsageHistory`), the same way in Swift, Kotlin and the command (`tests/parity/history.txt`).
 - Limits are daily or monthly, per device or per person (the sum of their devices), and either alert or pause. A
   last day, internet hours (up to 7 rules, in the owner's time zone) and a manual pause work the same way. Each
-  run works it out again, in this order: manual pause, last day, limits, places at once, hours.
+  run works it out again, in this order: manual pause, last day, limits, hours, places at once.
 - Places at once: `vpn-report collect` keeps what it saw of each device in the last 30 minutes (networks only) in
   `/var/lib/vpn-sync/report/places.json` and replaces `places.tsv` next to it every minute with the counts. The next
   minute's `vpn-usage collect` compares them with the limits (`places.tsv` and `pplaces.tsv` in

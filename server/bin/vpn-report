@@ -390,7 +390,8 @@ class Places:
         since, who = s["looks"][-PLACE_IN_USE:][0], people()
         sums = {p: [0, 0] for p in who.values()}
         # a device that's paused has no internet, though WireGuard stays connected and its data grows: it isn't one in use.
-        # The person's own pause for places is the exception: those count, or it would end while all are still connected
+        # The person's own pause for places is the exception: those count, or it would end while all are still connected.
+        # (vpn-usage gives that reason only to a device that nothing else pauses)
         off = {f[0] for f in paused_rows() if not (f[1:2] == ["places"] and f[3:4] and f[3])}
         for n, p in who.items():
             if n in off:

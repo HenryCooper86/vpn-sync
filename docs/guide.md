@@ -188,6 +188,8 @@ When there are more, it either only tells you (**Only tell me**, the default) or
   it, so the pause stays on while it's connected from too many places, or while too many of a person's devices are still
   switched on: turn the VPN off where you don't need it. A device paused this way is also taken out of Reality and the
   add-on VPNs, and use there can't be seen, so for those only the time counts.
+- A device that is paused for another reason (by hand, a data limit, its last day, its internet hours) keeps that
+  reason, and doesn't count towards its person's number.
 - Raising the limit to what was seen, removing it or changing it to **Only tell me** lifts the pause at once.
   Changing the limit starts the day's count of pauses again.
 - **Resume** gives the device (or the person's devices) internet, and this rule leaves them alone until midnight.
