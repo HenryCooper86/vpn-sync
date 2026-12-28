@@ -19,8 +19,8 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
     cellular (not through a VPN), orange when it doesn't while the server's other ports do
     (probably blocked on this network), grey when the VPN isn't running. The keys the
     handshakes need come from `vpn-probe-info` and stay in memory.
-  - With the Lightsail key (or the Hetzner or Vultr token): this month's data against the plan's
-    allowance. On Hetzner and Vultr only data out counts, and the bar shows only that. DigitalOcean's
+  - With the key or token of Lightsail, Hetzner, Vultr, Tencent Cloud or Alibaba Cloud: this month's data against the
+    plan's allowance. On all but Lightsail only data out counts, and the bar shows only that. DigitalOcean's
     API has no allowance for one droplet, so a server on it has no such card. And a speed test
     (latency, 10 MB down and 5 MB up over the SSH connection).
   - A device's VLESS + Reality link (from `vpn-reality`) and its add-on links (Hysteria2,
@@ -60,9 +60,16 @@ the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
     updates the server's programs; the iPhone also turns to landscape; Share CSV saves each device's data.
   - Upkeep (`vpn-update`), People, Networks (`vpn-report networks`) and the second SSH port
     (`vpn-ssh-port`).
+  - **Reach Home** (`vpn-home`; Views/HomeViews.swift) and **Stronger Disguise** for AmneziaWG (`vpn-addon strong`;
+    Views/DisguiseViews.swift), both in the server care card, and **Find a Better Site…** for Reality's cover site
+    (Views/CoverSiteViews.swift).
+  - **Choose Sites** (`vpn-sub sites`; Views/SitesViews.swift) and **Two Servers in a Row** (`vpn-relay`;
+    Views/TwoServersViews.swift), on a device's page.
+  - **Send to TV…** with a device's profiles, and **Send Servers to TV…** in Settings (Views/SendToTVViews.swift,
+    Model/TvSender.swift; the TV app is in [tv-app.md](tv-app.md)).
   - Toolbar: Add Device; services menu (start/stop/restart each VPN, reboot, with confirmation;
     Stop/Start Server on Lightsail when the export included the Lightsail key, and on Hetzner,
-    DigitalOcean or Vultr when it included that provider's token; see "Servers at a cloud provider"
+    DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud or Huawei Cloud when it included that provider's token or key; see "Servers at a cloud provider"
     below).
 - **Settings:** import servers, Face ID lock (on by default), warning level, language, remove a server,
   remove the Lightsail key or a provider's token.
@@ -124,7 +131,7 @@ the last server removes them. The demo servers never read a token.
 - **Shortcuts** (App Intents): Who's Online, Best VPN Server, Create Guest Pass, Start or Stop Server (cloud
   servers), Pause Device, Resume Device and Open Server. Pausing, stopping a server and making a guest pass ask
   first. Each opens its own connection and closes it. No widgets: they need App Groups, which a free Apple ID doesn't have.
-- **Commands:** exactly the Mac CLI's remote commands, with `sudo -n` when the user isn't root:
+- **Commands:** the same server tools the Mac CLI runs, with `sudo -n` when the user isn't root, among them:
   `vpn-status --watch 3` (one stream per server while the app is open), `vpn-usage report |
   limit | expire | person | label | cap | hours | pause | resume`, `vpn-report`,
   `vpn-probe-info iphone`, `vpn-service`, `vpn-add-client`, `vpn-remove-client`,

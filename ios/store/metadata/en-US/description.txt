@@ -6,10 +6,10 @@ What you can do
 
 - See who is online on each server, on which VPN, from which country, and how fast.
 - See how much data each device and each person used today and this month, and trends against last month.
-- Add and remove devices, set data limits and a last day, pause a device, and make a guest pass that removes itself.
+- Add and remove devices, set data limits and a last day, pause a device, and make a guest pass that stops after its last day.
 - Show a device's QR code or setup link to scan or share.
 - Restart a VPN, check that the profiles still point at the server's address, and install the server's updates.
-- On AWS Lightsail, Hetzner Cloud, DigitalOcean and Vultr: start and stop a server and read this month's data allowance, when you give the app that account's key or token.
+- On AWS Lightsail, Hetzner Cloud, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud: start and stop a server, and read this month's data allowance where the provider has one, when you give the app that account's key or token.
 - Shortcuts and Siri: who is online, pause a device, start or stop a server.
 
 How it is kept private

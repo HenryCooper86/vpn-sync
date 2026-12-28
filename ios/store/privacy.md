@@ -16,7 +16,8 @@ Points the page makes that a reviewer may ask about:
 - Keys and tokens are in the Keychain, readable only while the phone is unlocked and never in a backup
   (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, ios/VPNSyncPhone/Model/Keychain.swift). Face ID locks the app; it doesn't guard the
   Keychain items themselves.
-- The app connects only to the servers the user adds (SSH), to the cloud provider whose key the user adds, and, from links, to websites
-  in the browser. The iPhone and iPad app never checks for a newer version; the Android, Windows
+- The app connects to the servers the user adds (SSH), to the cloud provider whose key the user adds, and, from links, to websites
+  in the browser. **Am I Protected?**, only when it is opened, asks Cloudflare (1.1.1.1), Amazon (checkip.amazonaws.com) and, for IPv6,
+  ipify.org which address they see. **Send to TV** sends to the person's own TV, over their own network. The iPhone and iPad app never checks for a newer version; the Android, Windows
   and Linux app asks GitHub's public list of releases once a day, and says nothing else there (a switch in its Settings turns it off).
 - iOS may keep Keychain items after the app is deleted, so the page asks people to remove servers and cloud keys in the app first.

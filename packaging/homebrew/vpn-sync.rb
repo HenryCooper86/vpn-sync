@@ -24,7 +24,7 @@ class VpnSync < Formula
 
   def caveats
     <<~EOS
-      This is the command only. The apps (Mac, Android, Windows, Linux) are a separate download:
+      This is the command only. The apps (Mac, Android, Android TV, Windows, Linux) are a separate download:
         https://vpnsync.bionicloud.net/download/
     EOS
   end

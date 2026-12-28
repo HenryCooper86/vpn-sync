@@ -1,7 +1,7 @@
 # Security
 
 VPN Sync holds the keys to your servers: SSH keys that can become root, every device's VPN keys, and, if you
-add one, a Lightsail key. A flaw here matters, so please tell me before you tell everyone.
+add one, a cloud provider's key or token. A flaw here matters, so please tell me before you tell everyone.
 
 ## Reporting a flaw
 
@@ -15,13 +15,13 @@ I'll answer as soon as I can. When it's fixed, the release notes say what it was
 
 ## Which versions get fixes
 
-The newest release. Older ones don't: updating is `git pull` and `./install-mac.sh`, then **Update** for each
+The newest release. Older ones don't: updating is the app's **Update** button (or `git pull` and `./install-mac.sh`), then **Update** for each
 server's tools.
 
 ## What counts
 
-- A way to read or change what's on a server, a Mac or an iPhone without the key that should be needed: through
-  the command, either app, the server tools, a setup link, a subscription address, a device's own page or a
+- A way to read or change what's on a server, a Mac, an iPhone, an Android device, a TV or a PC without the key that should be needed: through
+  the command, any of the apps, the server tools, a setup link, a subscription address, a device's own page or a
   backup file.
 - Something the server tools download and run that isn't checked against a checksum.
 - A secret that ends up where it shouldn't: in a process list, a log, a notification, a file others can read.

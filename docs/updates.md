@@ -1,11 +1,11 @@
 # How the apps update themselves — design
 
-The Mac, Android, Windows and Linux apps install a newer VPN Sync by themselves: the line "VPN Sync 1.15.0 is out" has an
+The Mac, Android, Android TV, Windows and Linux apps install a newer VPN Sync by themselves: the line "VPN Sync 1.15.0 is out" has an
 **Update** button, which downloads the new version, checks it, installs it and opens the app again. Nothing is downloaded and
 nothing changes until you press it. The iPhone and iPad app can't do this (Apple allows it only through TestFlight and the App
 Store, see [apple-release.md](apple-release.md)).
 
-The apps are native programs, so an update is the whole new app (Mac about 10 MB, Android 17 MB, Windows and Linux 70 to 85 MB),
+The apps are native programs, so an update is the whole new app (Mac about 22 MB, Android 18 MB, the TV 32 MB, Windows and Linux 75 to 90 MB),
 not a small patch.
 
 The first version with the button has to be installed the old way. From then on the button does it.

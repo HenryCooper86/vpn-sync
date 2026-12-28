@@ -7,7 +7,7 @@
 <h1 align="center">VPN Sync</h1>
 
 <p align="center">
-  <b>在 Mac、iPhone、iPad、Android 手机以及 Windows 或 Linux 电脑上查看并控制你自己的 VPN 服务器。</b><br>
+  <b>在 Mac、iPhone、iPad、Android 手机或电视以及 Windows 或 Linux 电脑上查看并控制你自己的 VPN 服务器。</b><br>
   支持 OpenVPN、WireGuard 和 VLESS + Reality。免费开源。
 </p>
 
@@ -32,7 +32,7 @@
 | | |
 |---|---|
 | **查看** | 谁在线、用哪种 VPN、来自哪个国家、速度多快，以及每台设备今天、本月和每小时用了多少流量。趋势：本月与上月对比、每日用量日历，以及限额大约哪天用完。连接质量如何，当前网络封锁了哪种 VPN。一次查看所有服务器，以及现在最好用的那台。24 小时报告：连接、掉线及原因 |
-| **控制** | 在所有 VPN 上一次添加或删除设备，为设备或人员设置流量限额和最后一天（Hiddify 等应用会让设备看到还剩多少，每台设备还有自己的页面，用图表显示用了多少，还能显示你写的消息），为设备设置上网时段和限速，暂停设备，重启 VPN。一步生成访客通行证，到期后自动删除。为丢失的设备换新密钥 |
+| **控制** | 在所有 VPN 上一次添加或删除设备，为设备或人员设置流量限额和最后一天（Hiddify 等应用会让设备看到还剩多少，每台设备还有自己的页面，用图表显示用了多少，还能显示你写的消息），为设备设置上网时段和限速，暂停设备，重启 VPN。一步生成访客通行证：过了最后一天就停用，还可以设为几天后自动删除。为丢失的设备换新密钥 |
 | **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写，或使用随之变化的动态 DNS 域名。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，iPhone、iPad 和 Mac 可以外出时自动连接，以及中国网站直连的配置；还可以为每台设备选择哪些网站使用 VPN。也可以从一台服务器进、从另一台出 |
 | **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。记住每个网络上哪些可用。可添加 VLESS + Reality（含 XHTTP）、AmneziaWG（含更强的伪装）、Hysteria2（含端口跳跃）、Shadowsocks 2022 或 TUIC |
 | **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。访问家里：通过 VPN 打开家里的共享文件夹、打印机或摄像头。隐私开关：隔离设备、加密 DNS、少留日志。安全审计及安全加固。“我受到保护了吗？”检查你手上的设备。`vpn-sync doctor` 检查整套配置 |
@@ -51,49 +51,53 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/zh/mac-devices.png" alt="设备"></td>
-    <td width="50%"><img src="docs/images/zh/mac-traffic.png" alt="流量"></td>
+    <td width="50%"><img src="docs/images/zh/mac-devices.webp" alt="设备"></td>
+    <td width="50%"><img src="docs/images/zh/mac-traffic.webp" alt="流量"></td>
   </tr>
   <tr>
-    <td align="center"><b>设备</b>：谁在线、限额和暂停</td>
-    <td align="center"><b>流量</b>：今天、本月、链路质量、流量额度</td>
+    <td align="center"><b>设备</b>：每台设备如何连接、速度多快、限额多少</td>
+    <td align="center"><b>流量</b>：今天、本月、速度和流量额度</td>
   </tr>
 </table>
 
 <p align="center">
   <img src="docs/images/zh/iphone-tour.gif" alt="iPhone 应用" width="195">
   &nbsp;
-  <img src="docs/images/zh/iphone-server.png" alt="iPhone 上的服务器" width="195">
+  <img src="docs/images/zh/iphone-server.webp" alt="iPhone 上的服务器" width="195">
   &nbsp;
-  <img src="docs/images/zh/iphone-traffic.png" alt="iPhone 上的流量" width="195">
+  <img src="docs/images/zh/iphone-traffic.webp" alt="iPhone 上的流量" width="195">
   &nbsp;
-  <img src="docs/images/zh/iphone-networks.png" alt="每个网络上哪些可用" width="195">
+  <img src="docs/images/zh/iphone-networks.webp" alt="每个网络上哪些可用" width="195">
 </p>
 
 <p align="center">
-  <img src="docs/images/zh/iphone-home.png" alt="访问家里" width="195">
+  <img src="docs/images/zh/iphone-home.webp" alt="访问家里" width="195">
   &nbsp;
-  <img src="docs/images/zh/iphone-sites.png" alt="选择网站" width="195">
+  <img src="docs/images/zh/iphone-sites.webp" alt="选择网站" width="195">
   &nbsp;
-  <img src="docs/images/zh/iphone-disguise.png" alt="更强的伪装" width="195">
+  <img src="docs/images/zh/iphone-disguise.webp" alt="更强的伪装" width="195">
   &nbsp;
-  <img src="docs/images/zh/iphone-two.png" alt="两台服务器串联" width="195">
+  <img src="docs/images/zh/iphone-two.webp" alt="两台服务器串联" width="195">
   <br>
   <sub>通过 VPN 访问家里的东西、选择哪些网站使用 VPN、AmneziaWG 更强的伪装，以及两台服务器串联</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/zh/iphone-cover-site.png" alt="为 Reality 查找更好的伪装网站" width="195">
+  <img src="docs/images/zh/iphone-cover-site.webp" alt="为 Reality 查找更好的伪装网站" width="195">
   &nbsp;
-  <img src="docs/images/zh/iphone-sample.png" alt="用示例服务器试用应用" width="195">
+  <img src="docs/images/zh/iphone-sample.webp" alt="用示例服务器试用应用" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-protected.webp" alt="我受到保护了吗？" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-auto.webp" alt="自动连接" width="195">
   <br>
-  <sub>为 Reality 查找更好的伪装网站；还没有服务器时，先用示例服务器看看</sub>
+  <sub>为 Reality 查找更好的伪装网站；还没有服务器时先用示例服务器看看；互联网能看到这台 iPhone 的什么；以及会自动开启的 VPN</sub>
 </p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/zh/desktop.png" alt="Windows 和 Linux 上的应用"></td>
-    <td width="50%"><img src="docs/images/zh/desktop-device.png" alt="一台设备，深色模式"></td>
+    <td width="50%"><img src="docs/images/zh/desktop.webp" alt="Windows 和 Linux 上的应用"></td>
+    <td width="50%"><img src="docs/images/zh/desktop-device.webp" alt="一台设备，深色模式"></td>
   </tr>
   <tr>
     <td align="center"><b>Windows 和 Linux</b>：服务器列在旁边</td>
@@ -102,14 +106,25 @@
 </table>
 
 <p align="center">
-  <img src="docs/images/zh/android-servers.png" alt="Android 上的服务器列表" width="195">
+  <img src="docs/images/zh/android-servers.webp" alt="Android 上的服务器列表" width="195">
   &nbsp;
-  <img src="docs/images/zh/android-server.png" alt="Android 上的服务器" width="195">
+  <img src="docs/images/zh/android-server.webp" alt="Android 上的服务器" width="195">
   &nbsp;
-  <img src="docs/images/zh/android-devices.png" alt="Android 上的设备" width="195">
+  <img src="docs/images/zh/android-devices.webp" alt="Android 上的设备" width="195">
   &nbsp;
-  <img src="docs/images/zh/android-traffic.png" alt="Android 上的流量" width="195">
+  <img src="docs/images/zh/android-traffic.webp" alt="Android 上的流量" width="195">
 </p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/tv.webp" alt="电视上的 VPN Sync"></td>
+    <td width="50%"><img src="docs/images/zh/tv-server.webp" alt="电视上的服务器"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>在电视上</b>：按一下就连接，旁边是你的服务器</td>
+    <td align="center"><b>电视上的服务器</b>：用遥控器查看负载、VPN、更新和设备</td>
+  </tr>
+</table>
 
 <p align="center">
   <img src="docs/images/zh/icon-styles.webp" alt="图标的默认、深色、透明和着色样式" width="620"><br>
@@ -117,65 +132,108 @@
 </p>
 
 <details>
-<summary><b>更多截图</b>：访客通行证、全部服务器、隐私与防护、菜单栏、附加组件、端口、检查、动态、人员、24 小时报告</summary>
+<summary><b>更多截图</b>：动态、全部服务器、菜单栏、访问家里、选择网站、两台服务器、伪装、隐私、安全审计、访客通行证、附加组件等</summary>
 <br>
+
+<b>查看</b>
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/zh/mac-guest.png" alt="访客通行证"></td>
-    <td width="50%"><img src="docs/images/zh/mac-fleet.png" alt="全部服务器概览"></td>
+    <td width="50%"><img src="docs/images/zh/mac-activity.webp" alt="动态"></td>
+    <td width="50%"><img src="docs/images/zh/mac-fleet.webp" alt="全部服务器概览"></td>
   </tr>
   <tr>
-    <td align="center"><b>访客通行证</b>：一步生成设备、最后一天和设置链接</td>
-    <td align="center"><b>全部服务器</b>：一览每台服务器，以及现在最好的那台</td>
+    <td align="center"><b>动态</b>：每次连接、断开和限额提醒，最新的在最前</td>
+    <td align="center"><b>全部服务器</b>：并排显示，以及现在最好的一台</td>
   </tr>
   <tr>
-    <td><img src="docs/images/zh/mac-privacy.png" alt="隐私与防护"></td>
-    <td><img src="docs/images/zh/mac-menubar.png" alt="菜单栏"></td>
+    <td><img src="docs/images/zh/mac-menubar.webp" alt="菜单栏"></td>
+    <td><img src="docs/images/zh/mac-report.webp" alt="24 小时报告"></td>
   </tr>
   <tr>
-    <td align="center"><b>隐私与防护</b>：四个开关，以及安全审计</td>
     <td align="center"><b>菜单栏</b>：一眼看清所有服务器</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/zh/mac-auto.png" alt="自动连接"></td>
-    <td><img src="docs/images/zh/mac-protected.png" alt="我受到保护了吗？"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>自动连接</b>：让设备的 VPN 自动开启</td>
-    <td align="center"><b>我受到保护了吗？</b>互联网看到的这台 Mac，以及有没有泄露</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/zh/mac-addons.png" alt="添加 VPN 或服务"></td>
-    <td><img src="docs/images/zh/mac-ports.png" alt="更改端口"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>附加组件</b>：更多 VPN 和服务</td>
-    <td align="center"><b>更改端口</b>：配置文件和防火墙随之更新</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/zh/mac-check.png" alt="检查"></td>
-    <td><img src="docs/images/zh/mac-activity.png" alt="动态"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>检查</b>：同步会改变什么</td>
-    <td align="center"><b>动态</b>：连接、断开、限额</td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/zh/mac-people.png" alt="人员"></td>
-    <td><img src="docs/images/zh/mac-report.png" alt="24 小时报告"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>人员</b>：一个人的所有设备共用一个限额</td>
     <td align="center"><b>24 小时报告</b>：连接、掉线及原因</td>
   </tr>
 </table>
+
+<b>更进一步</b>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/mac-home.webp" alt="访问家里"></td>
+    <td width="50%"><img src="docs/images/zh/mac-sites.webp" alt="选择网站"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>访问家里</b>：无论在哪里，都能打开家里的东西</td>
+    <td align="center"><b>选择网站</b>：每台设备哪些网站使用 VPN</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/zh/mac-two.webp" alt="两台服务器串联"></td>
+    <td><img src="docs/images/zh/mac-disguise.webp" alt="更强的伪装"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>两台服务器串联</b>：从一台进，从另一台出</td>
+    <td align="center"><b>更强的伪装</b>：适合会屏蔽普通伪装的网络</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/zh/mac-auto.webp" alt="自动连接"></td>
+    <td><img src="docs/images/zh/mac-tv.webp" alt="发送到电视"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>自动连接</b>：设备的 VPN 何时自动开启</td>
+    <td align="center"><b>发送到电视</b>：把配置发到电视上，不用在电视上输入</td>
+  </tr>
+</table>
+
+<b>保护</b>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/mac-privacy.webp" alt="隐私与防护"></td>
+    <td width="50%"><img src="docs/images/zh/mac-protected.webp" alt="我受到保护了吗？"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>隐私与防护</b>：谁能访问谁，服务器保留什么</td>
+    <td align="center"><b>我受到保护了吗？</b>互联网能看到这台 Mac 的什么</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/zh/mac-audit.webp" alt="安全审计"></td>
+    <td><img src="docs/images/zh/mac-check.webp" alt="检查"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>安全审计</b>：服务器上需要收紧的地方，以及安全加固</td>
+    <td align="center"><b>检查</b>：同步之前，先看会改变什么</td>
+  </tr>
+</table>
+
+<b>设置</b>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/mac-guest.webp" alt="访客通行证"></td>
+    <td width="50%"><img src="docs/images/zh/mac-addons.webp" alt="添加 VPN 或服务"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>访客通行证</b>：访客的设备、最后一天、限额和设置链接，一步完成</td>
+    <td align="center"><b>附加组件</b>：在现有服务旁边添加更多 VPN 和服务</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/zh/mac-ports.webp" alt="更改端口"></td>
+    <td><img src="docs/images/zh/mac-people.webp" alt="人员"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>更改端口</b>：配置文件和防火墙随之更新</td>
+    <td align="center"><b>人员</b>：一个人的所有设备共用一个限额</td>
+  </tr>
+</table>
+
 </details>
 
-<sub>图中的服务器、设备和地址均为虚构。</sub>
+<sub>图中的服务器、设备和地址都是虚构的。</sub>
 
 ## 安装
 
-**Mac**：macOS 14 或更高版本，Apple 芯片或 Intel。从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….zip`，解压后把 **VPN Sync** 移到“应用程序”。这个应用没有经过 Apple 公证，所以 macOS 会询问一次：打开它，然后到**系统设置 → 隐私与安全性 → 仍要打开**。它自带 `vpn-sync` 命令。用下载页上的 `SHA256SUMS` 运行 `shasum -a 256 -c SHA256SUMS`，可以核对文件就是该发布生成的那一个。
+**Mac**：macOS 14 或更高版本，Apple 芯片或 Intel。从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….dmg`（或 `.zip`），打开后把 **VPN Sync** 移到“应用程序”。这个应用没有经过 Apple 公证，所以 macOS 会询问一次：打开它，然后到**系统设置 → 隐私与安全性 → 仍要打开**。它自带 `vpn-sync` 命令。用下载页上的 `SHA256SUMS` 运行 `shasum -a 256 -c SHA256SUMS`，可以核对文件就是该发布生成的那一个。
 
 只要命令的话，用 [Homebrew](https://brew.sh)：
 
@@ -213,7 +271,7 @@ cd vpn-sync
 
 服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → 其他设备 → 导出到其他设备…**），电脑上的这个应用也可以（**文件 → 导出到其他设备…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具可以由这个应用或 Mac 应用安装，也可以用 `vpn-sync server install` 安装。
 
-**服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需工具由 Mac 安装。
+**服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需的工具由应用安装。
 
 **只想看看？** `demo/run-mac-demo.sh` 会用虚构的服务器运行应用，不会碰你自己的服务器。
 
@@ -240,7 +298,7 @@ VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 V
 ## 使用须知
 
 - **隐私：** 通过 SSH 连接你自己的服务器，主机密钥固定。无需在我们这里注册账号，没有遥测。[它还会连接什么](docs/guide.zh-CN.md#隐私与安全)
-- **限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量，不含 Hysteria2、Shadowsocks 和 TUIC；暂停也适用于它们。
+- **限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量；为服务器开启统计后，也统计 Hysteria2、Shadowsocks 和 TUIC（服务器上要运行一个小程序，约占 20 MB 内存）。暂停对它们全部有效。
 - **IP 变化后，** 手机和电视需要重新导入配置文件。使用静态 IP 或动态 DNS 可以避免。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销。应用会先询问。
 - **遇到问题？** `vpn-sync doctor`（在应用中：**工具 → 检查设置…**）会检查这台 Mac 和每台服务器，并告诉你哪里需要处理、怎么处理。
