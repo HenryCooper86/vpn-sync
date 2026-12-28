@@ -43,9 +43,14 @@ set -u
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; LC_ALL=C; export PATH LC_ALL
 umask 077
 set -f
-cd / || exit 14
-# (the app may go away meanwhile, or somebody press Ctrl-Z: what was begun is finished, and the lock isn't held by one that sleeps)
+# The app may go away meanwhile, or somebody press Ctrl-Z: what was begun is finished, and the lock isn't held by one that sleeps.
+# `trap` alone isn't enough: for a moment after each fork bash lets TSTP, TTIN and TTOU stop the child again, and one that is
+# stopped then is waited for without end, with the lock. Only what was ignored before bash itself started is ignored in that
+# moment too: so it starts once more, as the same process
 trap '' PIPE HUP INT QUIT TSTP TTIN TTOU
+[[ -n ${VPN_SYNC_LINK_AGAIN:-} ]] || VPN_SYNC_LINK_AGAIN=1 exec /bin/bash -p "$0" "$@"
+unset VPN_SYNC_LINK_AGAIN
+cd / || exit 14
 
 IF=vpnsync                                       # the interface, always
 MARK=0x1373 TABLE=4979                           # the tunnel's own packets carry this mark; the same number is its routing table
@@ -128,7 +133,7 @@ own_ip() { cidr "$1" && host_ip "$ADDR"; }
 read_profile() {          # read_profile FILE
 	local f=$1 line k v at='' n=-1 i seen='|' routes=0
 	PRIVATE='' MTU='' ADDRESSES=() DNS=() PUBLIC=() SHARED=() HOST=() PORT=() KEEP=() ALLOWED=()
-	(($(stat -c %s "$f") <= MAX_BYTES)) || refuse "it's too long"
+	(($(stat -L -c %s "$f") <= MAX_BYTES)) || refuse "it's too long"
 	# (also no NUL, which bash would leave out. What isn't ASCII can only be in a comment: no value takes it)
 	(($(tr -d '\n\t\040-\176\200-\377' < "$f" | head -c 1 | wc -c) == 0)) || refuse "it has control characters in it"
 	while IFS= read -r line || [[ -n $line ]]; do
@@ -476,7 +481,6 @@ write_status() {          # write_status BACKEND [BLOCK]; without anything secre
 away() { [[ -f $STATE/trusted ]]; }
 forget() {                # what is kept (the status isn't: it goes when nothing is left that it speaks of)
 	away || rm -f "$STATE/profile" "$STATE/options" "$STATE/found"
-	quiet 10 find "$RUN/work" -name 'in.*' -mmin +5 -delete          # (from one that was ended; a newer one may be waiting its turn)
 }
 unblock() {               # the block off, and then the status; or the status says that it's still there
 	if block_off; then rm -f "$RUN/status"; else BLOCK=yes START=no; write_status ''; return 1; fi
@@ -594,21 +598,38 @@ look() {
 prepare() {
 	((EUID == 0)) || die 2 "it needs to be run as root"
 	have flock && have ip && have timeout || die 13 "flock, ip or timeout is missing on this computer"
-	mkdir -p "$STATE" "$RUN/work" && chmod 700 "$STATE" "$RUN/work" && chmod 755 "$RUN" || die 14 "its folders can't be made"
 	TMPDIR=$RUN/work; export TMPDIR
 }
+# Its folders are made, used and deleted only by who has the lock: whatever runs beside it, nothing goes from under a command.
+# (What `up` and `trust` read before that is in none of them: see nameless())
+FRESH=no           # whether there was nothing here when it got the lock: `remove` was faster, or it's the first
+GONE=no            # whether `remove` ran while it waited for the lock: then nothing is connected or kept after it
 get_lock() {
-	local until=$((SECONDS + 100))
+	local until=$((SECONDS + 100)) tries=0
 	while :; do
-		mkdir -p "$RUN/work"; chmod 755 "$RUN"
-		exec 9> "$RUN/lock" || die 14 "its folders can't be made"
+		# (who has the lock may be deleting the folder at this moment: once more)
+		until { mkdir -p "$RUN" && chmod 755 "$RUN" && exec 9> "$RUN/lock"; } 2> /dev/null; do
+			tries=$((tries + 1)); ((tries < 50)) || die 14 "its folders can't be made"
+			sleep 0.05
+		done
 		flock -w $((until > SECONDS ? until - SECONDS : 0)) 9 || return
 		# (`remove` takes the lock's file away with the rest)
-		[[ ! $RUN/lock -ef /proc/self/fd/9 ]] || break
+		! has_lock || break
+		GONE=yes
 	done
-	mkdir -p "$STATE"
+	[[ -d $STATE && -d $RUN/work ]] || FRESH=yes
+	trap leave EXIT
+	mkdir -p "$STATE" "$RUN/work" && chmod 700 "$STATE" "$RUN/work" || die 14 "its folders can't be made"
+}
+has_lock() { [[ $RUN/lock -ef /proc/$$/fd/9 ]]; }
+# The lock's file goes last: from then on the folder is somebody else's, who may have made a new one in it already
+clear_run() { quiet 10 find "$RUN" -mindepth 1 ! -path "$RUN/lock" -delete; rm -f "$RUN/lock"; rmdir "$RUN" 2> /dev/null; }
+leave() {                 # one that found nothing here leaves nothing either, unless something is kept now
+	[[ $FRESH == yes ]] && has_lock || return 0
+	away || [[ -f $STATE/profile || -f $RUN/status ]] || { rmdir "$STATE" 2> /dev/null && clear_run; }
 }
 lock() { get_lock || die 15 "another change is still going on"; }
+lock_to_stay() { lock; [[ $GONE == no ]] || die 15 "it was removed meanwhile"; }          # (for what puts something there)
 
 replace() {               # replace HOW BACKEND PROFILE: the tunnel in place of what is there; SAID when it isn't
 	tunnel_down || { SAID="the tunnel that was there doesn't go"; return 1; }
@@ -655,14 +676,22 @@ connect() {
 	printf 'UP\t%s\n' $backend
 }
 
+# A file that is open as FD here and has no name any more: nobody can delete it, and nothing of it stays, however this ends
+nameless() {              # nameless FD; /proc/$$/fd/FD is the way to it
+	local f
+	f=$(mktemp "$RUN.XXXXXX" 2> /dev/null) && eval "exec $1<> \"\$f\"" || die 14 "nothing can be written to ${RUN%/*}"
+	rm -f "$f"
+}
+
 up() {
 	while (($# > 0)); do case $1 in --block) BLOCK=yes ;; --start) START=yes ;; *) usage ;; esac; shift; done
 	# (read before the lock, so that nobody can hold it by saying nothing)
-	IN=$(mktemp "$RUN/work/in.XXXXXX") || die 14 "its folders can't be written to"
-	trap 'rm -f "$IN"' EXIT
-	timeout 20 head -c $((MAX_BYTES + 1)) > "$IN" || refuse "it didn't come"
-	take_profile "$IN"
-	lock
+	local in=/proc/$$/fd/7
+	nameless 7
+	timeout 20 head -c $((MAX_BYTES + 1)) > "$in" || refuse "it didn't come"
+	take_profile "$in"
+	exec 7>&-
+	lock_to_stay
 	connect up
 	pressed
 }
@@ -684,7 +713,7 @@ down() {
 }
 
 trust() {
-	local how=$1 l names='' n=0 kept=''
+	local how=$1 l names='' n=0 kept='' in=/proc/$$/fd/7 profile=/proc/$$/fd/6
 	shift
 	if [[ $how == off ]]; then
 		(($# == 0)) || usage
@@ -694,17 +723,17 @@ trust() {
 		return
 	fi
 	while (($# > 0)); do case $1 in --block) BLOCK=yes ;; --start) START=yes ;; *) usage ;; esac; shift; done
-	IN=$(mktemp "$RUN/work/in.XXXXXX") || die 14 "its folders can't be written to"
-	trap 'rm -f "$IN" "$IN.profile"' EXIT
-	timeout 20 head -c $((2 * MAX_BYTES)) > "$IN" || refuse "it didn't come"
+	nameless 7; nameless 6
+	timeout 20 head -c $((2 * MAX_BYTES)) > "$in" || refuse "it didn't come"
 	while IFS= read -r l && [[ $l =~ ^([0-9a-f]{2}){1,32}$ ]]; do
 		names+=$l$'\n'; n=$((n + 1))
 		((n <= MAX_LIST)) || die 10 "too many Wi-Fi names"
-	done < "$IN"
-	tail -n +$((n + 1)) "$IN" > "$IN.profile"
+	done < "$in"
+	tail -n +$((n + 1)) "$in" > "$profile"
 	# (what comes after the names is a profile, or it's refused)
-	if [[ -s $IN.profile ]]; then take_profile "$IN.profile"; kept=$(write_profile ''); fi
-	lock
+	if [[ -s $profile ]]; then take_profile "$profile"; kept=$(write_profile ''); fi
+	exec 7>&- 6>&-
+	lock_to_stay
 	printf '%s' "$names" > "$STATE/trusted.new" && mv -f "$STATE/trusted.new" "$STATE/trusted" || die 14 "nothing can be written to $STATE"
 	if [[ -n $kept && ! -f $RUN/status ]] && ! is_there; then
 		printf '%s\n' "$kept" > "$STATE/profile.new" && mv -f "$STATE/profile.new" "$STATE/profile" && write_options || die 14 "nothing can be written to $STATE"
@@ -717,12 +746,11 @@ network() {
 	local tries=0 code
 	while :; do
 		lock; look; code=$?
-		away || [[ -f $STATE/profile || -f $RUN/status ]] || { rmdir "$STATE" 2> /dev/null && rm -rf -- "$RUN"; }          # (`remove` was faster)
-		exec 9>&-
 		[[ $code == 11 || $code == 14 ]] || return $code
 		# A name that isn't found yet (a hotel's page to agree to first), or a network that is only just coming: again and again.
 		# One waits for that and is enough: it acts on whatever network there is by then
 		((tries > 0)) || { exec 8> "$RUN/again" && flock -n 8 || return $code; }
+		leave; exec 9>&-
 		tries=$((tries + 1)); sleep $((tries < 6 ? 10 : 30)) 8>&-
 		away || return 0
 	done
@@ -765,7 +793,6 @@ remove() {
 	if have systemctl; then quiet 30 systemctl stop "${UNITS[@]}"; fi          # (the block's stays "active" from the computer's start on)
 	rm -rf -- "$STATE"
 	case $code in 12) die 12 "$(still_blocked)" ;; 14) die 14 "something of the tunnel is still there" ;; esac
-	rm -rf -- "$RUN"
 	# (what a package brought is the package's to remove; what the app installed itself, from the .tar.gz, goes too)
 	for u in "${UNITS[@]}"; do rm -f "/etc/systemd/system/$u"; done
 	if [[ -e /usr/lib/vpn-sync-link/from-archive ]]; then
@@ -775,6 +802,8 @@ remove() {
 		rmdir /usr/lib/vpn-sync-link 2> /dev/null
 	fi
 	if have systemctl; then quiet 30 systemctl daemon-reload; fi
+	quiet 10 find "${RUN%/*}" -maxdepth 1 -type f -name "${RUN##*/}.??????" -delete          # (of one that was ended in nameless(), empty)
+	clear_run
 	echo REMOVED
 }
 

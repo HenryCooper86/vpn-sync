@@ -275,14 +275,28 @@ halfway() {
 	done
 	ok "killed in the middle of down: never such a block either" "$m" $k
 	ok "  and down once more leaves nothing" "$n" $k
-	# somebody presses Ctrl-Z, or Ctrl-\, in the terminal it runs in (`script` makes one)
-	printf 'set -m\n%s up --block < /root/p > /dev/null 2>&1 &\nfor i in $(seq 200); do flock -n /run/vpn-sync-link/lock true || break; sleep 0.01; done          # (it has the lock)\nfor i in 1 2 3 4 5 6; do kill -$1 -$! 2>/dev/null; sleep 0.05; done\ntimeout 20 %s down > /root/said 2>&1; echo $? >> /root/said\n' $L $L > "$tmp/keys"
+	# somebody presses Ctrl-Z, or Ctrl-\, in the terminal it runs in (`script` makes one). Without a pause for 0.3 seconds, from when
+	# the lock is taken and it has read the profile (so it's past its first lines): what it starts could be stopped for a moment only,
+	# too short to be hit by a few, and then it waited for that without end
+	cat > "$tmp/keys" <<-K
+		set -m
+		$L up --block < /root/p > /dev/null 2>&1 &
+		for i in \$(seq 200); do ! flock -n /run/vpn-sync-link/lock true && [ -e /proc/\$!/fd/9 ] && break; sleep 0.01; done
+		for ((end = \${EPOCHREALTIME/./} + 300000; \${EPOCHREALTIME/./} < end;)); do kill -\$1 -\$! 2>/dev/null; done
+		timeout 20 $L down > /root/said 2>&1; echo \$? >> /root/said
+	K
 	docker cp -q "$tmp/keys" $T-pc:/root/keys
 	for t in TSTP TTIN TTOU QUIT; do
 		c "script -qec 'bash /root/keys $t' /dev/null < /dev/null > /dev/null 2>&1; cat /root/said" > "$tmp/o" 2>&1
 		ok "SIG$t while it connects: it goes on, and down needn't wait for it" "$(tr '\n' , < "$tmp/o"),$(same)" DOWN,0,,same || c 'pkill -KILL -f "vpn-sync-link up"; sleep 0.5; '"$L down"
 	done
 	c 'rm -f /root/keys /root/said'
+	# the others beside it all the time, as NetworkManager's dispatcher starts `network` (which does nothing here but look)
+	c "touch /root/beside; for o in network network 'trust off' 'start off'; do while [ -e /root/beside ]; do $L \$o; done > /dev/null 2>&1 & done
+		for i in \$(seq 20); do for o in 'up --block' down; do $L \$o < /root/p > /root/said 2>&1 || { echo \"\$o: \$?\"; grep '^vpn-sync-link' /root/said; }; done; done; rm /root/beside /root/said; wait" > "$tmp/o" 2>&1
+	ok "down and at once up, 20 times, with others beside them: none fails for that" "$(grep -c '^[ud][a-z -]*: ' "$tmp/o"),$(same)" 0,same || sort "$tmp/o" | uniq -c
+	c "mkdir -p /run/vpn-sync-link; flock /run/vpn-sync-link/lock sleep 2 & sleep 0.2; timeout -s KILL 0.5 $L up < /root/p; wait; grep -rlF '$PRIV' /run /var/lib" > "$tmp/o" 2>/dev/null
+	ok "killed while it waits for its turn: the key stays in no file" "$(cat "$tmp/o")" ""
 	# two at once
 	c "$L up < /root/p & a=\$!; $L up --block < /root/p & b=\$!; wait \$a; x=\$?; wait \$b; echo \$x,\$?" > "$tmp/o" 2>/dev/null
 	ok "two at once: one after the other, and it works" "$(tail -n 1 "$tmp/o"),$(page 10.66.0.1),$(c 'ip rule show table 4979 | wc -l; ls /sys/class/net | grep -c vpnsync' | tr '\n' ,)" "0,0,inside,1,1,"
@@ -576,7 +590,13 @@ removed() {
 	# (with a wait of 2 seconds instead of 100 for the one that is stuck)
 	c "sed 's/SECONDS + 100/SECONDS + 2/' $L > /root/hasty; flock /run/vpn-sync-link/lock sleep 60 & sleep 0.5; bash -p /root/hasty remove; x=\$?; pkill -x sleep; rm /root/hasty; exit \$x" > "$tmp/o" 2>&1
 	ok "remove while another run is stuck: the block goes all the same" "$?,$(said),$(blocked)" "15,another change is still going on: the internet isn't blocked any more, but the rest is still there,no,no"
-	c "$L remove" > "$tmp/o" 2>&1; ok "remove" "$?,$(said)" 0,REMOVED || cat "$tmp/o"
+	# (others wait for their turn behind it, and each would make the folders anew; a Connect that waits there mustn't connect
+	# after it, or the computer is connected, and blocked, with nothing left to end it)
+	profile > "$tmp/p"; docker cp -q "$tmp/p" $T-pc:/root/p
+	c "flock /run/vpn-sync-link/lock sleep 2 & sleep 0.3; $L remove & r=\$!; sleep 0.5; for o in down 'trust off' 'start off' boot 'boot again'; do $L \$o > /dev/null 2>&1 & done
+		{ $L up --block --start < /root/p > /root/said 2>&1; echo \$? >> /root/said; } & { printf '%s\n' 61 | cat - /root/p | $L trust on > /root/said2 2>&1; echo \$? >> /root/said2; } &
+		wait \$r; x=\$?; wait; exit \$x" > "$tmp/o" 2>&1; ok "remove, with others waiting behind it" "$?,$(said)" 0,REMOVED || cat "$tmp/o"
+	ok "  a Connect and a trusted Wi-Fi that waited behind it: refused, since it's gone" "$(c 'cat /root/said /root/said2; rm -f /root/said /root/said2 /root/p' | tr '\n' ,)" "vpn-sync-link: it was removed meanwhile,15,vpn-sync-link: it was removed meanwhile,15,"
 	ok "  nothing is left: files, services, the block, the tunnel, its connection" "$(c 'find / -xdev \( -path /proc -o -path /sys -o -path /repo \) -prune -o \( -name "*vpn-sync*" -o -name "*vpnsync*" \) -print | sort; find /run /tmp -name "*vpn*sync*"; systemctl list-unit-files --no-legend "vpn-sync*"
 		nft list ruleset; ip rule show table 4979; ls /sys/class/net; command -v nmcli >/dev/null && nmcli -g NAME connection | grep -vx lo')" "${left}eth0
 lo$([[ $1 == nm ]] && printf '\ncable')"
