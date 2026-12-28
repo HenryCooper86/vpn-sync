@@ -1,11 +1,12 @@
 #!/bin/sh
-# NetworkManager runs this as root when a network comes or goes, for "Connect away from Wi-Fi you trust". It passes on that
-# something changed, and nothing else: the variables it's given come from the network (a DHCP server's names, a Wi-Fi's), so none
+# NetworkManager runs this as root when a network comes or goes, for "Connect away from Wi-Fi you trust", and to see that the
+# block is still in the firewall while it's to be there. It passes on that something changed, and nothing else: the variables it's given come from the network (a DHCP server's names, a Wi-Fi's), so none
 # is read and none is handed down. The helper asks NetworkManager itself which network this is.
 case "${2:-}" in up | down | connectivity-change) ;; *) exit 0 ;; esac
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 helper=/usr/lib/vpn-sync-link/vpn-sync-link
-[ -x "$helper" ] && [ -f /var/lib/vpn-sync-link/trusted ] || exit 0
+[ -x "$helper" ] || exit 0
+[ -f /var/lib/vpn-sync-link/trusted ] || grep -qx block=yes /run/vpn-sync-link/status 2> /dev/null || exit 0
 # (apart from this script: NetworkManager may wait for its scripts, and the helper waits for NetworkManager)
 env -i PATH="$PATH" systemd-run -q --collect --no-block "$helper" network < /dev/null > /dev/null 2>&1 && exit 0
 env -i PATH="$PATH" setsid "$helper" network < /dev/null > /dev/null 2>&1 &

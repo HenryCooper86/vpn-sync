@@ -5,7 +5,8 @@ Description=VPN Sync: nothing leaves this computer outside the VPN
 ConditionPathExists=/var/lib/vpn-sync-link/profile
 DefaultDependencies=no
 RequiresMountsFor=/var/lib/vpn-sync-link /usr/lib/vpn-sync-link
-# (nftables.service empties everything when it loads its own rules)
+# (nftables.service empties everything when it loads its own rules. For later ones the helper puts in what brings the block back:
+# watch() in it)
 After=local-fs.target systemd-modules-load.service nftables.service
 Before=network-pre.target shutdown.target
 Wants=network-pre.target
