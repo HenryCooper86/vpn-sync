@@ -50,7 +50,7 @@ if [[ ${1:-} == installed ]]; then
 	installed "nobody waits for a request"      TestStuck       service_windows.go 'const most = 500 * time.Millisecond' 'const most = 40 * time.Second'
 	installed "an answer in time"               TestInTime      run_windows.go     'const most = 75 * time.Second' 'const most = 88 * time.Second'
 	installed "a key is taken back"             TestInTime      run_windows.go     'r.id == a.id && r.do == "connect"' 'r.id == a.id && r.do == ""'
-	installed "the driver when it's loaded"     TestOtherDriver install_windows.go 'if !isDLL(b) {' 'if false {'
+	installed "the driver when it's loaded"     TestOtherDriver install_windows.go 'if !isDLL(b) {' 'if len(b) == 0 {'
 	exit $rc
 fi
 without "a link"                   TestDrop     drop_windows.go    'i.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:' 'i.FileAttributes == 1:'
@@ -72,7 +72,7 @@ without "another's folder goes"    TestNewDrop  drop_windows.go    'if err := cl
 without "who may use the folder"   TestNewDrop  drop_windows.go    'fmt.Sprintf(dropSD, person)' 'fmt.Sprintf(dropSD, "BU")'
 without "nobody else once it goes" TestNewDrop  drop_windows.go    'if err = allow(d, dataSD); err != nil {' 'if err != nil {'
 without "nothing goes later by its path" TestClear install_windows.go 'errors.Join(err, atRestart(to))' 'errors.Join(err, atRestart(f))'
-without "the driver when it's loaded" TestLoadDriver install_windows.go 'if !isDLL(b) {' 'if false {'
+without "the driver when it's loaded" TestLoadDriver install_windows.go 'if !isDLL(b) {' 'if len(b) == 0 {'
 without "the service, not its program" TestWall wall_windows.go    '"D:(A;;CC;;;" + service.String() + ")"' '"D:(A;;CC;;;WD)"'
 without "the block is looked at"   TestGuard    wall_windows.go    'if r, _, _ := filterGet.Call(uintptr(e), uintptr(unsafe.Pointer(&w.rules[i])), uintptr(unsafe.Pointer(&f))); r != 0 {' 'if r := 0; i < r {'
 exit $rc
