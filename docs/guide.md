@@ -143,7 +143,7 @@ check looks at how the device is set up now; it can't tell what a browser with a
   devices in use than theirs: "pixel-8 is in use from 3 places at once. Its limit is 2." or "Alex has 3 devices in use at
   once. The limit is 2.", with "It's paused for at least an hour." or "It's paused until midnight at the earliest."
   ("They're paused…" for a person) when it was paused. Each is sent once a day for each device or person, and once more
-  when a second pause lasts until midnight. The Mac app, with limit alerts on, also notifies once a day: for a device over its
+  when a second pause lasts until midnight; a pause that goes on the next day isn't told again. The Mac app, with limit alerts on, also notifies once a day: for a device over its
   limit or paused for it, and for a person when their devices are paused. Off until you set it up.
   A server that hangs or loses its network can't say so itself, so a server can **watch** another (a checkbox
   per server, "Also tell me when … stops answering", or `vpn-sync alerts <server> watch <other>`): every minute

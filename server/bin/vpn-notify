@@ -369,16 +369,22 @@ def home():
 
 def places(s, today):
     """Who is over a limit of places at once (vpn-usage's places-over.tsv; @person: their devices), as (event, values), with
-    how long at least it's paused when it is. Once a day each, and once more for a pause that lasts until midnight: that's
-    the second of a day, and news of its own. The first time it looks, what's so already isn't news."""
+    how long at least it's paused while that time isn't over. Once a day each, and once more for a pause that lasts until
+    midnight: that's the second of a day, and news of its own. A pause that was told and goes on the next day (the device is
+    still connected) isn't news. The first time it looks, what's so already isn't either."""
     told, nights = ({k: d for k, d in s.get(w, {}).items() if d == today} for w in ("places", "nights"))
     first, new = "places" not in s, []
-    held = {r[0]: r[4] for r in rows("places-held.tsv") if len(r) > 4 and r[2] != "0"}          # (0: that pause is over)
+    held = {r[0]: (r[1], r[4]) for r in rows("places-held.tsv") if len(r) > 4 and r[1].isdigit() and r[2] != "0"}          # (0: that pause is over)
+    pauses = {k: u for k, u in s.get("pauses", {}).items() if held.get(k, ("",))[0] == u}          # those told: when each may end tells it from the next
     for r in sorted(rows("places-over.tsv")):
         if len(r) < 4 or not (r[1].isdigit() and r[2].isdigit()):
             continue
-        how = "" if r[0] not in held else "hour" if held[r[0]] == "1" else "night"
-        if r[0] in (nights if how == "night" else told):
+        until, nth = held.get(r[0], ("", ""))
+        how = "" if not until or int(until) <= time.time() else "hour" if nth == "1" else "night"
+        known = r[0] in (nights if how == "night" else told) or until and pauses.get(r[0]) == until
+        if until:
+            pauses[r[0]] = until
+        if known:
             continue
         told[r[0]] = today
         if how == "night":
@@ -386,7 +392,7 @@ def places(s, today):
         person = r[0].startswith("@")
         if not first:
             new.append((("devices" if person else "places") + how, [r[0][1:] if person else r[0], int(r[1]), int(r[2])]))
-    s["places"], s["nights"] = told, nights
+    s["places"], s["nights"], s["pauses"] = told, nights, pauses
     return new
 
 

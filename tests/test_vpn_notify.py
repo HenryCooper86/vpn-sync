@@ -38,6 +38,7 @@ class Notify(unittest.TestCase):
         os.environ.update(VPN_NOTIFY_CONF=d + "/notify.json", VPN_NOTIFY_STATE=d + "/state.json", VPN_NOTIFY_SPARE=d + "/spare.json", VPN_NOTIFY_USAGE=d + "/usage", ADDON_DIR=d + "/addons",
                           SYSTEMCTL=d + "/systemctl", VPN_NOTIFY_HEARTBEAT=d + "/heartbeat.json", VPN_REPORT_BOOT_ID=d + "/boot", VPN_REPORT_ENDPOINT=d + "/endpoint", VPN_NOTIFY_MEMINFO=d + "/mem", SUB_DIR=d + "/sub")
         os.environ.update(DDNS_CONF=d + "/ddns.conf", DDNS_STATE=d + "/ddns.state", VPN_NOTIFY_REPORT=d + "/vpn-report", VPN_NOTIFY_MOVED_EVERY="0")
+        self.began = int(time.time())
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Service); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         Service.got.clear(); Service.beats.clear(); Service.answer = 200
         self.url = "http://127.0.0.1:%d" % self.srv.server_port
@@ -124,14 +125,48 @@ class Notify(unittest.TestCase):
         """What vpn-usage writes: who is over a limit of places now, and who is paused for it."""
         self.put("usage/places-over.tsv", over); self.put("usage/places-held.tsv", held)
 
+    def later(self, hours=1):
+        """A pause's end that's still to come, in vpn-usage's seconds. (The same each time it's asked: it tells a pause from the next.)"""
+        return self.began + hours * 3600
+
+    def another_day(self):
+        """What was told today was told yesterday."""
+        with open(self.d + "/state.json") as f: s = json.load(f)
+        for w in ("places", "nights"): s[w] = {k: "2026-01-01" for k in s[w]}
+        self.put("state.json", json.dumps(s))
+
+    def test_a_pause_that_goes_on_after_midnight_isnt_news(self):
+        """A device on WireGuard that stays connected: its pause goes on, and its time is over. Told once, in both languages."""
+        self.check()
+        for lang, hour, night, plain, ann in (
+                ("en", "tv is in use from 3 places at once. Its limit is 2. It's paused for at least an hour.", "tv is in use from 3 places at once. Its limit is 2. It's paused until midnight at the earliest.",
+                 "tv is in use from 3 places at once. Its limit is 2.", "Ann has 3 devices in use at once. The limit is 2. They're paused until midnight at the earliest."),
+                ("zh-Hans", "tv 同时在 3 个地方使用，上限是 2 个。已暂停至少一小时。", "tv 同时在 3 个地方使用，上限是 2 个。已暂停，最早午夜恢复。",
+                 "tv 同时在 3 个地方使用，上限是 2 个。", "Ann 有 3 台设备同时在使用，上限是 2 台。这些设备已暂停，最早午夜恢复。")):
+            self.put("notify.json", json.dumps({"kind": "webhook", "url": self.url + "/hook", "label": "Tokyo", "lang": lang}))
+            with open(self.d + "/state.json") as f: s = json.load(f)
+            s["places"], s["nights"], s["pauses"] = {}, {}, {}; self.put("state.json", json.dumps(s))
+            over, until = "tv\t3\t2\tpause\t1\n", self.later()
+            row = lambda until, nth, who="tv": "%s\t%d\t3\t2\t%d\tx\n" % (who, until, nth)
+            for nth, text in ((1, hour), (2, night)):
+                self.places(over, row(until + nth, nth)); self.assertEqual(self.check(), [text])
+                self.another_day(); self.assertEqual(self.check(), [], "it goes on, and its time isn't over yet")
+            self.places("@Ann\t3\t2\tpause\t1\n", row(until, 2, "@Ann")); self.assertEqual(self.check(), [ann]); self.another_day(); self.assertEqual(self.check(), [])
+            # a pause of the new day is news again
+            self.places(over, row(until + 9, 1)); self.assertEqual(self.check(), [hour]); self.assertEqual(self.check(), [])
+            # one whose time is over before it was told: nothing of how long
+            for nth in (1, 2):
+                self.another_day(); self.places(over, row(self.began - nth, nth)); self.assertEqual(self.check(), [plain]); self.assertEqual(self.check(), [])
+                self.another_day(); self.assertEqual(self.check(), [])
+
     def test_too_many_places_at_once(self):
         self.check()
         self.places("tv\t3\t2\talert\t1\n"); self.assertEqual(self.check(), ["tv is in use from 3 places at once. Its limit is 2."])
         self.places("tv\t4\t2\talert\t1\n"); self.assertEqual(self.check(), [])
         self.places(""); self.assertEqual(self.check(), []); self.places("tv\t3\t2\talert\t9\n"); self.assertEqual(self.check(), [], "once a day")
-        self.places("phone\t3\t2\tpause\t1\ntv\t3\t2\talert\t9\n", "phone\t99\t3\t2\t1\t2026-01-20\n")
+        self.places("phone\t3\t2\tpause\t1\ntv\t3\t2\talert\t9\n", "phone\t%d\t3\t2\t1\t2026-01-20\n" % self.later())
         self.assertEqual(self.check(), ["phone is in use from 3 places at once. Its limit is 2. It's paused for at least an hour."])
-        self.places("pad\t3\t1\tpause\t1\n", "pad\t99\t3\t1\t2\t2026-01-20\n")
+        self.places("pad\t3\t1\tpause\t1\n", "pad\t%d\t3\t1\t2\t2026-01-20\n" % self.later())
         self.assertEqual(self.check(), ["pad is in use from 3 places at once. Its limit is 1. It's paused until midnight at the earliest."])
         self.places("mac\t3\t1\tpause\t1\n", "mac\t99\t0\t0\t1\t2026-01-20\n")          # (resumed by hand: over, and not paused)
         self.assertEqual(self.check(), ["mac is in use from 3 places at once. Its limit is 1."])
@@ -152,8 +187,8 @@ class Notify(unittest.TestCase):
                                          "Ann 有 3 台设备同时在使用，上限是 2 台。", "Ann 有 3 台设备同时在使用，上限是 2 台。这些设备已暂停，最早午夜恢复。"))):
             self.put("notify.json", json.dumps({"kind": "webhook", "url": self.url + "/hook", "label": "Tokyo", "lang": lang}))
             with open(self.d + "/state.json") as f: s = json.load(f)
-            s["places"], s["nights"] = {}, {}; self.put("state.json", json.dumps(s))
-            held = lambda nth: "tv\t99\t3\t2\t%d\tx\n" % nth
+            s["places"], s["nights"], s["pauses"] = {}, {}, {}; self.put("state.json", json.dumps(s))
+            held = lambda nth: "tv\t%d\t3\t2\t%d\tx\n" % (self.later(nth), nth)
             self.places("tv\t3\t2\tpause\t1\n", held(1)); self.assertEqual(self.check(), [texts[0]])
             self.places(""); self.assertEqual(self.check(), [])
             self.places("tv\t3\t2\tpause\t2\n", held(2)); self.assertEqual(self.check(), [texts[1]]); self.assertEqual(self.check(), [])
@@ -161,15 +196,15 @@ class Notify(unittest.TestCase):
             self.places(""); self.check(); self.places("tv\t3\t2\tpause\t3\n", held(3)); self.assertEqual(self.check(), [])
             self.places("tv\t3\t2\talert\t4\n"); self.assertEqual(self.check(), [])
             self.places("@Ann\t3\t2\talert\t1\n"); self.assertEqual(self.check(), [texts[2]])
-            self.places("@Ann\t3\t2\tpause\t2\n", "@Ann\t99\t3\t2\t2\tx\n"); self.assertEqual(self.check(), [texts[3]]); self.assertEqual(self.check(), [])
+            self.places("@Ann\t3\t2\tpause\t2\n", "@Ann\t%d\t3\t2\t2\tx\n" % self.later()); self.assertEqual(self.check(), [texts[3]]); self.assertEqual(self.check(), [])
 
     def test_a_first_pause_after_the_days_alert_isnt_told_again(self):
         self.check(); self.places("tv\t3\t2\talert\t1\n"); self.assertEqual(len(self.check()), 1)
-        self.places("tv\t3\t2\tpause\t1\n", "tv\t99\t3\t2\t1\tx\n"); self.assertEqual(self.check(), [])
+        self.places("tv\t3\t2\tpause\t1\n", "tv\t%d\t3\t2\t1\tx\n" % self.later()); self.assertEqual(self.check(), [])
 
     def test_a_persons_devices_at_once(self):
         self.check()
-        self.places("@Ann\t3\t2\talert\t1\n@@x\t4\t2\tpause\t1\n@Bo\t5\t2\tpause\t1\nAnn\t2\t1\talert\t1\n", "@@x\t9\t4\t2\t1\tx\n@Bo\t9\t5\t2\t2\tx\n")
+        self.places("@Ann\t3\t2\talert\t1\n@@x\t4\t2\tpause\t1\n@Bo\t5\t2\tpause\t1\nAnn\t2\t1\talert\t1\n", "@@x\t%d\t4\t2\t1\tx\n@Bo\t%d\t5\t2\t2\tx\n" % (self.later(), self.later()))
         self.assertEqual(self.check(), ["@x has 4 devices in use at once. The limit is 2. They're paused for at least an hour.", "Ann has 3 devices in use at once. The limit is 2.",
                                         "Bo has 5 devices in use at once. The limit is 2. They're paused until midnight at the earliest.", "Ann is in use from 2 places at once. Its limit is 1."])
 
