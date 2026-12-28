@@ -9,6 +9,7 @@
   while connected puts the connection up again at once.
   **Block the internet without the VPN** opens Android's VPN settings and says what to turn on there. With Android's **Always-on
   VPN** the app connects by itself, and says that Android keeps it on instead of offering **Disconnect**.
+  **Connect away from Wi-Fi you trust** connects on any other network and disconnects on the ones you have trusted.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
 

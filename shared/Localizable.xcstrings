@@ -32918,7 +32918,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 无响应。在它恢复之前，这部手机无法上网。要解除，请在 VPN 设置中关闭“始终开启的 VPN”。"
+            "value": "%@ 没有应答。在它应答之前，这台手机无法上网。要解除，请在 VPN 设置中关闭“始终开启的 VPN”。"
           }
         }
       }
@@ -32928,7 +32928,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VPN Sync 的“始终开启的 VPN”已打开。请同时在 Android 的 VPN 设置中关闭它，否则这部手机可能无法上网。"
+            "value": "VPN Sync 的“始终开启的 VPN”已打开。请同时在 Android 的 VPN 设置中关闭它，否则这台手机可能无法上网。"
           }
         }
       }
@@ -32998,7 +32998,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法连接：这部手机的 VPN 无响应。"
+            "value": "无法连接：这台手机的 VPN 没有应答。"
           }
         }
       }
@@ -33008,7 +33008,147 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法连接：这台电脑的 VPN 无响应。"
+            "value": "无法连接：这台电脑的 VPN 没有应答。"
+          }
+        }
+      }
+    },
+    "On a Wi-Fi you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用你信任的 Wi-Fi。"
+          }
+        }
+      }
+    },
+    "VPN Sync connects away from Wi-Fi you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开你信任的 Wi-Fi 时，VPN Sync 会自动连接。"
+          }
+        }
+      }
+    },
+    "Connect away from Wi-Fi you trust": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开受信任的 Wi-Fi 时自动连接"
+          }
+        }
+      }
+    },
+    "Android calls a Wi-Fi's name a location. VPN Sync uses it only to recognise the networks you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 把 Wi-Fi 的名称视为位置信息。VPN Sync 只用它来识别你信任的网络。"
+          }
+        }
+      }
+    },
+    "Recognise the Wi-Fi you trust?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别你信任的 Wi-Fi？"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "Without the precise location VPN Sync can't tell one Wi-Fi from another.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有精确位置权限，VPN Sync 无法区分不同的 Wi-Fi。"
+          }
+        }
+      }
+    },
+    "Stop trusting %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再信任 %@"
+          }
+        }
+      }
+    },
+    "No Wi-Fi is trusted yet, so VPN Sync connects on all of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未信任任何 Wi-Fi，因此 VPN Sync 在所有 Wi-Fi 上都会连接。"
+          }
+        }
+      }
+    },
+    "VPN Sync may not see the precise location any more, so it connects on every Wi-Fi.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 已无法获取精确位置，因此在所有 Wi-Fi 上都会连接。"
+          }
+        }
+      }
+    },
+    "Location is off in Android's settings, so no Wi-Fi can be recognised: VPN Sync connects on all of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 设置中的位置信息已关闭，无法识别任何 Wi-Fi：VPN Sync 在所有 Wi-Fi 上都会连接。"
+          }
+        }
+      }
+    },
+    "Android doesn't say this Wi-Fi's name, so it isn't trusted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 未提供此 Wi-Fi 的名称，因此不视为受信任。"
+          }
+        }
+      }
+    },
+    "Trust “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "信任“%@”"
+          }
+        }
+      }
+    },
+    "After this phone restarts, it connects on every network until you open VPN Sync once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机重启后，在你打开一次 VPN Sync 之前，它在所有网络上都会连接。"
           }
         }
       }

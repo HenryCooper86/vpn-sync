@@ -23,7 +23,9 @@ your own servers. There are three kinds of machines:
 - **Your servers** (any Linux machine with SSH: Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud, Huawei Cloud, a box at home). They run
   the VPNs and a small set of VPN Sync tools that count, limit and report.
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
-  AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all.
+  AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync can
+  also connect with it: the app fetches its own WireGuard profile over SSH and brings the tunnel up with WireGuard's
+  library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)).
 
 ```mermaid
 flowchart LR

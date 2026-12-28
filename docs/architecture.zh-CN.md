@@ -17,7 +17,7 @@ VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一�
 
 - **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。把服务器发送给 Android TV 之后，电视也能管理它们。
 - **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
-- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。
+- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。
 
 ```mermaid
 flowchart LR

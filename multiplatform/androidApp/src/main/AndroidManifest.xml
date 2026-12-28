@@ -13,6 +13,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- (Connect away from Wi-Fi you trust: Android calls a Wi-Fi's name a location. Asked only when it's switched on.
+         Not in the background: the service has the type "location" from the open app on) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- (a tablet without any of these can still have the app) -->
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <!-- (Apps That Use the VPN lists the apps with an icon on the home screen, and may see no others) -->
     <queries>
@@ -92,7 +102,7 @@
         <service
             android:name=".LinkService"
             android:exported="false"
-            android:foregroundServiceType="systemExempted"
+            android:foregroundServiceType="systemExempted|location"
             tools:ignore="ForegroundServicePermission" />
 
         <receiver android:name=".StartReceiver" android:exported="false">

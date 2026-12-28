@@ -40,7 +40,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, fail2ban, security updates, a swap file for small servers. Reach Home: shared folders, a printer or a camera at home, through the VPN. Privacy switches: devices kept apart, encrypted DNS, fewer logs. A security audit with safe hardening. **Am I Protected?** checks the device in your hands. `vpn-sync doctor` checks the whole setup |
 | **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud: create a server, start, stop, delete, snapshots, firewall ports and the monthly data allowance (where the provider has them), with a guard that pauses devices before it runs out, and a static IP on Lightsail |
 | **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri: who's online, the fastest server, a guest pass, pause a device, start or stop a server. On the iPad the servers sit in a sidebar beside the server's page. Some things are only on the Mac, see below |
-| **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; the app can export them for another device. Some things are only on the Mac, see below |
+| **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; the app can export them for another device. On Android it also connects the phone itself, with WireGuard. Some things are only on the Mac, see below |
 | **Android TV and Google TV** | Connects the TV itself to your VPN, with WireGuard: one button, and it can connect again whenever the TV starts. Your phone or computer sends the TV its profile; nothing is typed with the remote. It can also show your servers and, with a PIN, manage them: devices, limits, restarts and updates. [How](docs/guide.md#send-to-tv) |
 | **Only on the Mac** (and mostly in the command) | Creating and deleting cloud servers, snapshots and static IPs, stopping idle servers, add-ons and port hopping, changing ports, IPv6, turning subscriptions on and choosing what they route, restoring and scheduling backups, removing old guest passes by itself, servers that watch each other, renaming and uninstalling a server, notifications and the menu bar |
 | **Terminal** | The `vpn-sync` command, for scripts, with `--json` output, zsh and bash completion, and a small page in your browser (`vpn-sync web`) |
@@ -304,13 +304,14 @@ Fedora, with SSH and `sudo`. The app installs what's needed.
 
 ## Connecting devices
 
-VPN Sync runs the servers; each device connects with a free app made for that kind of VPN. Send it a
+VPN Sync runs the servers; each device connects with a free app made for that kind of VPN. An Android phone with VPN
+Sync on it needs no other app for WireGuard: [**Use the VPN on This Phone**](docs/guide.md#the-vpn-on-your-android-phone). Send any device a
 **one-time setup link** (the device's menu, or a Guest Pass): the page shows the app to install and the profile
 for the system it's opened on.
 
 | | iPhone, iPad | Android | Mac | Windows, Linux |
 |---|---|---|---|---|
-| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | WireGuard | WireGuard | WireGuard |
+| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | VPN Sync itself, or WireGuard | WireGuard | WireGuard |
 | **Subscription** (Reality, Hysteria2, Shadowsocks, TUIC) | Streisand, V2Box, Shadowrocket | [Hiddify](https://hiddify.com), V2Box | Hiddify, Streisand, V2Box | Hiddify |
 | **AmneziaWG** | [AmneziaWG](https://amnezia.org) | AmneziaWG | AmneziaWG | AmneziaVPN |
 | **OpenVPN** | [OpenVPN Connect](https://openvpn.net/client/) | OpenVPN Connect | OpenVPN Connect | OpenVPN Connect, `openvpn` on Linux |

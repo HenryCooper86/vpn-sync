@@ -77,7 +77,10 @@ class ThisDevice(
     fun forget(server: String) { entry(server)?.let { problem = null; remove(it) } }
 
     /** Stop Using the VPN on This Phone: [forget] for every server, and it doesn't connect at the start any more. */
-    fun stopUsing() { for (e in profiles.toList()) forget(e.server); problem = null; connectAtStart(false) }
+    fun stopUsing() { for (e in profiles.toList()) forget(e.server); problem = null; connectAtStart(false); whenStopped() }
+
+    /** What else goes off with [stopUsing] (the platform's own choices). */
+    var whenStopped: () -> Unit = {}
 
     /** (Two at once would write over each other.) */
     private val taking = Mutex()

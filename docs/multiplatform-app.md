@@ -2,8 +2,9 @@
 
 One app for Android phones and tablets, Windows and Linux desktops, built from one Kotlin codebase with Compose
 Multiplatform. It does what the iPhone app does (see [ios-app.md](ios-app.md)): it talks to each server over SSH
-itself and runs the same server tools, so no Mac is needed once a server is set up. Connecting a device to a VPN
-stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
+itself and runs the same server tools, so no Mac is needed once a server is set up. On Android it also connects the
+phone itself, with WireGuard (see [Connecting this phone](#connecting-this-phone)). Everything else, and on Windows and
+Linux WireGuard too, stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
 
 ## Scope
 
@@ -53,7 +54,25 @@ Not in this app, as on the iPhone: creating and deleting cloud servers, snapshot
 add-ons and port hopping, changing ports, the IPv6 switch, turning subscriptions on, restoring and scheduling backups,
 removing old guest passes by itself, servers that watch each other, renaming and uninstalling a server (the Mac app and
 the `vpn-sync` command do these). Linux has no app lock. Setting up a new server is in this app (see below). Siri and Shortcuts are the iPhone's
-own; nothing stands in for them here. No background notifications.
+own; nothing stands in for them here. No notifications about the servers in the background (the phone's own connection
+has its notification while it's on).
+
+## Connecting this phone
+
+Android only so far. A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches
+that device's WireGuard profile over SSH and connects with WireGuard's own library (`androidMain/link/WireGuardTunnel.kt`,
+also the TV's). The model is shared and tested without a phone (`link/`): what is wanted against what is up
+(`LinkModel.kt`), this device's profiles (`ThisDevice.kt`), the apps (`AppChoice.kt`, `LinkProfile.kt`) and trusted Wi-Fi
+(`Away.kt`). It lives outside the activity and the app lock: a foreground service (`androidApp/LinkService.kt`), a
+receiver for the phone's start, a quick-settings tile, and Android's Always-on VPN (`VpnSyncApp.kt`). The block is
+Android's **Block connections without VPN**; the app only opens the settings and says what it finds. Android exempts the VPN
+app itself from the block, so the port checks still get out; but while the tunnel is up, the app's own SSH goes through
+it, so a server that has stopped answering the phone can't be asked for a new profile until the block is off.
+
+Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
+precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type
+when it is started from the open app, so after a restart the name isn't known until the app is opened, and an unknown
+Wi-Fi is untrusted.
 
 ## Getting servers in
 

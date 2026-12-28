@@ -68,6 +68,8 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         AppStore.get().becameActive()
+        // (with the app in front Android lets it see which Wi-Fi this is, and its service from now on too)
+        if (!AppStore.get().demo && Phone.away(this).enabled) { LinkService.again(applicationContext); Phone.lookAgain(this) }
         hideFromRecents()
         Phone.platform(this).clearExpiredClip()
     }

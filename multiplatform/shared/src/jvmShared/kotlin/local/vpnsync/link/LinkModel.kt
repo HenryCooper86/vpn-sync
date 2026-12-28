@@ -161,6 +161,9 @@ open class LinkModel(
     /** The system started the app to be its VPN (Android's Always-on): up, as after the device's start, and again and again. */
     fun systemAsks() { if (!on && chosen != null) { note = null; want(chosen, pressed = false) } }
 
+    /** On a network where it's to connect by itself: up, without asking anything, and again and again. */
+    fun connectAway() { if (!on && chosen != null && engine.allowed()) { note = null; want(chosen, pressed = false) } }
+
     private fun want(p: LinkEntry?, pressed: Boolean = true) {
         wanted = p; this.pressed = pressed
         if (p == null) { keptOn = false; blocks = false }

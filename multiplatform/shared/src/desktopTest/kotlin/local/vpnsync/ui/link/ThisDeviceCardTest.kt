@@ -20,6 +20,9 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import local.vpnsync.Strings
+import androidx.compose.ui.test.onNodeWithContentDescription
+import local.vpnsync.link.Away
+import local.vpnsync.link.Net
 import local.vpnsync.link.AppChoice
 import local.vpnsync.link.AppMode
 import local.vpnsync.link.FakeEngine
@@ -242,6 +245,34 @@ class ThisDeviceCardTest {
         assertEquals(1, opened)
         onNodeWithText("Stop Using the VPN on This Computer…").performScrollTo().performClick(); waitForIdle()
         onNodeWithText("Always-on VPN is on for VPN Sync.", substring = true).assertExists()
+    }
+
+    @Test fun trustedWifiAsksFirstAndListsTheNames() = card { x ->
+        x.setUp("Tokyo")
+        val away = Away(x.store.platform.prefs, { x.t })
+        var asked = 0
+        val access = object : AwayAccess {
+            override suspend fun ask(): Boolean { asked++; return true }
+            override fun granted() = true
+            override fun locationOn() = true
+        }
+        thisDeviceRows = listOf({ _, _ -> AwayRow(away, access) })
+        show(x)
+        onNodeWithTag("this-device").performClick(); waitForIdle()
+        onNodeWithText("Android calls a Wi-Fi's name a location.", substring = true).assertDoesNotExist()
+        onAllNodes(isToggleable())[1].performClick(); waitForIdle()
+        says("Android calls a Wi-Fi's name a location. VPN Sync uses it only to recognise the networks you trust.")
+        assertEquals(0, asked)
+        onNodeWithText("Continue").performClick(); waitForIdle()
+        assertEquals(1, asked); assertEquals(true, away.enabled)
+        says("No Wi-Fi is trusted yet, so VPN Sync connects on all of them.")
+        away.seen(Net.Wifi("Home")); later(x)
+        assertEquals(LinkState.Connected, x.t.link)
+        onNodeWithText("Trust “Home”").performScrollTo().performClick(); later(x)
+        says("Home"); assertEquals(LinkState.Off, x.t.link)
+        onNodeWithContentDescription("Stop trusting Home").performScrollTo().performClick(); later(x)
+        assertEquals(emptyList(), away.names); assertEquals(LinkState.Connected, x.t.link)
+        x.t.disconnect(); later(x)
     }
 
     @Test fun inChinese() = card { x ->

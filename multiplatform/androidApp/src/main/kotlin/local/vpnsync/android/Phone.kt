@@ -9,6 +9,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import local.vpnsync.link.AndroidAwayAccess
+import local.vpnsync.link.AndroidNets
+import local.vpnsync.link.Away
+import local.vpnsync.ui.link.AwayRow
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
 import local.vpnsync.Strings
 import local.vpnsync.link.AndroidApps
 import local.vpnsync.link.AppChoice
@@ -30,6 +36,8 @@ import local.vpnsync.ui.link.thisDeviceRows
 object Phone {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var made: ThisDevice? = null
+    private var awayMade: Away? = null
+    private var nets: AndroidNets? = null
 
     fun platform(context: Context): AndroidPlatform =
         (if (Platforms.isSet) Platforms.current as? AndroidPlatform else null)
@@ -42,14 +50,46 @@ object Phone {
         val choice = AppChoice(p.prefs)
         val apps = AndroidApps(app)
         val settings = { runCatching { app.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
-        thisDeviceRows = listOf({ t, _ -> AppsRow(t, choice, apps) }, { t, _ -> BlockRow(t, choice, apps, settings) })
-        ThisDevice(p.prefs, p.secrets, WireGuardTunnel(app, p.bridge), scope, keepAlive = { LinkService.keep(app, it) }, options = choice::options, io = Dispatchers.IO).also { made = it }
+        val tunnel = WireGuardTunnel(app, p.bridge)
+        // (watching for the Wi-Fi it keeps the app alive as a connection does)
+        val d = ThisDevice(p.prefs, p.secrets, tunnel, scope, keepAlive = { LinkService.keep(app, it || awayMade?.enabled == true) }, options = choice::options, io = Dispatchers.IO)
+        lateinit var watch: AndroidNets
+        val away = Away(p.prefs, { d }, anotherVpn = { watch.vpnUp() })
+        watch = AndroidNets(app) { away.seen(it) }
+        made = d; awayMade = away; nets = watch
+        val access = AndroidAwayAccess(app, p.bridge, tunnel)
+        thisDeviceRows = listOf(
+            { _, _ -> AwayRow(away, access) },
+            { t, _ -> AppsRow(t, choice, apps) },
+            { t, _ -> BlockRow(t, choice, apps, settings) },
+        )
+        d.whenStopped = { away.enable(false) }
+        // (switched on or off: watch or not; and when the connection is there or gone, look again)
+        scope.launch { snapshotFlow { away.enabled }.drop(1).collect { watching(app, it) } }
+        scope.launch { snapshotFlow { d.link }.collect { away.look() } }
+        d
     }
+
+    fun away(context: Context): Away { device(context); return awayMade!! }
+
+    /** The switch Connect away from Wi-Fi you trust: the service stays while it's on, and the networks are watched. */
+    private fun watching(app: Context, yes: Boolean) {
+        val d = device(app)
+        if (yes) { LinkService.again(app); nets?.start() }
+        else { nets?.stop(); LinkService.keep(app, d.on) }
+    }
+
+    /**
+     * Asks Android anew which Wi-Fi this is, when that is wanted: it gives the name according to what the app is just then
+     * (in front, or with a service of the type "location").
+     */
+    fun lookAgain(context: Context) { if (away(context).enabled) nets?.start() }
 
     /** Connects again if it was connected, and says whether the phone itself has started since then. */
     fun resume(context: Context) {
         val d = device(context)
         d.connectAgain(started = startedSince(platform(context).prefs, BOOT, Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)))
+        if (away(context).enabled) { LinkService.keep(context.applicationContext, true); lookAgain(context) }
     }
     private const val BOOT = "this.boot"
 
