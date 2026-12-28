@@ -1,0 +1,9 @@
+// Who may connect and disconnect this computer's VPN without a question (local.vpnsync.link.policy asks everyone else for an
+// administrator's password): an administrator who sits at this computer. It holds for everyone who uses the computer, so
+// others can't send its traffic somewhere else, or lift the block that somebody else put on.
+polkit.addRule(function(action, subject) {
+    if (action.id == "local.vpnsync.link" && subject.local && subject.active &&
+        (subject.isInGroup("sudo") || subject.isInGroup("wheel"))) {
+        return polkit.Result.YES;
+    }
+});

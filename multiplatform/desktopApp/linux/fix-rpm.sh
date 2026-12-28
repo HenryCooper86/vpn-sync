@@ -20,12 +20,14 @@ mkdir -p "$tmp/root" "$tmp/top" "$tmp/out"
 (cd "$tmp/root" && rpm2cpio "$rpm" | cpio -idm --quiet)
 
 link=$(cd "$(dirname "$0")" && pwd)/link
-(umask 022; mkdir -p "$tmp/root/usr/lib/vpn-sync-link" "$tmp/root/usr/share/polkit-1/actions" "$tmp/root/usr/lib/systemd/system" "$tmp/root/usr/lib/NetworkManager/dispatcher.d")
+(umask 022; mkdir -p "$tmp/root/usr/lib/vpn-sync-link" "$tmp/root/usr/share/polkit-1/actions" "$tmp/root/usr/share/polkit-1/rules.d" "$tmp/root/usr/lib/systemd/system" "$tmp/root/usr/lib/NetworkManager/dispatcher.d")
 install -m 755 "$link/vpn-sync-link" "$tmp/root/usr/lib/vpn-sync-link/"
 install -m 755 "$link/90-vpn-sync-link" "$tmp/root/usr/lib/NetworkManager/dispatcher.d/"
 install -m 644 "$link/local.vpnsync.link.policy" "$tmp/root/usr/share/polkit-1/actions/"
+install -m 644 "$link/50-local.vpnsync.link.rules" "$tmp/root/usr/share/polkit-1/rules.d/"
 install -m 644 "$link/vpn-sync-link.service" "$link/vpn-sync-link-block.service" "$tmp/root/usr/lib/systemd/system/"
 added=(/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy
+    /usr/share/polkit-1/rules.d/50-local.vpnsync.link.rules
     /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service
     /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link)
 
@@ -42,8 +44,13 @@ if [ -e /usr/lib/vpn-sync-link/from-archive ]; then
     fi
 fi
 if [ -d /run/systemd/system ]; then systemctl daemon-reload || :; fi'
-preun='if [ "$1" = 0 ] && [ -x /usr/lib/vpn-sync-link/vpn-sync-link ]; then
-    /usr/lib/vpn-sync-link/vpn-sync-link remove || echo "vpn-sync: the connection couldn'\''t be taken down" >&2
+preun='if [ "$1" = 0 ]; then
+    if [ -x /usr/lib/vpn-sync-link/vpn-sync-link ]; then
+        /usr/lib/vpn-sync-link/vpn-sync-link remove || echo "vpn-sync: the connection couldn'\''t be taken down" >&2
+    fi
+    # (whatever came of that: nothing would be left to lift the block with)
+    if command -v nft > /dev/null 2>&1; then nft delete table inet vpn_sync_link 2> /dev/null || :; fi
+    rm -f /run/systemd/system/nftables.service.d/90-vpn-sync-link.conf
 fi'
 postun='if [ "$1" = 0 ] && [ -d /run/systemd/system ]; then systemctl daemon-reload || :; fi'
 
@@ -69,7 +76,9 @@ script() {     # a scriptlet's section: ours ($3) and then the package's, guarde
     rpm -qp --requires "$rpm" | grep -vE '^(rpmlib\(|/bin/sh$)' | sed 's/^/Requires: /' || true
     rpm -qp --provides "$rpm" | sed 's/^/Provides: /' || true
     # recommended, not required: the app manages servers without them, and NetworkManager does without wg-quick
-    printf 'Recommends: %s\n' wireguard-tools nftables polkit
+    printf 'Recommends: %s\n' wireguard-tools polkit
+    # required: without nft the block could be put on no more, and what is worse, not be lifted when nft goes before the app does
+    printf '%s: nftables\n' Requires 'Requires(preun)'
     # (the files as they are: no stripping, no build-id links, no byte-compiling)
     echo '%global __os_install_post %{nil}'
     echo '%global _build_id_links none'

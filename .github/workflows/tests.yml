@@ -69,9 +69,10 @@ jobs:
       - name: Android SDK platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       # (the release build too, without its key: what it downloads is then in the cache that release.yml's job uses)
+      # (the shared tests a second time as Android builds them: there a test's leftover work fails the next test, which the desktop's lets pass)
       - name: Tests, the Android app, the desktop app
         working-directory: multiplatform
-        run: ../.github/gradle.sh :shared:desktopTest :androidApp:assembleDebug :androidApp:assembleRelease :tvApp:assembleDebug :tvApp:assembleRelease :tvApp:lintDebug :desktopApp:createDistributable
+        run: ../.github/gradle.sh :shared:desktopTest :shared:testAndroidHostTest :androidApp:assembleDebug :androidApp:assembleRelease :tvApp:assembleDebug :tvApp:assembleRelease :tvApp:lintDebug :desktopApp:createDistributable
       - name: What the APKs have in them (none of WireGuard's GPL tools)
         run: .github/apk-libs.sh multiplatform/*App/build/outputs/apk/*/*.apk
 
@@ -129,9 +130,11 @@ jobs:
             rpm -qp --scripts "$out"/rpm/*.rpm
             # (the packages bring what connects this computer, and take it with them; fix-deb.sh, fix-rpm.sh)
             helper=/usr/lib/vpn-sync-link/vpn-sync-link
-            parts="$helper /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link"
+            parts="$helper /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/share/polkit-1/rules.d/50-local.vpnsync.link.rules /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link"
             brought() { ls $parts > /dev/null && [ -x $helper ] || { echo "::error::the $1 didn't bring the helper, its policy, services and what NetworkManager tells it"; exit 1; }; }
             gone() { if ls -d $parts /usr/lib/vpn-sync-link /var/lib/vpn-sync-link 2> /dev/null; then echo "::error::removing the $1 left these"; exit 1; fi; }
+            # (without nft the block can't be lifted: nothing may take it away before the app)
+            rpm -qp --requires "$out"/rpm/*.rpm | grep -x nftables && dpkg-deb -f "$out"/deb/*.deb Depends | grep -w nftables || { echo "::error::a package doesn't require nftables"; exit 1; }
             sudo rpm -i --nodeps "$out"/rpm/*.rpm
             brought .rpm
             sudo rpm -e vpn-sync-app

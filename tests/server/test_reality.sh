@@ -81,7 +81,7 @@ run() {
 	docker run -d --name $T-srv --privileged --cgroupns private --network $T-a --tmpfs /run --tmpfs /tmp -v "$PWD:/repo:ro" $T-img-$os >/dev/null
 	docker network connect $T-b $T-srv
 	image debian; docker run -d --name $T-cli --network $T-a $T-img-debian sleep 100000 >/dev/null
-	docker run -d --name $T-web --network $T-b $T-img-debian bash -c 'mkdir /w; cd /w; for n in 100 5000000 60000000; do head -c $n /dev/zero > $n; done; exec python3 -m http.server' >/dev/null
+	docker run -d --name $T-web --network $T-b $T-img-debian bash -c 'mkdir /w; cd /w; for n in 100 5000000 60000000 90000000; do head -c $n /dev/zero > $n; done; exec python3 -m http.server' >/dev/null
 	WEB=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-b\").IPAddress}}" $T-web); IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-a\").IPAddress}}" $T-srv)
 	for _ in $(seq 60); do s 'systemctl is-system-running 2>/dev/null' | grep -qE 'running|degraded' && break; sleep 1; done
 	[[ $os == debian* ]] || s 'systemctl enable -q --now firewalld'
@@ -206,13 +206,22 @@ for k in (\"wrong\", sys.argv[1]):
 	mem=$(s 'grep -E "^Vm(HWM|RSS)" /proc/$(systemctl show -p MainPID --value vpnsync-count)/status | awk "{ print \$2 }" | paste -sd" "')
 	echo "     the counter's memory, its peak and now: $mem kB; sing-box's: $(s 'for u in hysteria2 shadowsocks tuic; do grep VmRSS /proc/$(systemctl show -p MainPID --value vpnsync-$u)/status | awk "{ print \$2 }"; done | paste -sd" "') kB"
 	ok "the counter stays small" "$(awk -v m="$mem" 'BEGIN { split(m, x, " "); print (x[1] > 0 && x[1] < 40000) ? "yes" : "no: " m }')" yes
-	# one that stays connected: counted while it goes on, and through the counter starting again, killed or not
+	# one that stays connected: counted while it goes on, and through the counter starting again, killed or not.
+	# (Connected is for sing-box: it has the last 10 to 16 MB from the web server long before the device does, and its
+	# connection ends then. With 60 MB that was in the 2 seconds the killed counter is away, and a sing-box that tidies its
+	# memory right then forgets the connection and what it carried: nobody can count that, and the counter says it's lost)
 	use "$(slink tuic)"; a=$(both)
-	docker exec -d $T-cli bash -c "curl -s -m 120 --limit-rate 2M -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{size_download} %{size_header} %{size_request}' http://$WEB:8000/60000000 > /long; touch /long.done"
+	docker exec -d $T-cli bash -c "curl -s -m 120 --limit-rate 2M -x socks5h://127.0.0.1:1081 -o /dev/null -w '%{size_download} %{size_header} %{size_request}' http://$WEB:8000/90000000 > /long; touch /long.done"
 	sleep 14; ok "a device that stays connected is counted as it goes" "$(since "$(both)" "$a" | awk '{ print ($1 > 10000000) ? "yes" : "no: " $0 }')" yes
-	s 'systemctl restart vpnsync-count'; sleep 6; s 'kill -9 $(systemctl show -p MainPID --value vpnsync-count)'
+	s 'systemctl restart vpnsync-count'; sleep 6
+	ok "still connected when the killed counter is back" "$(s 'f=/var/lib/vpn-sync/usage/sb-tuic.json; touch /tmp/killed; kill -9 $(systemctl show -p MainPID --value vpnsync-count)
+		for _ in $(seq 40); do [ $f -nt /tmp/killed ] && break; sleep 0.5; done; [ $f -nt /tmp/killed ] || echo "not back"
+		python3 -c "import json, sys; s = json.load(open(sys.argv[1])); print(\"yes\" if any(d > 10000000 for u, n, d in s[\"open\"].values()) else \"no\")" $f')" yes
 	for _ in $(seq 40); do c 'test -e /long.done' && break; sleep 2; done; sleep 15
-	ok "and in full, through the counter's restarts" "$(since "$(both)" "$a")" "$(c 'cat /long' | awk '{ print $1 + $2, $3 }')"
+	was=$fails; ok "and in full, through the counter's restarts" "$(since "$(both)" "$a")" "$(c 'cat /long' | awk '{ print $1 + $2, $3 }')"
+	# (what the counter and its file say of it, so that a failure on GitHub explains itself)
+	[[ $fails -eq $was ]] || s 'date; journalctl -u vpnsync-count -u vpnsync-tuic --since "-90s" -o short-precise --no-pager | tail -40
+		python3 -c "import json, sys; s = json.load(open(sys.argv[1])); s[\"done\"] = s[\"done\"][-5:]; print(json.dumps(s))" /var/lib/vpn-sync/usage/sb-tuic.json' | sed 's/^/     /'
 	ok "which came back by itself" "$(s 'systemctl is-active vpnsync-count')" active
 	a=$(both); s 'systemctl restart vpnsync-hysteria2'; sleep 2; m=$(moved "$(slink hysteria2)" 5000000); sleep 15
 	ok "sing-box started again: counted from there, nothing twice" "$(since "$(both)" "$a")" "$m"

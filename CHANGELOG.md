@@ -18,6 +18,12 @@
   when the app is removed; the `.tar.gz` installs it with your password the first time you press **Connect**.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
+- **Each device's data on Hysteria2, Shadowsocks and TUIC**: now and then sing-box says that a connection ended before it
+  says how much it carried. The counter took the first for the last word and left out what the connection carried in its
+  last second. It takes the numbers now when they follow. The guide also said that sing-box remembers the last 1000
+  connections that ended. It forgets them whenever it tidies its memory, so one that ends while the counter is starting
+  again after a failure can be missing its last seconds. As before, `vpn-sync addon <server> count status` says how
+  much was missed.
 
 ## 1.22.0 (28 December 2026)
 
