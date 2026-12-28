@@ -39,7 +39,7 @@ jobs:
       - name: ShellCheck
         run: |
           # what runs on a Mac or a server: warnings count too. The tests: errors
-          shellcheck -S warning vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link
+          shellcheck -S warning vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link wintunnel/*.sh wintunnel/trial/*.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
         run: for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python3 tests/test_$t.py; done
@@ -277,6 +277,8 @@ jobs:
           go vet -tags trial ./...
           go test -v -count 1 . | tee "$RUNNER_TEMP/tests.txt"
           ! grep -e '--- SKIP' "$RUNNER_TEMP/tests.txt"
+      - name: Each of the checks only Windows can try is needed
+        run: trial/needed.sh
       - name: The watchdog
         shell: pwsh
         run: Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '"Start-Sleep 540; sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe"'

@@ -10,7 +10,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o o
 ./fetch-dll.sh amd64 out/amd64                   # the driver, checked; the same for arm64
 ```
 
-The whole of it runs on GitHub's Windows: `trial/`, the job "wintunnel" in `tests.yml`; alone with
+The whole of it runs on GitHub's Windows, for x64; for ARM it is only built: `trial/`, the job "wintunnel" in `tests.yml`; alone with
 `gh workflow run tests.yml --ref <branch> -f wintunnel=true`.
 
 `wireguard.dll` is WireGuard LLC's, under its own licence (`wireguard-dll-LICENSE.txt`): it may be passed on unmodified, beside a
@@ -52,6 +52,7 @@ After 10, 11 and 12 what was up still is.
   connection that is up. Needed when `status` says `installed=no` or `installed=other`.
 - **`connect`** takes the place of what is up. Block on or off is a new `connect` with or without `--block`. While one that blocks
   makes way for another that blocks, the block holds. When the new one then doesn't come up (14), nothing is up and nothing blocks.
+  It takes one to four seconds, most of it Windows making the adapter; give it a minute and a half before giving up on it.
 - **`--start`** connects when the computer starts, before anybody signs in. `start on|off` changes it without connecting again.
 - **`disconnect`** needs neither a network nor the server, and takes the block and the start with it.
 - **`status`**, all of it every time:
@@ -85,7 +86,9 @@ the same.
 - The profile isn't passed on. It is read against a short list of keys (`profile.go`), each value checked, and written anew. Then it is
   read back as it will be at the computer's next start, before anything of what is up is changed.
 - The block is WireGuard's own, which it puts up when `AllowedIPs` has a whole `/0`: so that is what it gets with the block, and two halves
-  without. Everything in Windows' filter goes with the process, however that ends. Windows starts the service again when it ends by itself.
+  without. Beside it is one of this program's, for as long as its process lives: WireGuard's goes with its tunnel, this one when the next
+  tunnel's is there. When WireGuard's service ends with an error, the process that still blocks starts the service again, for up to 45
+  seconds. All of it goes with the process: when that is ended by force nothing blocks until Windows has started the next, about a second.
 - When all of IPv4 goes through the VPN all of IPv6 does too, and the other way round. Without the block, questions for names still go
   only to the profile's name servers.
 - `install` copies the program that is running, not what lies where it was started from, and the driver only with the checksum that is
