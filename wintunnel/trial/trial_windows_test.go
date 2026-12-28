@@ -247,6 +247,31 @@ func page(url string) string {
 	return string(b)
 }
 
+// named: a page by its name, which only the VPN's name server knows; first that server itself is asked.
+func named(t *testing.T) {
+	t.Helper()
+	c, err := net.Dial("udp4", "10.66.0.1:53")
+	said := fmt.Sprint(err)
+	if err == nil {
+		b := make([]byte, 1500)
+		c.SetDeadline(time.Now().Add(2 * time.Second))
+		c.Write([]byte(question))
+		n, err := c.Read(b)
+		said = fmt.Sprint(n > 40, " ", err)
+		c.Close()
+	}
+	is(t, "  the VPN's name server, asked directly", said, "true <nil>")
+	at := time.Now()
+	got := page(fmt.Sprintf("http://a%d.example/", at.UnixNano()))
+	took := time.Since(at)
+	if !is(t, fmt.Sprintf("  a page by its name (%.2f s)", took.Seconds()), got, "inside") || took > 2*time.Second {
+		out, _ := admin("powershell", "-NoProfile", "-Command", "Get-DnsClientServerAddress | Format-Table -AutoSize | Out-String -Width 200; Get-NetIPInterface | Format-Table ifIndex,InterfaceAlias,AddressFamily,InterfaceMetric,ConnectionState -AutoSize | Out-String -Width 200; Get-DnsClientNrptPolicy | Out-String; Get-Date -Format o; (Measure-Command { Resolve-DnsName b1.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b2.example -Server 10.66.0.1 -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b3.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds")
+		t.Log(out)
+	}
+}
+
+const question = "\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
+
 var card struct {
 	addr  netip.Addr
 	index int
@@ -275,7 +300,7 @@ func past(network, to string, wait time.Duration) string {
 	defer c.Close()
 	if network == "udp4" { // a question for a name
 		c.SetDeadline(time.Now().Add(wait))
-		c.Write([]byte("\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"))
+		c.Write([]byte(question))
 		if n, err := c.Read(make([]byte, 1500)); err != nil || n < 12 {
 			return ""
 		}
@@ -487,10 +512,12 @@ func Test(t *testing.T) {
 	denied(a, "write beside its program", "cmd.exe", "/c", `echo x> "`+program+`\version.dll"`)
 	denied(a, "write over its program", "cmd.exe", "/c", `echo x> "`+exe+`"`)
 	denied(a, "delete its driver", "cmd.exe", "/c", `del "`+program+`\wireguard.dll" & if exist "`+program+`\wireguard.dll" exit 1`)
-	denied(a, "look into what it keeps", "cmd.exe", "/c", `dir "`+program+`\Data"`)
+	denied(a, "read what it keeps", "cmd.exe", "/c", `type "`+program+`\Data\owner"`)
 	denied(a, "change who may use the drop folder", "icacls", drop, "/grant", "*S-1-1-0:F")
 	denied(a, "make a folder in it", "cmd.exe", "/c", `mkdir "`+drop+`\x"`)
-	denied(b, "look into the drop folder", "cmd.exe", "/c", `dir "`+drop+`"`)
+	os.WriteFile(drop+`\probe`, []byte("x"), 0o600)
+	denied(b, "read what is in the drop folder", "cmd.exe", "/c", `type "`+drop+`\probe"`)
+	os.Remove(drop + `\probe`)
 	denied(b, "put anything in it", "cmd.exe", "/c", `echo x> "`+drop+`\request"`)
 	denied(b, "start the service", "sc.exe", "start", service)
 	is(t, "vpnsync-a may not: install", outcome(a.as(t, "", exe, "install")), "2,vpn-sync-tunnel: install has to be run as an administrator")
@@ -529,13 +556,16 @@ func Test(t *testing.T) {
 			t.Logf("---- %v\n%s", c, out)
 		}
 	}
+	tunnelled := false
 	within(t, 45, "connected, without the block", func() {
 		if !up("connect: the driver loads, and the tunnel comes up", good) {
 			return
 		}
-		if !is(t, "  a page through the tunnel: the server's own address, one beyond it, by name", page("http://10.66.0.1/")+" "+page("http://198.51.100.7/")+" "+page("http://anything.example/"), "inside inside inside") {
+		if !is(t, "  a page through the tunnel: the server's own address, one beyond it", page("http://10.66.0.1/")+" "+page("http://198.51.100.7/"), "inside inside") {
 			return
 		}
+		tunnelled = true
+		named(t)
 		is(t, "  status", a.says(t, "state", "block", "start", "peer"), "state=on block=no start=no peer="+b64(server.PublicKey().Bytes()))
 		m := a.status(t)
 		page("http://198.51.100.7/")
@@ -546,7 +576,7 @@ func Test(t *testing.T) {
 		is(t, "  IPv6 goes through it", way6(), "the tunnel")
 		is(t, "  the rules in Windows' filter", rules(), "WireGuard's true, ours true")
 	})
-	if t.Failed() {
+	if !tunnelled {
 		diagnose()
 		down("disconnect")
 		t.FailNow()
@@ -571,6 +601,7 @@ func Test(t *testing.T) {
 	blocked(t, "connected, with the block", func() {
 		up("connect --block, with a profile for IPv4 only", four, "--block")
 		is(t, "  the page through the tunnel", page("http://198.51.100.7/"), "inside")
+		named(t)
 		is(t, "  nothing gets out past it", around(), "")
 		is(t, "  IPv6 doesn't either", way6(), "the tunnel")
 		is(t, "  status", a.says(t, "state", "block"), "state=on block=yes")
