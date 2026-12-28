@@ -105,10 +105,13 @@ class WindowsLink(
         return s
     }
 
-    private suspend fun command(args: List<String>, stdin: String? = null): TunnelRan = one.withLock {
+    private suspend fun command(args: List<String>, stdin: String? = null): TunnelRan = one.withLock { inTurn(args, stdin) }
+
+    /** Only with [one] held. */
+    private suspend fun inTurn(args: List<String>, stdin: String? = null): TunnelRan {
         val r = withContext(io) { system.run(args, stdin, SECONDS) }
         changes++
-        r
+        return r
     }
 
     // MARK: whether it can
@@ -218,11 +221,14 @@ class WindowsLink(
     override suspend fun lost() {}
 
     override suspend fun startAtBoot(yes: Boolean) {
-        val s = look() ?: status ?: return
-        if (s.installed == "no" || !s.mine) return
-        // (on, the next Connect says it; off, what the service still has to connect with is told)
-        if (!(s.there || !yes && s.start)) return
-        val r = command(listOf("start", if (yes) "on" else "off"))
+        // (looked at when it's this one's turn: a `connect` still running has its own word about the start)
+        val r = one.withLock {
+            val s = look() ?: status ?: return
+            if (s.installed == "no" || !s.mine) return
+            // (on, the next Connect says it; off, what the service still has to connect with is told)
+            if (!(s.there || !yes && s.start)) return
+            inTurn(listOf("start", if (yes) "on" else "off"))
+        }
         look()
         if (r.code != 0) throw failed(if (r.code == BUSY) busy(said(r)) else sentence(r.code, said(r)))
     }

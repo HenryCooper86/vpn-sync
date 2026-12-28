@@ -76,9 +76,9 @@ class WindowsLinkTest {
             calls += args.joinToString(" ")
             this.seconds = seconds
             if (stdin != null) this.stdin = stdin
+            if (args[0] == "connect") onConnect()
             fails[args[0]]?.let { (code, line) ->
                 if (args[0] == "disconnect") onDisconnect()
-                if (args[0] == "connect") onConnect()
                 // (when the new one didn't come up nothing is up and nothing blocks; the rest of 14 is refused before that)
                 if (args[0] == "connect" && code == 14 && line.startsWith("the tunnel didn't come up")) tunnelGone()
                 return TunnelRan(code, err = "vpn-sync-tunnel: $line\r\n")
@@ -546,6 +546,27 @@ class WindowsLinkTest {
         assertTrue("The block is off now" in windows.device.detail!!, windows.device.detail)
         until { windows.device.link == LinkState.Off }
         assertFalse(windows.engine.blocked())
+    }
+
+    /** The switch is moved while `connect --start` still runs: the service ends up as the switch is. */
+    @Test fun connectAtStartSwitchedWhileConnectingIsSaidAfterwards() = test {
+        for (on in listOf(false, true)) {
+            sys.installed = true; sys.calls.clear()
+            val windows = device()
+            windows.engine.look()
+            windows.device.connectAtStart(!on)
+            val answer = java.util.concurrent.CountDownLatch(1)
+            sys.onConnect = { answer.await() }
+            windows.device.connect()
+            until { sys.calls.isNotEmpty() }
+            windows.device.connectAtStart(on)
+            delay(300)
+            answer.countDown()
+            until { windows.device.link == LinkState.Connected && sys.start == on }
+            assertEquals(on, windows.device.atStart)
+            sys.onConnect = {}
+            windows.device.disconnect(); until { sys.state == "off" }
+        }
     }
 
     @Test fun theMachineDecidesWhichFilesAndTheArgumentsAreQuoted() {
