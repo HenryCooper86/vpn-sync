@@ -256,6 +256,14 @@ class ThisDeviceTest : StoreTest() {
         check("the one chosen last", t.entry("Tokyo") to kept("Tokyo"), LinkEntry("Tokyo", "tv") to tokyo.profile("tv"))
     }
 
+    /** With the last profile gone, Connect away from Wi-Fi you trust goes off too: else its service and notification stay. */
+    @Test fun whenTheLastProfileGoesWhatGoesWithStoppingGoesOff() = storeTest {
+        val (s, t) = connected()
+        var stopped = 0; t.whenStopped = { stopped++ }
+        s.remove("Tokyo"); advanceTimeBy(3_000); check("one left", stopped to t.profiles.size, 0 to 1)
+        s.live["Paris"]!!.remove(listOf("pixel")); advanceTimeBy(5_000); check("none left", stopped to t.profiles.size, 1 to 0)
+    }
+
     @Test fun theSample() = storeTest {
         val t = device(); val s = store(demo = true); val server = s.servers[0].name
         t.setUp(s, server, "macbook-pro"); t.connect(); advanceTimeBy(3_000); check("works with its made-up profiles", t.link to t.chosen, LinkState.Connected to LinkEntry(server, "macbook-pro"))

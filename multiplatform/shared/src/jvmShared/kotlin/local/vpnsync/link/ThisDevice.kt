@@ -79,7 +79,10 @@ class ThisDevice(
     /** Stop Using the VPN on This Phone: [forget] for every server, and it doesn't connect at the start any more. */
     fun stopUsing() { for (e in profiles.toList()) forget(e.server); problem = null; connectAtStart(false); whenStopped() }
 
-    /** What else goes off with [stopUsing] (the platform's own choices). */
+    /** With the last profile gone, however it went, there's nothing left to connect with: as [stopUsing], what goes with it goes off. */
+    override fun remove(e: LinkEntry) { super.remove(e); if (profiles.isEmpty()) whenStopped() }
+
+    /** What else goes off with [stopUsing], and with the last profile (the platform's own choices). */
     var whenStopped: () -> Unit = {}
 
     /** (Two at once would write over each other.) */
