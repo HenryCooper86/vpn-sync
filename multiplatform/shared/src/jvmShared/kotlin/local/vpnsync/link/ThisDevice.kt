@@ -44,6 +44,9 @@ class ThisDevice(
     /** (One for each server, whatever the device is called there.) */
     override fun account(e: LinkEntry): String = kept + e.server
 
+    /** For how many seconds it has been connected, or null when it isn't. */
+    fun connectedFor(): Long? = since?.let { ((now() - it) / 1000).coerceAtLeast(0) }
+
     /** Which device this one is on [server], or null when it isn't set up there. */
     fun entry(server: String): LinkEntry? = profiles.firstOrNull { it.server == server }
 

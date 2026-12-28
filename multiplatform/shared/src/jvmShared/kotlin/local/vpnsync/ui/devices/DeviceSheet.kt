@@ -152,7 +152,13 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
                         try {
                             store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
                             val left = store.followRelayed(server, listOf(device), rekey = true)
-                            store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
+                            // (when it's this one, its profile is fetched after this: nothing to give by hand)
+                            val said = when {
+                                store.thisDevice?.entry(server)?.device != device -> tr("%@ has new keys. Give it its new profile.", live.title(device))
+                                store.platform.os == "android" -> tr("%@ has new keys. This phone gets its new profile by itself.", live.title(device))
+                                else -> tr("%@ has new keys. This computer gets its new profile by itself.", live.title(device))
+                            }
+                            store.show(listOfNotNull(said, left).joinToString(" "))
                             KeysChange.Done
                         } catch (e: CancellationException) { throw e } catch (e: Exception) {
                             // (they may have been made all the same: where it comes out of another server is said)

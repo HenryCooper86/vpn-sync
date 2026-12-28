@@ -56,6 +56,7 @@ import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.devices.openMultiServerLinks
+import local.vpnsync.ui.link.ThisDeviceCard
 import local.vpnsync.ui.settings.openSettings
 import androidx.compose.foundation.clickable
 
@@ -93,6 +94,7 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
                     ) {
                         item("summary") { ServersSummary(store) }
                         if (store.newVersion != null) item("newVersion") { NewVersionNote(store) }
+                        store.thisDevice?.let { t -> item("thisDevice") { ThisDeviceCard(store, t) } }
                         item("protection") { ProtectionEntry { openProtection(sheets, store) } }
                         val best = store.bestServer
                         if (best != null && store.servers.size >= 2) item("best") { BestRightNow(best) { onOpen(best.server) } }
