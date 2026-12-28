@@ -184,7 +184,8 @@ class WindowsLink(
                 val why = sentence(r.code, said)
                 // (it blocked, and now nothing is there: said, or it would be taken for blocked still)
                 if (blocked && status?.mayBlock == false) throw failed(sentences(why, tr("The block is off now: until you connect, this computer can use the internet outside the VPN.")))
-                throw failed(why)
+                // (the service also says 14 for what it refused before it touched anything: what is still there stays)
+                throw failed(why, kept = status?.there == true)
             }
         }
     }

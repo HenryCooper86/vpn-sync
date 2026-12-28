@@ -76,8 +76,8 @@ class WindowsLinkTest {
             if (stdin != null) this.stdin = stdin
             fails[args[0]]?.let { (code, line) ->
                 if (args[0] == "disconnect") onDisconnect()
-                // (after 14 nothing is up and nothing blocks)
-                if (args[0] == "connect" && code == 14) tunnelGone()
+                // (when the new one didn't come up nothing is up and nothing blocks; the rest of 14 is refused before that)
+                if (args[0] == "connect" && code == 14 && line.startsWith("the tunnel didn't come up")) tunnelGone()
                 return TunnelRan(code, err = "vpn-sync-tunnel: $line\r\n")
             }
             if (!installed) return if (args[0] == "disconnect") TunnelRan(0, "DOWN") else TunnelRan(13, err = "vpn-sync-tunnel: it isn't installed")
@@ -512,6 +512,24 @@ class WindowsLinkTest {
         assertEquals("It's disconnected, but it may connect again when this computer starts. Is the disk full?", windows.device.detail)
         assertEquals(LinkState.Off, windows.device.link); assertEquals(LinkNote.Failed, windows.device.note)
         assertFalse(windows.device.on)
+    }
+
+    /** A change the service refused (also with 14) changed nothing: the tunnel that is up stays, and the card shows it. */
+    @Test fun aSwitchTheServiceRefusedLeavesTheTunnel() = test {
+        for (why in listOf("the profile can't be kept: is the disk full?", "nothing can be handed to the service: is the disk full?")) {
+            sys.fails.clear(); sys.calls.clear()
+            val windows = device()
+            windows.device.choose(windows.device.entry("Tokyo")!!)
+            connected(windows)
+            sys.fails["connect"] = 14 to why
+            windows.device.choose(windows.device.entry("Paris")!!)
+            until { windows.device.detail != null && windows.device.link == LinkState.Connected }
+            delay(300)
+            assertEquals("Tokyo", windows.device.chosen!!.server)
+            assertEquals(listOf("connect"), sys.calls.toList(), "nothing was taken down")
+            assertEquals("on", sys.state)
+            windows.device.disconnect(); until { sys.state == "off" }
+        }
     }
 
     @Test fun theMachineDecidesWhichFilesAndTheArgumentsAreQuoted() {
