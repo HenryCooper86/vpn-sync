@@ -20,11 +20,11 @@ without "a link"                   TestDrop     drop_windows.go    'i.FileAttrib
 without "opened, not followed"     TestDrop     drop_windows.go    'windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)' 'windows.FILE_ATTRIBUTE_NORMAL, 0)'
 without "a second name"            TestDrop     drop_windows.go    'i.NumberOfLinks != 1' 'i.NumberOfLinks == 0'
 without "open by somebody else"    TestDrop     drop_windows.go    'windows.GENERIC_READ|windows.DELETE, 0, nil' 'windows.GENERIC_READ|windows.DELETE, 7, nil'
-without "whose it is"              TestDrop     drop_windows.go    '!who.Equals(owner) &&' 'owner == nil &&'
+without "whose it is"              TestDrop     drop_windows.go    '!who.Equals(owner) &&' '!owner.Equals(owner) &&'
 without "deleted once read"        TestDrop     drop_windows.go    'defer deleteOpen(h)' '_ = deleteOpen'
 without "the running program"      TestOwnImage install_windows.go 'windows.FILE_EXECUTE|windows.SYNCHRONIZE, isRunning)' 'windows.FILE_EXECUTE|windows.SYNCHRONIZE, nil)'
 without "a person, not a group"    TestPeople   install_windows.go '|| kind != windows.SidTypeUser' '|| kind == 0'
-without "a disk of this computer"  TestPeople   install_windows.go "p[1] != ':' ||" ''
+without "a disk of this computer"  TestPeople   install_windows.go 'windows.GetDriveType(root) == windows.DRIVE_FIXED' 'windows.GetDriveType(root) != 0'
 without "another's folder goes"    TestNewDrop  install_windows.go 'if err = os.RemoveAll(path); err == nil {' 'if err = nil; err == nil {'
 without "who may use the folder"   TestNewDrop  install_windows.go 'fmt.Sprintf(dropSD, person)' 'fmt.Sprintf(dropSD, "BU")'
 exit $rc

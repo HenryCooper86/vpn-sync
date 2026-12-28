@@ -84,14 +84,15 @@ func TestDrop(t *testing.T) {
 
 	// somebody still has it open to write: not read
 	put(at, "hello")
-	f, err := os.OpenFile(at, os.O_RDWR, 0)
+	n, _ := windows.UTF16PtrFromString(at)
+	f, err := windows.CreateFile(n, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if text, _, err := takeDrop(at, me(t)); err != windows.ERROR_SHARING_VIOLATION || text != "" {
-		t.Errorf("open by somebody: %q %v", text, err)
+		t.Errorf("open by somebody, who lets others do anything with it: %q %v", text, err)
 	}
-	f.Close()
+	windows.CloseHandle(f)
 	take("  closed again", "hello", "")
 
 	// another person's
