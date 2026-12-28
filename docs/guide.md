@@ -780,8 +780,8 @@ What it can't do:
 
 The Linux app connects the computer it is on, with the WireGuard that is in Linux's kernel, so it needs no other app for that. It
 works with NetworkManager, which most desktops have (GNOME, KDE and others), and without it with `wg-quick`, from the package
-`wireguard-tools`. Blocking the internet needs `nft`, from the package `nftables`. The `.deb` and `.rpm` recommend both packages, so
-they usually come along.
+`wireguard-tools`. Blocking the internet needs `nft`, from the package `nftables`. The `.deb` and `.rpm` bring `nftables` with them, so
+that the block can always be lifted, and recommend `wireguard-tools`, which usually comes along.
 
 - **Set it up:** on the first screen, **Use the VPN on This Computer → Set Up…**. Choose which of the server's devices this
   computer is, or make a **New Device…**. Its WireGuard profile is fetched over SSH and kept in the desktop's keyring or, without one,
