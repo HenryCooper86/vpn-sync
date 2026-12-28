@@ -48,7 +48,7 @@ class LinkService : Service() {
         if (!d.on) { running = null; stopSelf(); return START_NOT_STICKY }
         if (saying == null) saying = Phone.scope.launch {
             Phone.words(this@LinkService)
-            snapshotFlow { d.phoneNotice() }.collect { if (it != null) show(it) }
+            snapshotFlow { d.phoneNotice() to d.keptOn }.collect { (says, _) -> if (says != null) show(says) }
         }
         return START_STICKY
     }
@@ -64,17 +64,20 @@ class LinkService : Service() {
             .setContentTitle(says?.title ?: "VPN Sync").setContentText(says?.text)
             .setStyle(says?.text?.let { Notification.BigTextStyle().bigText(it) })
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_connection), tr("Disconnect"),
-                PendingIntent.getService(this, 0, Intent(this, LinkService::class.java).setAction(DISCONNECT), PendingIntent.FLAG_IMMUTABLE))
-                // (on a locked phone Android asks for its lock first, as for the tile)
-                .apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }.build())
             .setCategory(Notification.CATEGORY_SERVICE).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
+            // (not with Always-on VPN: Android would only bring it back)
+            .apply { if (!Phone.device(this@LinkService).keptOn) addAction(disconnectAction()) }
             .build()
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED) else startForeground(1, n)
         } catch (e: Exception) { Log.w(MainActivity.TAG, "not in the foreground: ${e.javaClass.simpleName}") }
     }
+
+    private fun disconnectAction(): Notification.Action = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_connection), tr("Disconnect"),
+        PendingIntent.getService(this, 0, Intent(this, LinkService::class.java).setAction(DISCONNECT), PendingIntent.FLAG_IMMUTABLE))
+        // (on a locked phone Android asks for its lock first, as for the tile)
+        .apply { if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }.build()
 
     companion object {
         private const val CHANNEL = "connection"

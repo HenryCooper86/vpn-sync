@@ -1,6 +1,7 @@
 package local.vpnsync.android
 
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ import local.vpnsync.link.startedSince
 import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
 import local.vpnsync.ui.link.AppsRow
+import local.vpnsync.ui.link.BlockRow
 import local.vpnsync.ui.link.thisDeviceRows
 
 /**
@@ -39,7 +41,8 @@ object Phone {
         val p = platform(app)
         val choice = AppChoice(p.prefs)
         val apps = AndroidApps(app)
-        thisDeviceRows = listOf({ t, _ -> AppsRow(t, choice, apps) })
+        val settings = { runCatching { app.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
+        thisDeviceRows = listOf({ t, _ -> AppsRow(t, choice, apps) }, { t, _ -> BlockRow(t, choice, apps, settings) })
         ThisDevice(p.prefs, p.secrets, WireGuardTunnel(app, p.bridge), scope, keepAlive = { LinkService.keep(app, it) }, options = choice::options, io = Dispatchers.IO).also { made = it }
     }
 

@@ -7,6 +7,8 @@
   notification says how the connection is and has **Disconnect**; the quick-settings tile **VPN Sync** connects and disconnects.
   **Apps That Use the VPN** takes all apps, only the ones you tick, or all but those. Switching servers or changing the choice
   while connected puts the connection up again at once.
+  **Block the internet without the VPN** opens Android's VPN settings and says what to turn on there. With Android's **Always-on
+  VPN** the app connects by itself, and says that Android keeps it on instead of offering **Disconnect**.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
 

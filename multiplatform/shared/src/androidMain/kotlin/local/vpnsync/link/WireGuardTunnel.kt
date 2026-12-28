@@ -67,10 +67,24 @@ class WireGuardTunnel(private val app: Context, private val bridge: ActivityBrid
     override suspend fun stats(): LinkStats? = withContext(Dispatchers.IO) {
         if (backend.getState(tunnel) != Tunnel.State.UP) return@withContext null
         val s = backend.getStatistics(tunnel)
-        LinkStats(s.totalRx(), s.totalTx(), s.peers().maxOfOrNull { s.peer(it)?.latestHandshakeEpochMillis() ?: 0 } ?: 0)
+        LinkStats(
+            s.totalRx(), s.totalTx(), s.peers().maxOfOrNull { s.peer(it)?.latestHandshakeEpochMillis() ?: 0 } ?: 0,
+            keptOn = says { backend.isAlwaysOn() }, blocks = says { backend.isLockdownEnabled() },
+        )
     }
 
-    private companion object { const val SERVICE_GOES_MS = 3_000L }
+    /** (Before Android 10 there's nothing to ask: it throws, and that's a no.) */
+    private fun says(what: () -> Boolean): Boolean = try { what() } catch (_: Throwable) { false }
+
+    companion object {
+        private const val SERVICE_GOES_MS = 3_000L
+
+        /**
+         * [started] is told when Android starts the library's VPN service by itself (Always-on VPN): the app has to put its
+         * tunnel up then. To be said as the process starts, since Android may start it for just that.
+         */
+        fun onAlwaysOn(started: () -> Unit) = GoBackend.setAlwaysOnCallback { started() }
+    }
 
     private fun installed(name: String): Boolean = try { app.packageManager.getApplicationInfo(name, 0); true } catch (_: PackageManager.NameNotFoundException) { false }
 }

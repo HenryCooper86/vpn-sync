@@ -50,7 +50,13 @@ data class LinkOptions(
 )
 
 /** Bytes since the tunnel is up, and when the server last answered (ms since 1970, 0: not yet). */
-data class LinkStats(val received: Long, val sent: Long, val answered: Long)
+data class LinkStats(
+    val received: Long, val sent: Long, val answered: Long,
+    /** The system itself keeps this VPN on (Android's Always-on VPN): disconnecting it here wouldn't hold. */
+    val keptOn: Boolean = false,
+    /** And lets nothing past it (Android's Block connections without VPN). */
+    val blocks: Boolean = false,
+)
 
 open class LinkFailed(val why: Why, cause: Throwable? = null) : Exception(why.name, cause) { enum class Why { NotAllowed, NoName, Other } }
 
@@ -86,6 +92,9 @@ open class LinkModel(
     /** Since when it's connected, on [now]'s clock. */
     var since: Long? by mutableStateOf(null); private set
     var endpoint: String? by mutableStateOf(null); private set
+    /** [LinkStats.keptOn] and [LinkStats.blocks], as the engine last said while the tunnel was up; false once it's off. */
+    var keptOn: Boolean by mutableStateOf(false); private set
+    var blocks: Boolean by mutableStateOf(false); private set
 
     /** Connect again when the device starts, if it was connected when it was turned off. */
     var atStart: Boolean by mutableStateOf(prefs.bool(kept + AT_START) ?: false); private set
@@ -149,8 +158,12 @@ open class LinkModel(
         if (chosen != null && engine.allowed()) want(chosen, pressed = false)
     }
 
+    /** The system started the app to be its VPN (Android's Always-on): up, as after the device's start, and again and again. */
+    fun systemAsks() { if (!on && chosen != null) { note = null; want(chosen, pressed = false) } }
+
     private fun want(p: LinkEntry?, pressed: Boolean = true) {
         wanted = p; this.pressed = pressed
+        if (p == null) { keptOn = false; blocks = false }
         prefs.setBool(kept + WAS_ON, p != null)
         keepAlive(p != null)
         begin()
@@ -252,7 +265,7 @@ open class LinkModel(
         if (!due(p)) return
         // (what may work the next time is tried again when the device starts the next time)
         wanted = null; prefs.setBool(kept + WAS_ON, why == LinkNote.NoName || why == LinkNote.Failed)
-        link = LinkState.Off; since = null; stats = null; endpoint = null; note = why
+        link = LinkState.Off; since = null; stats = null; endpoint = null; note = why; keptOn = false; blocks = false
         keepAlive(false)
     }
 
@@ -263,7 +276,7 @@ open class LinkModel(
             val s = engine.stats()
             if (!due(p)) return
             if (s == null) { gaveUp(p, LinkNote.TakenOver); return }
-            stats = s
+            stats = s; keptOn = s.keptOn; blocks = s.blocks
             // (an answer from before this tunnel isn't one; a second's room: the library rounds)
             val fresh = s.answered >= began - 1_000 && now() - s.answered < STALE_MS
             link = when {

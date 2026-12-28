@@ -2,6 +2,7 @@ package local.vpnsync.link
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -28,6 +29,7 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     var may = true; var says = true; var asked = 0
     var up: String? = null; var options: LinkOptions? = null
     var answers = true; var slow = 0L
+    var keptOn = false; var blocks = false
     /** The network and the server are gone: nothing resolves, nothing answers. */
     var dead = false
     val fail = ArrayDeque<LinkFailed.Why>()
@@ -51,7 +53,7 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
         up = profile; this.options = options; answered = 0; log += "up ${host(profile)}"
     }
     override suspend fun down() = alone { delay(slow); up?.let { log += "down ${host(it)}" }; up = null }
-    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(1, 2, answered) }
+    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(1, 2, answered, keptOn, blocks) }
 }
 
 /** What is wanted and what is, on a made-up tunnel and clock. The TV's own words for it are in TvModelTest. */
@@ -139,6 +141,22 @@ class LinkModelTest {
         assertEquals(f.options, f.engine.options); assertEquals(LinkState.Connected, f.m.link)
         assertEquals(listOf("up $TOKYO", "down $TOKYO", "up $TOKYO"), f.engine.log)
         f.m.disconnect(); runCurrent()
+    }
+
+    @Test fun whatTheSystemKeepsOnIsKnownWhileItIsUp() = test { f ->
+        f.engine.keptOn = true; f.engine.blocks = true
+        f.m.systemAsks(); advanceTimeBy(1_100)
+        assertEquals(LinkState.Connected, f.m.link); assertTrue(f.m.keptOn); assertTrue(f.m.blocks)
+        // (still so while it's put up again)
+        f.engine.slow = 5_000; f.m.optionsChanged(); runCurrent()
+        assertTrue(f.m.keptOn)
+        f.engine.slow = 0; advanceTimeBy(20_000)
+        f.engine.blocks = false; advanceTimeBy(1_100)
+        assertTrue(f.m.keptOn); assertFalse(f.m.blocks)
+        f.m.systemAsks(); runCurrent()                                // (it's on already)
+        assertEquals(2, f.engine.log.count { it.startsWith("up ") })
+        f.m.disconnect(); advanceTimeBy(1_100)
+        assertFalse(f.m.keptOn)
     }
 
     @Test fun heldDownForAChange() = test { f ->

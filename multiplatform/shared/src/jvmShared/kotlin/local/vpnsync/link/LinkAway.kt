@@ -22,6 +22,8 @@ enum class TilePress { Connect, Disconnect, /** There's something to do in the a
 
 /** [allowed] is only asked when connecting comes next: asking Android takes the VPN from another app that has it. */
 fun ThisDevice.tilePress(allowed: () -> Boolean): TilePress = when {
+    // (Android would only bring it back: the app says where it's turned off)
+    on && keptOn -> TilePress.Open
     on -> TilePress.Disconnect
     chosen == null || !allowed() -> TilePress.Open
     else -> TilePress.Connect
@@ -44,6 +46,8 @@ fun ThisDevice.phoneNotice(): LinkNotice? {
         LinkState.Off -> null
         LinkState.Connecting -> LinkNotice(tr("Connecting…"), tr("Asking %@…", server))
         LinkState.Connected -> LinkNotice(tr("Connected through %@", server), null)
-        LinkState.NoAnswer -> LinkNotice(tr("No Answer"), tr("%@ isn't answering. Until it does, or you disconnect, this phone has no internet.", server))
+        LinkState.NoAnswer -> LinkNotice(tr("No Answer"),
+            if (keptOn) tr("%@ isn't answering. Until it does, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.", server)
+            else tr("%@ isn't answering. Until it does, or you disconnect, this phone has no internet.", server))
     }
 }

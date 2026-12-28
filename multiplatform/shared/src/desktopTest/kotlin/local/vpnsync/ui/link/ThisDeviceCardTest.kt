@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import local.vpnsync.Strings
 import local.vpnsync.link.AppChoice
+import local.vpnsync.link.AppMode
 import local.vpnsync.link.FakeEngine
 import local.vpnsync.link.PhoneApp
 import local.vpnsync.link.PhoneApps
@@ -217,6 +218,30 @@ class ThisDeviceCardTest {
         x.sheets.close(); later(x)
         assertEquals(2, ups())
         says("Only these apps: 1")
+    }
+
+    @Test fun whileAndroidKeepsItOnThereIsNoDisconnect() = card { x ->
+        x.setUp("Tokyo")
+        val choice = AppChoice(x.store.platform.prefs)
+        val apps = object : PhoneApps {
+            override suspend fun list() = emptyList<PhoneApp>()
+            override fun installed(id: String) = true
+        }
+        var opened = 0
+        thisDeviceRows = listOf({ t, _ -> BlockRow(t, choice, apps) { opened++ } })
+        x.engine.keptOn = true; x.engine.blocks = true
+        show(x)
+        onNodeWithText("Connect").performClick(); later(x)
+        says("Android keeps this on. Turn it off in VPN settings."); onNodeWithText("Disconnect").assertDoesNotExist()
+        onNodeWithTag("this-device").performClick(); waitForIdle()
+        says("Block the internet without the VPN"); says("On: Android lets nothing out past the VPN.")
+        onNodeWithText("Apps that don't use the VPN will have no internet while Android blocks connections.").assertDoesNotExist()
+        choice.choose(AppMode.Except); choice.toggle("org.a"); waitForIdle()
+        says("Apps that don't use the VPN will have no internet while Android blocks connections.")
+        onNodeWithText("Open VPN Settings").performScrollTo().performClick(); waitForIdle()
+        assertEquals(1, opened)
+        onNodeWithText("Stop Using the VPN on This Computer…").performScrollTo().performClick(); waitForIdle()
+        onNodeWithText("Always-on VPN is on for VPN Sync.", substring = true).assertExists()
     }
 
     @Test fun inChinese() = card { x ->

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import local.vpnsync.link.LinkState
 import local.vpnsync.model.NotSent
 import local.vpnsync.model.answerLost
 import local.vpnsync.model.notDone
@@ -245,7 +246,10 @@ class ServerLive internal constructor(val name: String, private val store: Store
                 if (!currentCoroutineContext().isActive) return
                 toolsMissing = SetupCommand.missingTools(e) && (e.message ?: "").contains("vpn-status")
                 // (a timeout here is a stream that went silent)
-                link = if (e === SSHError.Timeout && !store.vpnOn() && store.server(name)?.altPort == null)
+                // (this device's own VPN isn't answering, and everything of this app's goes into it)
+                link = if (store.thisDevice?.link == LinkState.NoAnswer)
+                    Link.Retrying(if (store.platform.os == "android") tr("Not reached: this phone's VPN isn't answering.") else tr("Not reached: this computer's VPN isn't answering."))
+                else if (e === SSHError.Timeout && !store.vpnOn() && store.server(name)?.altPort == null)
                     Link.Retrying(tr("Port 22 timed out — turn on VPN or enable 2nd SSH port."))
                 else Link.Retrying(said(e))
                 if (open != null && (!open.isActive || open.lookedBlocked)) {

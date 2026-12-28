@@ -25,7 +25,9 @@
     <!-- Nothing is backed up, and the keys and settings don't move to another phone: like the iPhone's Keychain
          items they are this device's only (data_extraction_rules.xml: Android 12 and later move app data
          between phones even with allowBackup off). -->
+    <!-- (VpnSyncApp: Android may start the process just to be its Always-on VPN) -->
     <application
+        android:name=".VpnSyncApp"
         android:label="VPN Sync"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

@@ -134,7 +134,8 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
         // (a profile that's being fetched: the buttons wait)
         val fetching = t.fetching != null
         FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            SmallButton(if (t.on) tr("Disconnect") else tr("Connect"), prominent = !t.on) { t.press() }
+            if (t.on && t.keptOn) Text(tr("Android keeps this on. Turn it off in VPN settings."), fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else SmallButton(if (t.on) tr("Disconnect") else tr("Connect"), prominent = !t.on) { t.press() }
             if (link == LinkState.NoAnswer || t.note == LinkNote.NotReadable) {
                 SmallButton(tr("Get Its Profile Again"), enabled = !fetching, prominent = true) { store.launchChange { t.getAgain(store, chosen.server) } }
             }
@@ -156,6 +157,7 @@ private fun sentence(store: Store, t: ThisDevice, server: String): String? = whe
     LinkNote.NotReadable -> tr("This profile can't be read any more. Get its profile again.")
     LinkNote.Failed -> tr("The connection couldn't be started. Try again.")
     null -> if (t.link != LinkState.NoAnswer) null
+        else if (store.phone && t.keptOn) tr("%@ isn't answering. Until it does, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.", server)
         else if (store.phone) tr("%@ isn't answering. Until it does, or you disconnect, this phone has no internet.", server)
         else tr("%@ isn't answering. Until it does, or you disconnect, this computer has no internet.", server)
 }
@@ -333,6 +335,8 @@ private fun ThisDeviceContent(store: Store, t: ThisDevice, close: () -> Unit) {
                 ActionRow(if (store.phone) tr("Stop Using the VPN on This Phone…") else tr("Stop Using the VPN on This Computer…"), destructive = true) {
                     val servers = t.profiles.map { it.server }
                     val on = joinNames(servers)
+                    // (Android goes on wanting a VPN that isn't there, and may block everything for it)
+                    val kept = if (t.keptOn) "\n\n" + tr("Always-on VPN is on for VPN Sync. Turn it off in Android's VPN settings too, or this phone may be left without internet.") else ""
                     sheets.confirm(
                         if (store.phone) tr("Stop Using the VPN on This Phone?") else tr("Stop Using the VPN on This Computer?"),
                         when {
@@ -340,7 +344,7 @@ private fun ThisDeviceContent(store: Store, t: ThisDevice, close: () -> Unit) {
                                 else tr("Its profile is removed from this computer. The device stays on %@.", on)
                             store.phone -> tr("Its profiles are removed from this phone. The devices stay on %@.", on)
                             else -> tr("Its profiles are removed from this computer. The devices stay on %@.", on)
-                        },
+                        } + kept,
                         tr("Stop Using"),
                     ) { t.stopUsing(); close() }
                 }

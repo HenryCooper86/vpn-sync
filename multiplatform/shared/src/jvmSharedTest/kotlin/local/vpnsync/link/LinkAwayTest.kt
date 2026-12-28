@@ -90,6 +90,13 @@ class LinkAwayTest {
         a.engine.may = false; a.looked = 0; assertEquals(TilePress.Disconnect, a.press()); assertEquals(0, a.looked)
     }
 
+    @Test fun theTileWithAlwaysOnOpensTheApp() = runTest {
+        val a = Fx(this)
+        a.engine.keptOn = true; a.d.connect(); advanceTimeBy(1_100)
+        assertEquals(TilePress.Open, a.press())
+        a.d.disconnect(); runCurrent()
+    }
+
     @Test fun theNotification() = runTest {
         val a = Fx(this)
         assertNull(a.d.phoneNotice())
