@@ -252,10 +252,10 @@ without_ip6() {
 
 everything() { [[ ",$(join , "${ALLOWED[@]}")," == *",$1,"* ]]; }          # whether all of IPv4 (0.0.0.0/0) or IPv6 (::/0) goes through it
 
-# NetworkManager's own form of the profile. (Its `connection import` makes one that connects by itself, at once and at every start.)
+# NetworkManager's own form of the profile. $1: whether it connects by itself (true, false)
 write_nm() {
 	local i v a n
-	printf '[connection]\nid=VPN Sync\nuuid=%s\ntype=wireguard\ninterface-name=%s\nautoconnect=false\n\n' "$UUID" "$IF"
+	printf '[connection]\nid=VPN Sync\nuuid=%s\ntype=wireguard\ninterface-name=%s\nautoconnect=%s\n\n' "$UUID" "$IF" "$1"
 	printf '[wireguard]\nprivate-key=%s\nprivate-key-flags=0\nfwmark=%d\n' "$PRIVATE" "$MARK"
 	[[ -z $MTU ]] || printf 'mtu=%s\n' "$MTU"
 	# (said, not left to it: with no IPv6 address in the profile it would let IPv6 go past the VPN)
@@ -280,13 +280,34 @@ write_nm() {
 
 SAID=''          # what a tool said when it didn't work
 nm_up() {
-	mkdir -p "${NMFILE%/*}"; rm -f "$NMFILE"; write_nm > "$NMFILE"
-	SAID=$(run 15 nmcli connection load "$NMFILE" 2>&1) && SAID=$(run 30 nmcli -w 25 connection up uuid "$UUID" 2>&1)
+	mkdir -p "${NMFILE%/*}"; rm -f "$NMFILE"; write_nm false > "$NMFILE"
+	SAID=$(run 15 nmcli connection load "$NMFILE" 2>&1) && SAID=$(run 30 nmcli -w 25 connection up uuid "$UUID" 2>&1) || return
+	# From now on by itself, for when networking was switched off and on: NetworkManager takes the tunnel down then, the block
+	# stays, and nothing else would bring it back. (Not before: it would put it up at once, a second time.) The file is in /run and
+	# `down` deletes it, so neither the next start of the computer nor anything after Disconnect connects by it
+	write_nm true > "$NMFILE"; quiet 15 nmcli connection load "$NMFILE"
+	return 0
 }
 wg_up() {
 	mkdir -p /etc/wireguard; rm -f "$WGFILE"
 	{ printf '%s\n' "$MADE"; write_profile "FwMark = $MARK"; } > "$WGFILE"
-	SAID=$(run 40 wg-quick up "$WGFILE" 2>&1)
+	SAID=$(run 40 wg-quick up "$WGFILE" 2>&1) || return
+	keep_rules
+}
+# systemd-networkd deletes every routing rule it hasn't made when it sets an interface up anew (another Wi-Fi, `networkctl
+# reconfigure`). The interface would stay and look connected, with everything going past it. It leaves the kernel's own rules
+# alone, so wg-quick's two get that mark: first the new ones, in the same order, then the old go. An `ip` that can't: as they were.
+keep_rules() {
+	local f p
+	for f in -4 -6; do
+		p=$(ip $f rule show table $TABLE 2> /dev/null | sed -n '1s/:.*//p')
+		[[ $p =~ ^[1-9][0-9]*$ && -n $(ip $f rule show pref $((p - 1)) 2> /dev/null | grep suppress_prefixlength) ]] || continue
+		quiet 5 ip $f rule add not fwmark $MARK table $TABLE pref $((p - 2)) protocol kernel || continue
+		if quiet 5 ip $f rule add table main suppress_prefixlength 0 pref $((p - 3)) protocol kernel; then
+			quiet 5 ip $f rule delete pref $p; quiet 5 ip $f rule delete pref $((p - 1))
+		else quiet 5 ip $f rule delete pref $((p - 2)); fi
+	done
+	return 0
 }
 ours() { local l=''; [[ -f $WGFILE && ! -L $WGFILE ]] && IFS= read -r l < "$WGFILE"; [[ $l == "$MADE" ]]; }
 
@@ -608,6 +629,7 @@ boot() {
 
 remove() {
 	down
+	if have systemctl; then quiet 30 systemctl stop "${UNITS[@]}"; fi          # (the block's stays "active" from the computer's start on)
 	rm -rf -- "$STATE" "$RUN"
 	# (what a package brought is the package's to remove; what the app installed itself, from the .tar.gz, goes too)
 	local u; for u in "${UNITS[@]}"; do rm -f "/etc/systemd/system/$u"; done

@@ -132,7 +132,8 @@ cat > "$tmp/look.py" <<'P'
 import socket, struct
 s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3)); s.bind(("eth0", 3)); print("ready", flush=True)
 while True:
-    p, a = s.recvfrom(65535)
+    try: p, a = s.recvfrom(65535)
+    except OSError: continue          # (the cable went down)
     if a[2] != 4: continue          # (4: it goes out)
     kind, ip = struct.unpack("!H", p[12:14])[0], p[14:]
     if kind == 0x0806: continue
@@ -287,6 +288,8 @@ block() {
 	ok "  the page outside can't be reached, over IPv4 or IPv6, by root or a person" "$(try_out)" ""
 	ok "  and a program hears so at once" "$(c 'a=$(date +%s%N); curl -s -m 5 http://172.30.88.3/; echo $(( ($(date +%s%N) - a) / 1000000 < 500 ))')" 1
 	profile server.example:51820 | up --block; ok "  connected again with it on" "$?,$(page inside.example)" 0,inside
+	# (NetworkManager puts it up again by itself: so without it here)
+	[[ $1 == wg-quick ]] || c 'nmcli connection modify uuid 5b0c1f0e-6d0b-4c53-9a57-1f6b7f1d9e60 connection.autoconnect no'
 	c 'ip link delete vpnsync'; [[ $1 == wg-quick ]] || sleep 1
 	ok "the tunnel deleted by something else: still nothing" "$(try_out),$(page 198.51.100.7)" ,
 	profile server.example:51820 | up --block; ok "  up again, by a name that can't be asked for now: its last address" "$?,$(page inside.example)" 0,inside || cat "$tmp/o"
@@ -309,11 +312,39 @@ containers() {
 	box() { c "ip netns exec box curl -s -m 2 http://$1/"; }
 	profile | up --block
 	ok "a container uses the VPN while it's up" "$(box 198.51.100.7)" inside
+	[[ $1 == wg-quick ]] || c 'nmcli connection modify uuid 5b0c1f0e-6d0b-4c53-9a57-1f6b7f1d9e60 connection.autoconnect no'
 	c 'ip link delete vpnsync'; sleep 1
 	ok "  but the block isn't for it: it gets out ('It doesn't cover containers and virtual machines')" "$(box 172.30.88.3),$(page 172.30.88.3)" outside,
 	c "$L down; ip netns delete box; nft delete table ip box; sysctl -qw net.ipv4.ip_forward=0" >/dev/null
 	for _ in $(seq 20); do c 'test -e /sys/class/net/vbox' || break; sleep 0.1; done
 	ok "  and down" "$(same)" same
+}
+# Networking stops and comes back, in each way there is: the tunnel is there again by itself, the block never goes meanwhile, and
+# after Disconnect nothing comes back. (`Sleep` is what NetworkManager does when the computer is put to sleep: not the sleep itself)
+comes_back() {
+	local way ways=() b
+	if [[ $1 == nm ]]; then ways=("nmcli networking off|nmcli networking on" "systemctl restart NetworkManager|true"
+		"nmcli networking off; systemctl restart NetworkManager|nmcli networking on" "asleep true|asleep false" "nmcli connection down cable|nmcli connection up cable")
+	else
+		# (networkd only takes an interface over where it needn't wait for udev, which isn't here: with a /sys that can't be written)
+		c 'mount -o remount,ro /sys; printf "[Match]\nName=eth0\n[Network]\nAddress=172.30.88.4/24\nGateway=172.30.88.1\nAddress=2001:db8:88::4/64\nGateway=2001:db8:88::1\nIPv6AcceptRA=no\n" > /etc/systemd/network/eth0.network
+			systemctl start systemd-networkd; for i in $(seq 50); do networkctl list eth0 2>/dev/null | grep -q configured && break; sleep 0.1; done'
+		ways=("networkctl reconfigure eth0|true" "systemctl restart systemd-networkd|true" "systemctl stop systemd-networkd|systemctl start systemd-networkd; networkctl reconfigure eth0")
+	fi
+	ways+=("ip link set eth0 down|ip link set eth0 up")
+	asleep='asleep() { busctl call -q org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Sleep b $1; }'
+	for b in '' --block; do
+		profile server.example:51820 | up $b; ok "up${b:+ with the block}, and then:" "$?" 0; [[ -z $b ]] || look_from_now
+		for way in "${ways[@]}"; do
+			c "$asleep; ${way%|*}" >/dev/null 2>&1; sleep 1; if [[ -n $b ]]; then ok "  ${way%|*}: nothing gets out" "$(try_out)" ""; fi
+			c "$asleep; ${way#*|}" >/dev/null 2>&1; sleep 1; way=${way%|true}; ok "  ${way/|/, then }: connected again by itself" "$(until_up),$(page 198.51.100.7)" inside,inside || c 'ip rule; nmcli connection'
+		done
+		if [[ -n $b ]]; then ok "  and no packet left outside the VPN in all that time" "$(look)" ""; docker rm -f $T-look >/dev/null 2>&1; fi
+	done
+	[[ $1 != nm ]] || c 'nmcli networking off'
+	c "$L down" >/dev/null; for way in "${ways[@]}"; do c "$asleep; ${way%|*}; ${way#*|}" >/dev/null 2>&1; done; sleep 4
+	ok "after Disconnect: none of that brings it back" "$(c 'ls /sys/class/net | grep -c vpnsync'),$(page 10.66.0.1),$(page 172.30.88.3)" 0,,outside
+	restart_pc; state > "$tmp/before"
 }
 until_up() { for _ in $(seq 60); do [[ "$(page 10.66.0.1)" == inside ]] && break; sleep 0.5; done; page inside.example; }
 start_up() {
@@ -423,7 +454,8 @@ trusted() {
 	c "$L down" >/dev/null; wifi "$(hex train)"; restart_pc; ok "after a restart, on a Wi-Fi that isn't trusted: connected, nobody signed in" "$(until_up),$(here)" "inside,NET=wifi:$(hex train) VPN=no AWAY=yes "
 	profile server.example:51820 | up --start; wifi "$HOME_"; restart_pc; sleep 6; ok "  on the trusted one: not, though it's to connect at the start" "$(how),$(page outside.example)" down,outside
 	profile server.example:51820 | up --start --block; restart_pc; ok "  with the block: connected there too" "$(until_up),$(page 172.30.88.3)" inside,
-	c "$L trust off; $L down" >/dev/null; again; sleep 3; ok "trust off, and disconnected: nothing left, and nothing connects any more" "$(how),$(same)" down,same
+	c "$L trust off; $L down" >/dev/null; again; sleep 3; ok "trust off, and disconnected: nothing connects any more" "$(how)" down
+	restart_pc; ok "  nor after a restart, and nothing is left" "$(how),$(same)" down,same
 	wifi
 }
 removed() {
@@ -458,7 +490,8 @@ for kind in "$@"; do
 	halfway $backend
 	missing $backend
 	block $backend
-	containers
+	containers $backend
+	comes_back $backend
 	[[ $kind != nm ]] || who_may
 	start_up
 	if [[ $kind == nm ]]; then trusted; else no_wifi; fi
