@@ -16,11 +16,12 @@ while this runs is followed.
 Kept with the totals, so that nothing is counted twice or lost when either side starts again:
   started  which start of that sing-box the rest is from (it says, GetStartedAt)
   open     each open connection: whose, and how much of it is counted
-  done     connections that ended (a client that connects again is told of the last 1000 that ended on that
-           sing-box, however long ago: it keeps them by number, with no timer, and drops one only when a newer
-           one ends. So none is forgotten here by age, only when the list is longer than DONE_KEEP)
+  done     connections that ended (a client that connects again is told of those that ended since that sing-box
+           last tidied its memory (Go's garbage collection: every few seconds when it's busy, or after minutes),
+           at most the last 1000. So none is forgotten here by age, only when the list is longer than DONE_KEEP)
   owed     counted ahead of sing-box (between two of its readings), taken off what comes next
-  cut      connections whose end came without their numbers: their last second isn't counted
+  cut      connections whose end came without their numbers (and they didn't follow): what they carried since
+           they were last heard of isn't counted
   seen     what this start of sing-box carried that's in the totals; lost: what it carried that isn't, as its own
            total of everything says (looked at once a minute); lostbefore: the same of the starts before
 Connected again to the same start of sing-box, what it lists is set against "open" and "done": what ended or went
@@ -29,10 +30,11 @@ sing-box that was running long before carried so far isn't counted. It's written
 something changes, and when this stops.
 
 What it can't know: what connections carried in the last second before their sing-box stopped, what ended while
-this wasn't connected and has been pushed out of sing-box's list since (a connection that ended meanwhile is
-still listed, with its totals, as long as fewer than 1000 others have ended after it), and what sing-box
-drops when this is held up for long, as it doesn't wait (its buffers and the socket's hold the news of some
-hundreds of connections, more as the system lets the socket grow). The last two are in "lost", as far as
+this wasn't connected and that sing-box has forgotten since (its list of ended ones is emptied whenever its
+memory is tidied, and that can be a moment later. When this is killed, a connection that ended just before or in
+the 2 seconds until it's back can so miss all since the last write), and what sing-box drops when this is held
+up for long, as it doesn't wait (its buffers and the socket's hold the news of some hundreds of connections,
+more as the system lets the socket grow). The last two are in "lost", as far as
 sing-box's own total shows them; the first can't be, as that sing-box is gone. And a connection's totals at its
 end are what sing-box had added up when it said so: now and then that's before the last bytes one side sent (seen
 on about one very short connection in a hundred, a request of 82 bytes each).
@@ -46,7 +48,7 @@ SAVE_EVERY = float(os.environ.get("VPNSYNC_COUNT_SAVE", 10))
 LOOK_EVERY = float(os.environ.get("VPNSYNC_COUNT_LOOK", 60))
 SCAN_EVERY = 10
 LARGEST = 32 << 20               # the largest message taken (a list of some 100000 connections)
-DONE_KEEP = 2048                 # ended connections remembered, however long ago (sing-box's own list keeps the last 1000)
+DONE_KEEP = 2048                 # ended connections remembered, however long ago (sing-box's own list has 1000 at most)
 OPEN_MOST = 200000               # (a stream that never says a connection ended can't grow this without end)
 NEW, UPDATE, CLOSED = 0, 1, 2
 
@@ -135,6 +137,7 @@ class Counts:
         self.cut = s.get("cut", 0)
         self.seen, self.lost, self.lostbefore = s.get("seen"), s.get("lost") or [0, 0], s.get("lostbefore") or [0, 0]
         self.looks = []
+        self.late = collections.OrderedDict()          # ended without their numbers, which may still follow: as in "open"
 
     def add(self, user, up, down):
         """Into the user's totals, which never go down: what was counted ahead is owed, and taken off later."""
@@ -158,10 +161,19 @@ class Counts:
 
     def ended(self, cid, user, up, down):
         """A connection's totals at its end."""
-        if cid in self.done: return
-        k = self.open.pop(cid, None)
+        k = self.late.pop(cid, None)
+        if k: self.cut -= 1
+        elif cid in self.done: return
+        else: k = self.open.pop(cid, None)
         if k: self.add(user or k[0], up - k[1], down - k[2])
         else: self.add(user, up, down)
+        self.finish(cid)
+
+    def vanished(self, cid):
+        """An open connection that ended, without its numbers. They can still follow: a sing-box that tidied its memory
+        that very moment says first that it's gone, and then its end as always."""
+        self.late[cid] = self.open.pop(cid); self.cut += 1
+        while len(self.late) > DONE_KEEP: self.late.popitem(last=False)
         self.finish(cid)
 
     def going(self, cid, user, up, down):
@@ -170,14 +182,14 @@ class Counts:
         k = self.open.get(cid)
         if k: self.add(k[0], up - k[1], down - k[2]); k[1], k[2] = up, down
         else:
-            if len(self.open) >= OPEN_MOST: self.open.pop(next(iter(self.open))); self.cut += 1
+            if len(self.open) >= OPEN_MOST: self.vanished(next(iter(self.open)))
             self.add(user, up, down); self.open[cid] = [user, up, down]
         self.dirty = True
 
     def begin(self, started, listed):
         """What a stream lists first: [(id, user, up, down, ended)], from the sing-box that started at STARTED (ms)."""
         if self.started != started:
-            self.cut += len(self.open); self.open = {}; self.done.clear(); self.looks = []
+            self.cut += len(self.open); self.open = {}; self.done.clear(); self.late.clear(); self.looks = []
             self.lostbefore = [self.lostbefore[0] + self.lost[0], self.lostbefore[1] + self.lost[1]]; self.lost = [0, 0]
             if self.started is None and started < (self.since - 60) * 1000:
                 # the first time, and that sing-box was there long before: what it carried so far isn't counted
@@ -196,7 +208,7 @@ class Counts:
             else: self.going(c, u, a, b); now.add(c)
         for c in [c for c in self.open if c not in now]:
             # ended while this wasn't connected, and no longer listed: its last part isn't known
-            del self.open[c]; self.cut += 1; self.finish(c)
+            self.vanished(c)
         self.started = started
         self.dirty = True
 
@@ -220,9 +232,8 @@ class Counts:
             if con is not None:
                 c, u, a, b, e = connection(con)
                 self.ended(c or cid, u, a, b)
-            elif cid not in self.done:
-                if self.open.pop(cid, None) is not None: self.cut += 1
-                self.finish(cid)
+            elif cid in self.open: self.vanished(cid)
+            # (one never heard of: nothing of it is counted, and its numbers are taken if they follow)
 
     def look(self, started, total):
         """sing-box's own total of everything this start of it carried, read more than a second before (each second

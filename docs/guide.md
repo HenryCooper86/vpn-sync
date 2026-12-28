@@ -387,7 +387,9 @@ The **+** next to the services installs more on a server:
   use a certificate of the server's own, which no authority knows, so their links say to skip that check. The
   links also name the certificate itself (`pinSHA256`): an app that can hold a server to it takes no other
   server for yours. Hysteria's own apps do, and so do apps built on Clash Meta with a subscription's profile;
-  an app that can't goes on as before. Hysteria2's obfuscation password keeps strangers out either way.
+  an app that can't goes on as before. Apps built on Xray (such as v2rayNG) no longer skip the check at all:
+  they hold the server to the certificate named in the link, so the link works there as it is. TUIC needs an app
+  built on sing-box or Clash Meta, as Xray has no TUIC. Hysteria2's obfuscation password keeps strangers out either way.
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
   Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On
   Lightsail, Hetzner, DigitalOcean and Vultr the range is opened in their firewall for you; elsewhere, open it there.
@@ -400,10 +402,10 @@ The **+** next to the services installs more on a server:
   going, and counts nothing twice. What it can miss: the last second of each connection that's open when sing-box
   stops (it restarts when a device is added, removed or paused, and for an update); connections that end while the
   counter itself isn't running (when it fails it's started again within seconds) and that sing-box has forgotten
-  by then, which it does only after 1000 newer ones have ended; on a server so busy that the counter can't keep up with
-  thousands of connections a second, what sing-box can't wait with; and now and then the last bytes of a
-  connection that closes the moment it has sent them, since sing-box sometimes reports the end before it has
-  added them (in tests, a request of 82 bytes on about one very short connection in a hundred).
+  by then, which it does whenever it tidies its memory: of those, up to the last 12 seconds or so; on a server so
+  busy that the counter can't keep up with thousands of connections a second, what sing-box can't wait with; and now
+  and then the last bytes of a connection that closes the moment it has sent them, since sing-box sometimes reports
+  the end before it has added them (in tests, a request of 82 bytes on about one very short connection in a hundred).
   `vpn-sync addon <server> count status` says how much of that there was, as far as sing-box's own total shows it.
 - **Swap file:** for a server with 512 MB or 1 GB of memory and no swap. 1 GB of its disk stands in for memory, so
   an update of the server itself can't use all of it up and leave the server not answering. Upkeep says when a

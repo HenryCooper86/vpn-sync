@@ -43,7 +43,8 @@ END = b"\x80" + len(b"grpc-status: 0\r\n").to_bytes(4, "big") + b"grpc-status: 0
 
 class API:
     """sing-box as far as the counter sees it. conns: id -> [user, up, down]; closed: the ones that ended that it
-    still lists (the last 1000, by number, as sing-box keeps them: no timer); started: which start of it this is (ms)."""
+    still lists (the last 1000 at most, and none once it has tidied its memory: forget); started: which start of it
+    this is (ms)."""
 
     def __init__(self):
         self.started = int(time.time() * 1000)
@@ -124,6 +125,10 @@ class API:
             self.closed[cid] = c
             while len(self.closed) > 1000: del self.closed[next(iter(self.closed))]
             if tell: self.send(ev(2, cid, con(cid, c[0], c[1], c[2], True) if numbers else None))
+
+    def forget(self):
+        """sing-box tidied its memory (Go's garbage collection): the connections that ended are off its list."""
+        with self.lock: self.closed.clear()
 
     def restart(self):
         """sing-box started again: what was open is gone."""
@@ -228,11 +233,11 @@ class Counting(unittest.TestCase):
         a.opened("c3", "phone")
         self.until(self.users, {"phone": (110, 110)})
         # the stream ends in the middle of a message; meanwhile c1 goes on, c2 ends, c4 comes and goes, c3 ends and
-        # is pushed out of sing-box's list, and c5 comes and stays
+        # sing-box forgets it, and c5 comes and stays
         a.cut(raw=frame(f(1, ev(1, "c1", du=1, dd=1)))[:7])
         a.carried("c1", 1000, 1000, tell=False); a.ended("c2", 5, 5, tell=False)
         a.opened("c4", "phone", 0, 0); a.ended("c4", 7, 7, tell=False)
-        a.ended("c3", 3, 3, tell=False); del a.closed["c3"]          # (1000 others ended after it: gone from the list)
+        a.ended("c3", 3, 3, tell=False); del a.closed["c3"]
         a.conns["c5"] = ["phone", 20, 20]; a.total[0] += 20; a.total[1] += 20
         a.wait_subscribed()
         self.until(self.users, {"phone": (1142, 1142)})
@@ -243,13 +248,60 @@ class Counting(unittest.TestCase):
         self.until(lambda: self.state()["lost"], [3, 3])
         self.assertIn("counting", self.logged())
 
+    def test_an_end_told_without_its_numbers_and_then_with_them(self):
+        # (as a sing-box says it that tidied its memory between the two)
+        a = self.api
+        self.start_counter(); a.wait_subscribed()
+        a.opened("c1", "phone"); a.carried("c1", 100, 100); a.opened("c2", "phone"); a.carried("c2", 1, 1)
+        a.ended("c1", 5, 50, numbers=False)
+        self.until(lambda: (self.users(), self.state().get("cut")), ({"phone": (101, 101)}, 1))
+        a.send(ev(2, "c1", con("c1", "phone", 105, 150, True)))
+        self.until(lambda: (self.users(), self.state()["cut"]), ({"phone": (106, 151)}, 0))
+        # one never heard of before: its numbers count as they come
+        a.total[0] += 7; a.total[1] += 70
+        a.send(ev(2, "c3")); a.send(ev(2, "c3", con("c3", "phone", 7, 70, True)))
+        self.until(self.users, {"phone": (113, 221)})
+        for _ in range(2):
+            for c, u, d in (("c1", 105, 150), ("c3", 7, 70)): a.send(ev(2, c)); a.send(ev(2, c, con(c, "phone", u, d, True)))
+        a.carried("c2", 1, 1)
+        self.until(self.users, {"phone": (114, 222)})
+        time.sleep(1.5)
+        st = self.state()
+        self.assertEqual((sorted(st["open"]), st["cut"], st["lost"]), (["c2"], 0, [0, 0]), "told again, it counts nothing")
+
+    def test_ended_and_forgotten_while_it_connects_again(self):
+        # (it ends after the counter's stream has begun, and sing-box tidies its memory before it makes its list: the
+        # list doesn't have it, and its end comes next)
+        a = self.api
+        self.start_counter(); a.wait_subscribed()
+        a.opened("c1", "phone"); a.carried("c1", 100, 100)
+        self.until(self.users, {"phone": (100, 100)})
+        a.cut(); a.ended("c1", 5, 500, tell=False); a.forget(); a.wait_subscribed()
+        self.until(lambda: self.state()["cut"], 1)
+        a.send(ev(2, "c1", con("c1", "phone", 105, 600, True)))
+        self.until(lambda: (self.users(), self.state()["cut"]), ({"phone": (105, 600)}, 0))
+
+    def test_ended_and_forgotten_while_it_was_gone(self):
+        a = self.api
+        self.start_counter(); a.wait_subscribed()
+        a.opened("c1", "phone"); a.carried("c1", 100, 100); a.opened("c2", "phone")
+        self.until(self.users, {"phone": (100, 100)})
+        self.stop_counter(signal.SIGKILL)
+        a.carried("c1", 50, 5000, tell=False); a.ended("c1", 1, 1, tell=False); a.forget()
+        a.carried("c2", 3, 30, tell=False)
+        self.start_counter(); a.wait_subscribed()
+        self.until(self.users, {"phone": (103, 130)})
+        # (whose it was can't be told, as others can have come and gone meanwhile; how much it was, it says)
+        self.until(lambda: (self.state()["lost"], self.state()["cut"]), ([51, 5001], 1))
+        self.assertEqual(self.users(), {"phone": (103, 130)})
+
     def test_one_that_ended_long_ago_is_still_listed(self):
         a = self.api
         self.start_counter(); a.wait_subscribed()
         a.opened("c1", "phone"); a.carried("c1", 100, 100); a.ended("c1", 5, 5)
         self.until(self.users, {"phone": (105, 105)})
         for _ in range(2):
-            # (sing-box lists it for as long as fewer than 1000 others ended after it: hours, on a quiet server)
+            # (sing-box can list it for as long as it hasn't tidied its memory, and this must not count on when that is)
             self.stop_counter()
             st = self.state(); st["done"] = [[c, t - 7200] for c, t in st["done"]]
             with open(self.d + "/usage/sb-hysteria2.json", "w") as fo: json.dump(st, fo)
@@ -450,6 +502,18 @@ class Unit(unittest.TestCase):
         c = sbcount.Counts("x"); c.begin(int(time.time() * 1000), [])
         c.add("a\tb", 1, 1); c.add("", 1, 1); c.add("ok", 1, 1)
         self.assertEqual(c.users, {"ok": [1, 1]})
+
+    def test_more_open_than_it_keeps(self):
+        c = sbcount.Counts("x"); c.begin(int(time.time() * 1000), [])
+        most, sbcount.OPEN_MOST = sbcount.OPEN_MOST, 2
+        try:
+            for i in range(3): c.going("c%d" % i, "ok", 10, 100)
+        finally:
+            sbcount.OPEN_MOST = most
+        self.assertEqual((sorted(c.open), c.cut, c.users), (["c1", "c2"], 1, {"ok": [30, 300]}))
+        c.going("c0", "ok", 11, 110)
+        c.ended("c0", "ok", 12, 120); c.ended("c0", "ok", 12, 120)
+        self.assertEqual((c.cut, c.users), (0, {"ok": [32, 320]}), "what was counted of the one it let go isn't counted again")
 
     def test_file_that_cant_be_read(self):
         with open(self.tmp.name + "/sb-x.json", "w") as fo: fo.write("{not json")
