@@ -47,7 +47,6 @@ const (
 	drop    = `C:\ProgramData\VPN Sync Tunnel`
 	exe     = program + `\vpn-sync-tunnel.exe`
 	outside = "1.1.1.1"
-	port    = 51833
 )
 
 // ---- the server: this program again, told by its environment
@@ -60,7 +59,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func serve(keys []string) {
+func serve(keys []string) { // its own key, the other's, the shared one, the port
 	check := func(err error) {
 		if err != nil {
 			fmt.Println("server:", err)
@@ -71,7 +70,7 @@ func serve(keys []string) {
 	tn, stack, err := netstack.CreateNetTUN([]netip.Addr{inside, netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("fd66::1")}, nil, 1380)
 	check(err)
 	d := device.NewDevice(tn, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, "server: "))
-	check(d.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\npublic_key=%s\npreshared_key=%s\nallowed_ip=10.66.0.2/32\nallowed_ip=fd66::2/128\n", keys[0], port, keys[1], keys[2])))
+	check(d.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%s\npublic_key=%s\npreshared_key=%s\nallowed_ip=10.66.0.2/32\nallowed_ip=fd66::2/128\n", keys[0], keys[3], keys[1], keys[2])))
 	check(d.Up())
 	names, err := stack.ListenUDP(&net.UDPAddr{Port: 53})
 	check(err)
@@ -385,9 +384,15 @@ func Test(t *testing.T) {
 	shared := make([]byte, 32)
 	rand.Read(shared)
 	b64 := base64.StdEncoding.EncodeToString
+	free, err := net.ListenPacket("udp", ":0") // (Windows keeps some ports for itself, others every time)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.LocalAddr().(*net.UDPAddr).Port
+	free.Close()
 	startServer := func() *exec.Cmd {
 		c := exec.Command(os.Args[0])
-		c.Env = append(os.Environ(), "TRIAL_SERVER="+hexKey(server.Bytes())+","+hexKey(client.PublicKey().Bytes())+","+hexKey(shared))
+		c.Env = append(os.Environ(), "TRIAL_SERVER="+hexKey(server.Bytes())+","+hexKey(client.PublicKey().Bytes())+","+hexKey(shared)+","+fmt.Sprint(port))
 		p, _ := c.StdoutPipe()
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
