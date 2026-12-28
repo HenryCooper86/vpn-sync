@@ -59,9 +59,14 @@ object AppStore {
     /** What the platform says about a VPN being on (Android); every store gets it. */
     var vpnOn: () -> Boolean = { false }
         set(v) { field = v; store?.vpnOn = v }
+    /** This device's own connection (the platform makes it, once); it stays while the sample is open, which doesn't get it. */
+    var thisDevice: local.vpnsync.link.ThisDevice? = null
+        set(v) { field = v; store?.let(::equip) }
+
+    private fun equip(s: Store) { s.vpnOn = vpnOn; s.thisDevice = thisDevice?.takeIf { !s.demo } }
 
     /** The store now; read in a composable, it makes that recompose when the store is swapped. */
-    fun get(demo: Boolean = false): Store = store ?: Store(demo = demo).also { it.vpnOn = vpnOn; store = it; startedAsDemo = demo }
+    fun get(demo: Boolean = false): Store = store ?: Store(demo = demo).also { equip(it); store = it; startedAsDemo = demo }
 
     /** The sample was chosen in the app (a demo from the start has no way out of it). */
     val inSample: Boolean get() = store?.demo == true && !startedAsDemo
@@ -75,7 +80,7 @@ object AppStore {
         // what the sample remembers (a cover site, the second port, a message) is for one visit
         local.vpnsync.model.DemoAnswers.reset()
         val next = Store(demo = sample)
-        next.vpnOn = vpnOn
+        equip(next)
         if (sample) next.language = old.language          // (the words stay as they were; the sample keeps it in memory only)
         store = next
         next.becameActive()

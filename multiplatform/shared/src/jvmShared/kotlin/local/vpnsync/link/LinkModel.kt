@@ -105,7 +105,8 @@ open class LinkModel(
     init {
         profiles.addAll(read())
         chosen = profiles.firstOrNull { it.id == prefs.string(kept + CHOSEN) } ?: profiles.firstOrNull()
-        worker = scope.launch { for (x in work) { val n = asked; bring(); brought.value = n } }
+        // (asked twice at once, the first time does for both: no second reconnect right after the first)
+        worker = scope.launch { for (x in work) if (brought.value < asked) { val n = asked; bring(); brought.value = n } }
     }
 
     val on: Boolean get() = link != LinkState.Off
@@ -200,7 +201,14 @@ open class LinkModel(
         if (due(p)) watching = scope.launch { watch(p) }
     }
 
-    private suspend fun down() { try { engine.down() } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
+    /** Goes up each time the tunnel goes up or down: a connection from before that is dead. */
+    var turns = 0; private set
+    private var isUp = false
+
+    private suspend fun down() {
+        try { engine.down() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+        if (isUp) { isUp = false; turns++ }
+    }
 
     /**
      * A device without a clock of its own starts with an old time until the network tells it. A WireGuard server refuses who
@@ -220,7 +228,7 @@ open class LinkModel(
     private suspend fun up(p: LinkEntry, conf: String) {
         var names = 0; var others = 0
         val began = now()
-        while (due(p)) try { engine.up(conf, options()); return } catch (e: LinkFailed) {
+        while (due(p)) try { engine.up(conf, options()); isUp = true; turns++; return } catch (e: LinkFailed) {
             val again = when (e.why) {
                 LinkFailed.Why.NoName -> ++names < NAME_TRIES && now() - began < NAMES_MS || !pressed
                 LinkFailed.Why.Other -> !pressed && ++others < OTHER_TRIES

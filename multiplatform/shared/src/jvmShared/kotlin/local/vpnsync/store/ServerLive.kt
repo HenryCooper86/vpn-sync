@@ -59,6 +59,8 @@ import local.vpnsync.model.secondsSince
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.model.text
 import local.vpnsync.model.usageWarnFraction
+import local.vpnsync.link.KeysChange
+import local.vpnsync.link.changingKeys
 import local.vpnsync.platform.Prefs
 import local.vpnsync.probe.PortProbe
 import local.vpnsync.probe.ProbeKeys
@@ -544,26 +546,34 @@ class ServerLive internal constructor(val name: String, private val store: Store
      * never went out did nothing: said at once, as the server can't be asked anything more either.
      */
     suspend fun remove(names: List<String>): Boolean {
-        var failure: String? = null
-        var lost = false
-        try { store.tool(name, "/usr/local/sbin/vpn-remove-client ${names.joinToString(" ") { shellQuoted(it) }}", timeout = 140 + 40 * names.size) }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
-            if (e is NotSent) { store.show(notDone(e)); return false }
-            failure = said(e)
-            // (with its answer lost it may still be at it)
-            lost = answerLost(e)
-            if (lost) store.waitForTools(name, 120)
+        var all = false
+        // (this device may be one of them, and on that VPN)
+        store.changingKeys(name, names, removes = true) {
+            var failure: String? = null
+            var lost = false
+            try { store.tool(name, "/usr/local/sbin/vpn-remove-client ${names.joinToString(" ") { shellQuoted(it) }}", timeout = 140 + 40 * names.size) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e is NotSent) { store.show(notDone(e)); return@changingKeys KeysChange.NotDone }
+                failure = said(e)
+                // (with its answer lost it may still be at it)
+                lost = answerLost(e)
+                if (lost) store.waitForTools(name, 120)
+            }
+            // whatever became of it, some may be gone: where those went on to another server
+            val left = store.followRelayed(name, names, rekey = false)
+            val read = refreshDevices()
+            refreshUsage()
+            if (lost && read && devices.none { it.name in names }) failure = null
+            val done = failure ?: if (names.size == 1) tr("Removed %@. Sync on the Mac to update its Desktop folder.", names[0])
+                                  else tr("Removed %lld devices.", names.size)
+            store.show(listOfNotNull(done, left).joinToString(" "))
+            all = failure == null
+            // (of several, this device may be gone though not all are)
+            val here = store.thisDevice?.entry(name)?.device
+            if (all || read && devices.none { it.name == here }) KeysChange.Done else KeysChange.Unsure
         }
-        // whatever became of it, some may be gone: where those went on to another server
-        val left = store.followRelayed(name, names, rekey = false)
-        val read = refreshDevices()
-        refreshUsage()
-        if (lost && read && devices.none { it.name in names }) failure = null
-        val done = failure ?: if (names.size == 1) tr("Removed %@. Sync on the Mac to update its Desktop folder.", names[0])
-                              else tr("Removed %lld devices.", names.size)
-        store.show(listOfNotNull(done, left).joinToString(" "))
-        return failure == null
+        return all
     }
 
     private fun takeUsage(u: UsageState) {

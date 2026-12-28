@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import local.vpnsync.Strings
+import local.vpnsync.link.KeysChange
+import local.vpnsync.link.changingKeys
 import local.vpnsync.model.GuestPass
 import local.vpnsync.model.NotSent
 import local.vpnsync.model.Profiles
@@ -612,12 +614,14 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
     fun start() {
         if (working) return
         working = true
-        store.launchChange { execute() }
+        // (this device may be the one, and on that VPN)
+        store.launchChange { store.changingKeys(server, listOf(device), removes = false) { execute() } }
     }
 
-    private suspend fun execute() {
+    private suspend fun execute(): KeysChange {
         error = null
         var rekeyed = false
+        var sent = true
         try {
             stepText = tr("Revoking old keys…")
             store.newTool(server, "vpn-rekey", shellQuoted(device), "", timeout = 140)
@@ -635,11 +639,13 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
             throw e
         } catch (e: Exception) {
             // (the keys may have been made all the same: where it comes out of another server is said)
+            sent = rekeyed || e !is NotSent
             val left = if (e !is NotSent && !rekeyed) store.followRelayed(server, listOf(device), rekey = true, made = false) else null
             error = listOfNotNull(notDone(e), left).joinToString(" ")
         } finally {
             working = false
         }
+        return if (rekeyed) KeysChange.Done else if (sent) KeysChange.Unsure else KeysChange.NotDone
     }
 }
 

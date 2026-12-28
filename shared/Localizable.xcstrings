@@ -32412,6 +32412,56 @@
           }
         }
       }
+    },
+    "%@ has no WireGuard profile, which is what VPN Sync connects with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有 WireGuard 配置，而 VPN Sync 是用它来连接的。"
+          }
+        }
+      }
+    },
+    "This profile has the stronger disguise, which VPN Sync can't connect with yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个配置使用了更强的伪装，VPN Sync 暂时还不能用它连接。"
+          }
+        }
+      }
+    },
+    "%@'s profile on %@ can't be used here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在 %2$@ 上的配置无法在这里使用。"
+          }
+        }
+      }
+    },
+    "Couldn't save the profile: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存配置：%@"
+          }
+        }
+      }
+    },
+    "The keys were replaced, but the new profile didn't get here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密钥已更换，但没有取到新的配置。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
