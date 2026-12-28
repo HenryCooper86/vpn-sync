@@ -14,7 +14,7 @@ T=vpnsync-feat-s5${AWG_T:+-$AWG_T}          # (AWG_T: another name, to run sever
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
-wipe() { docker rm -f $T-srv $T-cli $T-web >/dev/null 2>&1; docker network rm $T-a $T-b >/dev/null 2>&1; }
+wipe() { docker rm -f $T-srv $T-cli $T-cli2 $T-web >/dev/null 2>&1; docker network rm $T-a $T-b $T-c >/dev/null 2>&1; }
 trap 'wipe; docker rmi -f $T-img >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 if [[ -z "${AWG_BIN:-}" ]]; then
 	AWG_BIN="$tmp/bin"; mkdir "$AWG_BIN"
@@ -24,7 +24,7 @@ if [[ -z "${AWG_BIN:-}" ]]; then
 		>/dev/null 2>&1 || { echo "couldn't build amneziawg-go"; exit 1; }
 fi
 s() { docker exec -i $T-srv bash -c "$1"; }
-c() { docker exec -i $T-cli bash -c "$1"; }
+c() { docker exec -i ${C:-$T-cli} bash -c "$1"; }          # (C: another client)
 boot() { for _ in $(seq 60); do s 'systemctl is-system-running 2>/dev/null' | grep -qE 'running|degraded' && return; sleep 1; done; }
 # reach [SECONDS]: 1 when the far container answers the client
 reach() { for _ in $(seq "${1:-12}"); do c "ping -c1 -W1 $WEB" >/dev/null 2>&1 && { echo 1; return; }; done; echo 0; }
@@ -90,6 +90,61 @@ tunnel() {
 }
 L=/root/vpn-setup/addons/amneziawg A=/etc/vpn-sync/addons
 
+# older SECONDS: time passes for what's kept of where devices were seen. Places at once takes 10 minutes of looks to be
+# sure, and what a look sees has to be from now (vpn-report compares it with Xray's and sing-box's own times, so
+# VPN_REPORT_NOW can't stand in): every time in places.json goes back by that much between two looks
+older() {
+	s "python3 - <<'P'
+import json
+p, n = '/var/lib/vpn-sync/report/places.json', $1
+s = json.load(open(p))
+s['last'] -= n; s['looks'] = [t - n for t in s['looks']]; s['began'] = {k: t - n for k, t in s['began'].items()}
+for v in s['seen'].values():
+    for x in v: x[0] -= n
+for v in list(s['bytes'].values()): v[1] -= n
+for v in s['noted'].values(): v[0] -= n
+json.dump(s, open(p, 'w'))
+P"
+}
+counted() { s 'cat /var/lib/vpn-sync/report/places.tsv' | awk -F'\t' '$1=="DEV" && $2=="phone" { print $3 }'; }
+inuse() { s 'vpn-usage report' | awk -F'\t' '$1=="INUSE" && $2=="phone" { print $3; gsub(/,/, "\n", $4); print $4 }' | LC_ALL=C sort | paste -sd' ' -; }
+paused() { s 'vpn-usage report' | awk -F'\t' '$1=="PAUSED" && $2=="phone" { print $3 }'; }
+both() { printf '2\n%s\n%s\n' "$1" "$2" | LC_ALL=C sort | paste -sd' ' -; }          # (as inuse says two networks)
+# turn CLIENT OTHER: the client connects with the phone's profile and sends while the other is frozen, and the server
+# looks. (Both keep the connection alive, so whichever spoke last is where the server has the device)
+turn() {
+	docker pause $2 >/dev/null
+	C=$1 tunnel phone
+	[[ $1 == $T-cli ]] || C=$1 c "awg set t0 peer \"\$(awg show t0 peers)\" endpoint $IP2:51821"
+	[[ $(C=$1 reach) == 1 ]] || missed=$((missed + 1))
+	s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1
+	docker unpause $2 >/dev/null
+}
+nets() { s "python3 -c 'import json; print(*sorted(set(x[1] for x in json.load(open(\"/var/lib/vpn-sync/report/places.json\"))[\"seen\"].get(\"phone\", []))), sep=\"\\n\")'" | LC_ALL=C sort | paste -sd' ' -; }
+# places at once: two clients with one profile, on two networks, take turns at being the device's address
+places() {
+	local i n1 n2 missed=0
+	docker network create --internal --subnet 11.55.66.0/24 $T-c >/dev/null; docker network connect $T-c $T-srv
+	docker run -d --name $T-cli2 --privileged --cgroupns private --network $T-c --tmpfs /run --tmpfs /tmp $T-img >/dev/null
+	docker cp -q "$AWG_BIN/amneziawg-go" $T-cli2:/usr/local/bin/; [[ $1 == *.* ]] || docker cp -q "$AWG_BIN/awg" $T-cli2:/usr/local/bin/
+	IP2=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-c\").IPAddress}}" $T-srv)
+	n1=${IP%.*}.0; n2=11.55.66.0
+	s 'rm -f /var/lib/vpn-sync/report/places.json /var/lib/vpn-sync/report/places.tsv'
+	for i in $(seq 6); do [[ $i == 1 ]] || older 125; turn $T-cli $T-cli2; done
+	ok "one client: its network" "$(nets)" "$n1"
+	ok "one place" "$(counted),$(inuse)" 1,
+	s 'vpn-usage places phone 1 --action pause' >/dev/null 2>&1; ok "within a limit of 1" "$(paused)" ""
+	s 'vpn-usage places phone none' >/dev/null 2>&1
+	for i in $(seq 7); do older 125; turn $T-cli2 $T-cli; older 125; turn $T-cli $T-cli2; done
+	ok "every turn got through" "$missed" 0
+	ok "two clients: both networks" "$(nets)" "$(printf '%s\n' $n1 $n2 | LC_ALL=C sort | paste -sd' ' -)"
+	ok "in use from two places" "$(counted),$(inuse)" "2,$(both $n1 $n2)"
+	s 'vpn-usage places phone 1 --action pause' >/dev/null 2>&1; ok "over a limit of 1: paused" "$(paused)" places
+	ok "and out" "$(reach 4)" 0
+	s 'vpn-usage places phone none' >/dev/null 2>&1; tunnel phone; ok "the limit gone: back" "$(paused),$(reach)" ,1
+	docker rm -f $T-cli2 >/dev/null; docker network disconnect $T-c $T-srv; docker network rm $T-c >/dev/null
+}
+
 e2e() {
 	local d=$1 a b k
 	echo "== $d"
@@ -146,6 +201,8 @@ P
 		# the profile as a whole, with their own awg-quick
 		c "ip route del blackhole $WEB"; c 'pkill amneziawg-go; sleep 0.3; grep -v ^DNS /k/p.conf > /k/q0.conf; awg-quick up /k/q0.conf >/k/log 2>&1'; ok "awg-quick takes the profile" "$?,$(c "ip route get $WEB" | grep -c 'dev q0'),$(reach)" 0,1,1
 		c 'awg-quick down /k/q0.conf >/dev/null 2>&1; rm -f /k/q0.conf'; }
+
+	places "$d"
 
 	# ---- suspended and back
 	tunnel phone; ok "(connected)" "$(reach)" 1; k=$(s "cat $L/phone.conf")
