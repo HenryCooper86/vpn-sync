@@ -64,7 +64,7 @@ English | [简体中文](guide.zh-CN.md)
     minutes after its last handshake; nor does AmneziaWG. Reality only shows while it's in use, so a phone doing
     nothing isn't a drop. The other add-ons only show whether they were running.
   - A device that a network blocks never reaches the server, so the server can't see that. "Probably
-    blocked" comes from the Mac's, iPhone's or iPad's own checks, on the network it was on.
+    blocked" comes from the app's own checks (Mac, iPhone, iPad, Android, Windows or Linux), on the network it was on.
 
 ### Every server at once
 
@@ -339,8 +339,8 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
 
 - **Blocking alerts:** every few minutes, and when your network changes, the Mac sends a real
   handshake to each VPN port over Wi-Fi or Ethernet, not through the VPN. If a port is silent while
-  others on that server answer, it tells you which is probably blocked and which works. The iPhone
-  checks when you open a server. Hysteria2 and TUIC can't be checked this way.
+  others on that server answer, it tells you which is probably blocked and which works. The iPhone, Android,
+  Windows and Linux apps check when you open a server. Hysteria2 and TUIC can't be checked this way.
 - **VLESS + Reality:** looks like a visit to an ordinary HTTPS site, which makes it hard to block. Xray is
   downloaded from its release and checked against its checksum. Use it with V2Box, Streisand,
   FoXray or Shadowrocket, and keep that app up to date: since version 26.9.8 Xray takes only the newer key exchange
