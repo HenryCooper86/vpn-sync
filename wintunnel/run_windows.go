@@ -413,14 +413,22 @@ func statusNow() (string, error) {
 // traffic is what went through the tunnel; WireGuard's own handshakes and signs of life count too, so what was received rises
 // whenever the server answers.
 func traffic() (rx, tx uint64, err error) {
-	rows, err := winipcfg.GetIfTable2Ex(winipcfg.MibIfEntryNormal)
+	a, err := adapter()
 	if err != nil {
 		return 0, 0, err
 	}
+	return a.InOctets, a.OutOctets, nil
+}
+
+func adapter() (*winipcfg.MibIfRow2, error) {
+	rows, err := winipcfg.GetIfTable2Ex(winipcfg.MibIfEntryNormal)
+	if err != nil {
+		return nil, err
+	}
 	for i := range rows {
 		if rows[i].Alias() == tunnelName {
-			return rows[i].InOctets, rows[i].OutOctets, nil
+			return &rows[i], nil
 		}
 	}
-	return 0, 0, errors.New("the tunnel's adapter isn't there")
+	return nil, errors.New("the tunnel's adapter isn't there")
 }

@@ -266,7 +266,7 @@ func named(t *testing.T) {
 		c.Close()
 	}
 	is(t, "  the VPN's name server, asked directly", said, "true <nil>")
-	if !is(t, fmt.Sprintf("  a page by its name (%.2f s)", took.Seconds()), got, "inside") || took > 2*time.Second {
+	if !is(t, fmt.Sprintf("  a page by its name, at once (%.2f s)", took.Seconds()), fmt.Sprint(got, " ", took < 2*time.Second), "inside true") {
 		out, _ := admin("powershell", "-NoProfile", "-Command", "Get-DnsClientServerAddress | Format-Table -AutoSize | Out-String -Width 200; Get-NetIPInterface | Format-Table ifIndex,InterfaceAlias,AddressFamily,InterfaceMetric,ConnectionState -AutoSize | Out-String -Width 200; Get-DnsClientNrptPolicy | Out-String; Get-Date -Format o; (Measure-Command { Resolve-DnsName b1.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b2.example -Server 10.66.0.1 -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b3.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds")
 		t.Log(out)
 	}
@@ -729,8 +729,17 @@ func Test(t *testing.T) {
 			}
 		})
 	}
+	for i := range 3 {
+		within(t, 45, fmt.Sprintf("time %d, without the block", i+1), func() {
+			if up(fmt.Sprintf("connect, time %d", i+1), good) {
+				named(t)
+			}
+			down("  disconnect")
+		})
+	}
 	log, _ := admin(exe, "log")
 	t.Logf("in the service's log so far, Windows not being ready: %d times", strings.Count(log, "Windows wasn't ready"))
+	told()
 
 	// ---- the app is gone
 	admin("sc.exe", "start", service)

@@ -18,6 +18,7 @@ import (
 	"golang.zx2c4.com/wireguard/windows/ringlogger"
 	"golang.zx2c4.com/wireguard/windows/services"
 	"golang.zx2c4.com/wireguard/windows/tunnel"
+	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
 
 // service is one process of the service, from its start to its end. WireGuard's tunnel.Run is the service as Windows sees it;
@@ -264,6 +265,13 @@ func (s *service) arrive() {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	if !s.block {
+		if err := beforeOthers(); err != nil {
+			log.Println("The tunnel isn't put before the other networks, so names may take long:", err)
+		}
+		// (WireGuard's service sets the same settings for the packets' size, about now: with what it read before, it may be)
+		time.AfterFunc(2*time.Second, func() { beforeOthers() })
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if u, ok := s.k.status(); ok && u.pid == s.k.pid {
@@ -271,6 +279,33 @@ func (s *service) arrive() {
 		s.k.say(u)
 	}
 	s.came = true
+}
+
+// beforeOthers puts the tunnel before the computer's other networks. WireGuard's service does when it's given a whole /0, which
+// it isn't without the block. Windows asks the name servers of the first network first: another's, which the rule about names
+// doesn't let it reach, it waits for, twelve seconds for every name.
+func beforeOthers() error {
+	a, err := adapter()
+	if err != nil {
+		return err
+	}
+	for _, family := range []winipcfg.AddressFamily{windows.AF_INET, windows.AF_INET6} {
+		i, err := a.InterfaceLUID.IPInterface(family)
+		if err == windows.ERROR_NOT_FOUND && family == windows.AF_INET6 {
+			continue // (IPv6 is switched off on this computer)
+		}
+		if err == nil {
+			i.UseAutomaticMetric, i.Metric = false, 0
+			if family == windows.AF_INET {
+				i.SitePrefixLength = 0 // (Windows gives it, and doesn't take it back)
+			}
+			err = i.Set()
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // exitCode is what WireGuard's service told Windows it ended with; "": that all is well.
