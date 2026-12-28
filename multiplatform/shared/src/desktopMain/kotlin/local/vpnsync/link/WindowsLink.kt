@@ -199,8 +199,9 @@ class WindowsLink(
         val said = said(r)
         if (r.code == 0 || "may connect again" in said) seen()
         if (r.code == 0) return
-        throw failed(
-            when {
+        throw LinkFailed(
+            LinkFailed.Why.Other, tell = true,
+            sentence = when {
                 r.code == BUSY -> busy(said)
                 "may connect again" in said -> tr("It's disconnected, but it may connect again when this computer starts. Is the disk full?")
                 else -> tr("It couldn't be disconnected. (%@)", said.ifEmpty { "${r.code}" })

@@ -56,6 +56,8 @@ class WindowsLinkTest {
         var stdin: String? = null
         var seconds = 0L
         var noStatus = false
+        /** What a `disconnect` that fails has done all the same. */
+        var onDisconnect: () -> Unit = {}
 
         private fun tunnelGone() { state = "off"; block = "no"; start = false }
 
@@ -73,6 +75,7 @@ class WindowsLinkTest {
             this.seconds = seconds
             if (stdin != null) this.stdin = stdin
             fails[args[0]]?.let { (code, line) ->
+                if (args[0] == "disconnect") onDisconnect()
                 // (after 14 nothing is up and nothing blocks)
                 if (args[0] == "connect" && code == 14) tunnelGone()
                 return TunnelRan(code, err = "vpn-sync-tunnel: $line\r\n")
@@ -494,6 +497,21 @@ class WindowsLinkTest {
         until { windows.device.detail != null }
         assertTrue(windows.device.on)
         assertEquals("It couldn't be disconnected. (something)", windows.device.detail)
+    }
+
+    /** `disconnect` exits 14, and the tunnel is gone all the same: what it said is still shown. */
+    @Test fun disconnectedButMayConnectAgainIsSaid() = test {
+        val windows = device()
+        connected(windows)
+        sys.start = true
+        sys.fails["disconnect"] = 14 to "it's disconnected, but may connect again when this computer starts: is the disk full?"
+        sys.onDisconnect = { sys.state = "off"; sys.block = "no" }
+        windows.device.disconnect()
+        until { windows.device.detail != null }
+        delay(500)
+        assertEquals("It's disconnected, but it may connect again when this computer starts. Is the disk full?", windows.device.detail)
+        assertEquals(LinkState.Off, windows.device.link); assertEquals(LinkNote.Failed, windows.device.note)
+        assertFalse(windows.device.on)
     }
 
     @Test fun theMachineDecidesWhichFilesAndTheArgumentsAreQuoted() {
