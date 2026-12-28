@@ -16,6 +16,8 @@ class TunnelRan(val code: Int, val out: String = "", val err: String = "") {
     companion object {
         /** Ours: the program couldn't be started. */
         const val NOT_RUN = -1
+        /** Ours: it didn't end in time, so it was ended. What it had done by then only `status` tells. */
+        const val NOT_ANSWERED = -2
     }
 }
 
@@ -138,7 +140,7 @@ class WindowsLink(
     override suspend fun ask(): Boolean {
         // (a second Connect meanwhile waits for the first, and finds it done)
         one.withLock {
-            val s = look() ?: throw failed(if (system.present) tr("The part that connects doesn't answer. Restart this computer and try again.") else missing())
+            val s = look() ?: throw failed(if (system.present) noAnswer() else missing())
             if (s.installed != "no" && !s.mine) throw failed(anotherPersons())
             if (s.installed == "yes" || s.installed == "other" && s.there) return true
             if (!system.present) throw failed(missing())
@@ -173,6 +175,12 @@ class WindowsLink(
         seen()
         val read = look()
         if (r.code == 0) return
+        // (ended without an answer: what `status` says is there goes, and with the server just asked for that is the new one)
+        if (r.code == TunnelRan.NOT_ANSWERED) {
+            val there = status?.there == true
+            if (there && read != null && serves(profile, read.peer)) return
+            throw failed(sentence(r.code, ""), kept = there)
+        }
         val said = said(r)
         // (after a new one that didn't come up nothing is there, whether or not `status` can be asked just now)
         if (r.code == 14 && read == null && said.startsWith("the tunnel didn't come up")) status = status?.copy(state = "off", block = "no", start = false)
@@ -209,6 +217,7 @@ class WindowsLink(
             LinkFailed.Why.Other, tell = true,
             sentence = when {
                 r.code == BUSY -> busy(said)
+                r.code == TunnelRan.NOT_ANSWERED -> noAnswer()
                 "may connect again" in said -> tr("It's disconnected, but it may connect again when this computer starts. Is the disk full?")
                 else -> tr("It couldn't be disconnected. (%@)", said.ifEmpty { "${r.code}" })
             },
@@ -286,11 +295,13 @@ class WindowsLink(
     private fun said(r: TunnelRan): String = r.err.lines().map { it.trim() }.lastOrNull { it.isNotEmpty() }.orEmpty().removePrefix(PREFIX).take(300)
     private fun missing() = tr("This copy of VPN Sync doesn't have the part that connects. Install VPN Sync again.")
     private fun anotherPersons() = tr("Another person on this computer installed the part that connects, so only they can connect here.")
-    private fun busy(said: String) = if ("doesn't answer" in said) tr("The part that connects doesn't answer. Restart this computer and try again.")
+    private fun noAnswer() = tr("The part that connects doesn't answer. Restart this computer and try again.")
+    private fun busy(said: String) = if ("doesn't answer" in said) noAnswer()
         else tr("Another change to the connection is still going on. Try again.")
 
     /** The program's exit codes in plain words (its own line is English: shown only as the reason). */
     private fun sentence(code: Int, said: String): String = when (code) {
+        TunnelRan.NOT_ANSWERED -> noAnswer()
         TunnelRan.NOT_RUN -> if (system.present) tr("Windows didn't let the part that connects run. An antivirus program may have stopped it.") else missing()
         2 -> tr("The part that connects doesn't understand this version of VPN Sync. Update VPN Sync.")
         13 -> tr("The part that connects isn't installed. Press Connect to install it.")
@@ -311,5 +322,9 @@ class WindowsLink(
         const val GONE_MS = 20_000L
         private const val BUSY = 15
         private const val PREFIX = "vpn-sync-tunnel: "
+
+        /** Whether [conf] is a profile for the server with this public key, as `status` names it. */
+        fun serves(conf: String?, peer: String): Boolean = peer.isNotEmpty() &&
+            conf?.lineSequence()?.any { it.substringBefore('=').trim().equals("PublicKey", ignoreCase = true) && it.substringAfter('=').trim() == peer } == true
     }
 }

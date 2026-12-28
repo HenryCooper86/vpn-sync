@@ -84,9 +84,7 @@ class WindowsDevice(
         if (device.on || !device.atRest) return
         if (!status.there) { device.leftOver = null; return }
         val confs = device.profiles.toList().map { e -> e to withContext(io) { try { secrets.get("this.${e.server}") } catch (_: Exception) { null } } }
-        val match = confs.firstOrNull { (_, conf) ->
-            status.peer.isNotEmpty() && conf?.lineSequence()?.any { it.substringBefore('=').trim().equals("PublicKey", ignoreCase = true) && it.substringAfter('=').trim() == status.peer } == true
-        }?.first
+        val match = confs.firstOrNull { (_, conf) -> WindowsLink.serves(conf, status.peer) }?.first
         // (the block alone names no server, and a profile that can't be read just now may be the one)
         val of = match ?: device.chosen?.takeIf { status.peer.isEmpty() || confs.any { it.second == null } }
         if (device.on || !device.atRest) return

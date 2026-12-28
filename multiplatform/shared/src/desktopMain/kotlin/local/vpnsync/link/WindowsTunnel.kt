@@ -35,7 +35,7 @@ class WindowsTunnel(
             Thread { err = try { p.errorStream.bufferedReader().readText().takeLast(4000) } catch (_: IOException) { "" } },
         ).onEach { it.isDaemon = true; it.start() }
         try { p.outputStream.use { o -> if (stdin != null) o.write(stdin.toByteArray()) } } catch (_: IOException) {}
-        if (!p.waitFor(seconds, TimeUnit.SECONDS)) { p.destroyForcibly(); return TunnelRan(15) }
+        if (!p.waitFor(seconds, TimeUnit.SECONDS)) { p.destroyForcibly(); return TunnelRan(TunnelRan.NOT_ANSWERED) }
         readers.forEach { it.join(2000) }
         return TunnelRan(p.exitValue(), out, err)
     }

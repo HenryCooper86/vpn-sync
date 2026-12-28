@@ -569,6 +569,57 @@ class WindowsLinkTest {
         }
     }
 
+    private val silent = "The part that connects doesn't answer. Restart this computer and try again."
+
+    /** Ended by the app after its wait: not "another change", and what is shown is what `status` says is there. */
+    @Test fun aConnectWithoutAnAnswerShowsWhatIsThere() = test {
+        val windows = device()
+        connected(windows)
+        // the one that was up still is
+        sys.fails["connect"] = TunnelRan.NOT_ANSWERED to ""
+        windows.device.choose(windows.device.entry("Paris")!!)
+        until { windows.device.detail != null && windows.device.link == LinkState.Connected }
+        assertEquals(silent, windows.device.detail); assertEquals("Tokyo", windows.device.chosen!!.server)
+        // the new one is on its way after all
+        sys.onConnect = { sys.peer = PARIS_KEY; sys.state = "connecting" }
+        windows.device.choose(windows.device.entry("Paris")!!)
+        until { sys.calls.size == 2 }; delay(1_500)
+        assertEquals("Paris", windows.device.chosen!!.server); assertTrue(windows.device.on)
+        sys.state = "on"
+        until { windows.device.link == LinkState.Connected }
+        assertEquals("Paris", windows.device.chosen!!.server)
+        // nothing is there
+        sys.onConnect = { sys.state = "off" }
+        windows.device.choose(windows.device.entry("Tokyo")!!)
+        until { windows.device.link == LinkState.Off }
+        assertEquals(silent, windows.device.detail)
+        assertFalse("disconnect" in sys.calls)
+    }
+
+    @Test fun aDisconnectWithoutAnAnswerShowsWhatIsThere() = test {
+        val windows = device()
+        connected(windows)
+        sys.fails["disconnect"] = TunnelRan.NOT_ANSWERED to ""
+        windows.device.disconnect()
+        until { windows.device.detail != null && windows.device.link == LinkState.Connected }
+        assertEquals(silent, windows.device.detail)
+        sys.onDisconnect = { sys.state = "off" }
+        clock += 90_000
+        windows.device.disconnect()
+        until { windows.device.link == LinkState.Off && windows.device.detail != null }
+        assertEquals(silent, windows.device.detail)
+    }
+
+    /** (A script in the program's place: not on Windows.) */
+    @Test fun aProgramThatDoesNotEndIsGivenUpOn() {
+        if (System.getProperty("os.name").startsWith("Windows")) return
+        val folder = java.nio.file.Files.createTempDirectory("tunnel").toFile()
+        try {
+            java.io.File(folder, "vpn-sync-tunnel.exe").apply { writeText("#!/bin/sh\nexec sleep 30\n"); setExecutable(true) }
+            assertEquals(TunnelRan.NOT_ANSWERED, WindowsTunnel(folder, folder).run(listOf("status"), null, 1).code)
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun theMachineDecidesWhichFilesAndTheArgumentsAreQuoted() {
         assertEquals("arm64", WindowsTunnel.arch(0xAA64))
         assertEquals("amd64", WindowsTunnel.arch(0x8664))
