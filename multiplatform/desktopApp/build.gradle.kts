@@ -32,7 +32,7 @@ if (hostOs == "windows") {
     val files = listOf("amd64", "arm64").flatMap { a -> listOf("vpn-sync-tunnel.exe", "wireguard.dll", "wireguard-dll-LICENSE.txt").map { "$a/$it" } }
     val resources = layout.buildDirectory.dir("windows-resources")
     val windowsTunnel = tasks.register<Sync>("windowsTunnel") {
-        from(built) { include(files.filter { "LICENSE" !in it }) }
+        from(built) { include(files) }
         into(resources.map { it.dir("windows/tunnel") })
     }
     val checkWindowsTunnel = tasks.register("checkWindowsTunnel") {

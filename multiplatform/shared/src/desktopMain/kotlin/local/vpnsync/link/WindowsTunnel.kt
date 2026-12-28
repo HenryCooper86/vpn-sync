@@ -27,7 +27,7 @@ class WindowsTunnel(
     override val installed: Boolean get() = File(programFiles, "VPN Sync Tunnel").isDirectory
 
     override fun run(args: List<String>, stdin: String?, seconds: Long): TunnelRan {
-        val p = try { ProcessBuilder(listOf(exe.absolutePath) + args.filter { it != "--block" }).start() } catch (_: IOException) { return TunnelRan(TunnelRan.NOT_RUN) }
+        val p = try { ProcessBuilder(listOf(exe.absolutePath) + args).start() } catch (_: IOException) { return TunnelRan(TunnelRan.NOT_RUN) }
         var out = ""; var err = ""
         // (read beside the wait, or one that hangs would never be given up on)
         val readers = listOf(
