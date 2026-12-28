@@ -100,5 +100,30 @@ class AwayTest {
         assertEquals(false, f.away.enabled)
     }
 
+    @Test fun aWifiWithoutInternetBesideAnotherNetworkDoesntCount() {
+        val home = Under(wifi = true, validated = true, name = "home")
+        val dead = Under(wifi = true, validated = false, name = "home")
+        val mobile = Under(wifi = false, validated = true)
+        assertEquals(Net.None, netUnder(emptyList()))
+        assertEquals(Net.Wifi("home"), netUnder(listOf(home)))
+        assertEquals(Net.Wifi("home"), netUnder(listOf(mobile, home)))
+        assertEquals(Net.Other, netUnder(listOf(mobile)))
+        assertEquals(Net.Other, netUnder(listOf(dead, mobile)))                 // (what goes out goes over mobile data)
+        assertEquals(Net.Wifi("home"), netUnder(listOf(dead)))                  // (nothing else: it's where the phone is)
+        assertEquals(Net.Wifi("cafe"), netUnder(listOf(dead, Under(wifi = true, validated = true, name = "cafe"))))
+    }
+
+    @Test fun onAgainItWaitsToHearWhichNetworkThisIs() = runTest {
+        val f = Fx(this)
+        f.away.enable(true); f.away.trust("home"); f.away.seen(Net.Wifi("home")); f.later()
+        f.away.enable(false); f.t.connect(); f.later()
+        f.away.enable(true); f.later()                                          // (in a cafe by now, or anywhere)
+        assertEquals(Net.None, f.away.net)
+        assertEquals(LinkState.Connected, f.t.link)
+        f.away.seen(Net.Wifi("cafe")); f.later()
+        assertEquals(LinkState.Connected, f.t.link)
+        f.t.disconnect(); runCurrentAll(f)
+    }
+
     private fun runCurrentAll(f: Fx) = f.scope.advanceTimeBy(1_100)
 }

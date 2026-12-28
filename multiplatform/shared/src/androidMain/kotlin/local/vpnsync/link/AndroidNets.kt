@@ -54,13 +54,10 @@ class AndroidNets(private val app: Context, private val seen: (Net) -> Unit) {
     private fun say(after: Long) { main.removeCallbacks(tell); main.postDelayed(tell, after) }
 
     private val tell = Runnable {
-        fun on(t: Int) = nets.values.firstOrNull { it.hasTransport(t) }
-        val wifi = on(NetworkCapabilities.TRANSPORT_WIFI)
-        seen(when {
-            wifi != null -> Net.Wifi(name(wifi))
-            nets.isNotEmpty() -> Net.Other
-            else -> Net.None
-        })
+        seen(netUnder(nets.values.map { c ->
+            val wifi = c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            Under(wifi, c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED), if (wifi) name(c) else null)
+        }))
     }
 
     @Suppress("DEPRECATION")

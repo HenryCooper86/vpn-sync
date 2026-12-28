@@ -20,6 +20,23 @@ sealed interface Net {
     data object None : Net
 }
 
+/** One of the networks under any VPN, as the system tells it. [validated]: the system has found internet through it. */
+data class Under(val wifi: Boolean, val validated: Boolean, val name: String? = null)
+
+/**
+ * Which of [all] the phone is on. A Wi-Fi without internet (a router that lost its line) beside another network isn't it:
+ * Android takes what goes out over the other one, so a trusted Wi-Fi's name says nothing about it then.
+ */
+fun netUnder(all: Collection<Under>): Net {
+    val another = all.any { !it.wifi }
+    val wifi = all.firstOrNull { it.wifi && it.validated } ?: all.firstOrNull { it.wifi && !another }
+    return when {
+        wifi != null -> Net.Wifi(wifi.name)
+        another -> Net.Other
+        else -> Net.None
+    }
+}
+
 enum class AwayDo { Connect, Disconnect, Nothing }
 
 /** A Wi-Fi whose name isn't known isn't one that is trusted. What Android keeps on stays, and another VPN app isn't pushed out. */
@@ -42,7 +59,8 @@ class Away(private val prefs: Prefs, private val device: () -> ThisDevice, priva
      */
     private var done: String? = null
 
-    fun enable(yes: Boolean) { enabled = yes; prefs.setBool(ON, yes); done = null; look() }
+    /** Switched on or off: the network from before is forgotten (it may be another by now); it acts when it hears which this is. */
+    fun enable(yes: Boolean) { enabled = yes; prefs.setBool(ON, yes); done = null; net = Net.None; look() }
     fun trust(name: String) { if (name !in names) keep(names + name) }
     fun forget(name: String) { keep(names - name) }
 
