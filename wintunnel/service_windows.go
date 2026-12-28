@@ -62,7 +62,7 @@ func serve() int {
 		log.Println("Whose this is isn't known: install it again")
 		return s.nothing()
 	}
-	if s.scm, err = openService(windows.SERVICE_QUERY_STATUS | windows.DELETE); err != nil {
+	if s.scm, err = openService(windows.SERVICE_QUERY_STATUS | windows.SERVICE_START | windows.DELETE); err != nil {
 		log.Println("Its own service isn't found:", err)
 		return s.nothing()
 	}
@@ -119,7 +119,7 @@ func serve() int {
 		notAgain()
 	}
 	if !came && w == asked && s.unready() && s.k.again(had.id) && again() {
-		// (nothing is answered: whoever asked, or Windows, starts the service again, and a block that is held is held on)
+		// (nothing is answered: whoever asked, or this, or Windows, starts the service again; a block that is held is held on)
 		log.Println("Windows wasn't ready for the new adapter: once more")
 		names.down()
 		free()
@@ -360,7 +360,7 @@ func (s *service) holdUp() error {
 	return nil
 }
 
-// holding: whether another tunnel is still to come. failed: this one ended with an error, so Windows starts the service again.
+// holding: whether another tunnel is still to come. failed: this one ended with an error, so the service starts again.
 func (s *service) holding(failed bool) bool {
 	st, err := s.scm.Query()
 	if err != nil {
@@ -381,7 +381,15 @@ func (s *service) holdOn(failed bool) {
 	if s.hold == nil {
 		return
 	}
+	// (Windows starts a service that ended with an error only once its process is gone, and this one stays: so it does it itself)
+	var began time.Time
 	for end := time.Now().Add(45 * time.Second); time.Now().Before(end) && s.holding(failed); time.Sleep(20 * time.Millisecond) {
+		if st, err := s.scm.Query(); failed && err == nil && st.State == svc.Stopped && time.Since(began) > time.Second {
+			began = time.Now()
+			if err := s.scm.Start(); err != nil {
+				log.Println("The service can't be started again:", err)
+			}
+		}
 	}
 	s.hold.down()
 }

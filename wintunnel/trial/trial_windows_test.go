@@ -327,6 +327,7 @@ func around() string {
 }
 
 // probe tries to get out past the tunnel, as often as it goes, until it's told to stop: how often, and how often it did.
+// When it did is written to the test's output.
 func probe() (stop func() (tries, got int)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan bool)
@@ -335,7 +336,9 @@ func probe() (stop func() (tries, got int)) {
 		for ctx.Err() == nil {
 			tries++
 			if past("tcp4", outside+":443", 250*time.Millisecond) != "" {
-				got++
+				if got++; got <= 5 {
+					fmt.Println("     it got out at", time.Now().UTC().Format("15:04:05.000"))
+				}
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -756,7 +759,8 @@ func Test(t *testing.T) {
 		}
 		was, stop := pid(), probe()
 		o1, _ := admin("powershell", "-NoProfile", "-Command", "Disable-NetAdapterBinding -Name vpnsync -ComponentID ms_tcpip; netsh interface ipv4 add address 'Loopback Pseudo-Interface 1' 10.66.0.2 255.255.255.255; Enable-NetAdapterBinding -Name vpnsync -ComponentID ms_tcpip")
-		time.Sleep(3 * time.Second)
+		fmt.Println("     its address is another's since", time.Now().UTC().Format("15:04:05.000"))
+		time.Sleep(2 * time.Second)
 		during := a.says(t, "state", "block")
 		o2, _ := admin("netsh", "interface", "ipv4", "delete", "address", "Loopback Pseudo-Interface 1", "10.66.0.2")
 		for range 60 {
@@ -769,6 +773,7 @@ func Test(t *testing.T) {
 		log, _ := admin(exe, "log")
 		errors := strings.Count(log, "Unable to configure")
 		t.Logf("     meanwhile: %s; %d errors in the log; %s %s", during, errors, o1, o2)
+		told()
 		is(t, "  it ended with an error, and is another process", fmt.Sprint(errors > 0, " ", was != pid()), "true true")
 		is(t, fmt.Sprintf("  of %d tries to get out none did", tries), fmt.Sprint(tries > 20, " ", got), "true 0")
 		is(t, "  it's up again by itself", a.says(t, "state", "block")+" "+page("http://198.51.100.7/"), "state=on block=yes inside")
