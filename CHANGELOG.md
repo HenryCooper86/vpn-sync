@@ -12,7 +12,6 @@
   **Connect away from Wi-Fi you trust** connects on any other network and disconnects on the ones you have trusted.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
-||||||| 25cfb47f
 - **Each device's data on Hysteria2, Shadowsocks and TUIC**: now and then sing-box says that a connection ended before it
   says how much it carried. The counter took the first for the last word and left out what the connection carried in its
   last second. It takes the numbers now when they follow. The guide also said that sing-box remembers the last 1000
