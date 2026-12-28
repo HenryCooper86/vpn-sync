@@ -61,6 +61,7 @@ class Report(unittest.TestCase):
         self.d = self.tmp.name
         self.now = T0
         self.handshakes = {}                  # name -> (handshake, endpoint)
+        self.rx = {}                          # name -> bytes received from it (1 when it isn't here)
         self.wg_up = True
         self.states = {}                      # unit -> state
         p = lambda n: os.path.join(self.d, n)
@@ -69,7 +70,7 @@ class Report(unittest.TestCase):
         self.put("endpoint", "198.51.100.24"); self.put("server.conf", "port 443\n"); self.put("paused", "")
         self.put("wg0.conf", "".join("# BEGIN_PEER %s\n[Peer]\nPublicKey = KEY-%s\nAllowedIPs = 10.7.0.2/32\n# END_PEER %s\n" % (n, n, n)
                                      for n in ("phone", "tv")))
-        os.mkdir(p("addons")); os.mkdir(p("pki"))
+        os.mkdir(p("addons")); os.mkdir(p("pki")); os.mkdir(p("usage"))
         self.put("pki/index.txt", "V\t350101000000Z\t\t01\tunknown\t/CN=server\nV\t350101000000Z\t\t02\tunknown\t/CN=laptop\nV\t350101000000Z\t\t03\tunknown\t/CN=pixel\n"
                                   "R\t350101000000Z\t250101000000Z\t04\tunknown\t/CN=gone\n")
         self.put("status", "")
@@ -91,6 +92,7 @@ class Report(unittest.TestCase):
                  FAKE_WG=self.p("wgdump"), FAKE_STATES=self.p("states"),
                  VPN_REPORT_BOOT_ID=self.p("boot"), VPN_REPORT_STAT=self.p("stat"), VPN_REPORT_ENDPOINT=self.p("endpoint"),
                  VPN_REPORT_STATUS=self.p("status"), VPN_REPORT_STATUS_B="", VPN_REPORT_PAUSED=self.p("paused"), VPN_REPORT_USAGE_LAST=self.p("last"),
+                 VPN_REPORT_USAGE=self.p("usage"), RELAY_SECOND=self.p("second.tsv"),
                  OVPN_SERVER_CONF=self.p("server.conf"), WG_CONF=self.p("wg0.conf"), XRAY_CONF=self.p("xray.json"),
                  AWG=FAKE + "/awg", FAKE_AWG=self.p("awgdump"), XRAY_BIN=FAKE + "/xray", XRAY_API="/none", FAKE_XRAY=self.p("online"), ADDON_DIR=self.p("addons"), OVPN_PKI=self.p("pki"), VPN_SYNC_CONF=self.p("none"), TZ="UTC")
         return e
@@ -103,7 +105,7 @@ class Report(unittest.TestCase):
     def collect(self, at=None):
         if at is not None:
             self.now = at
-        dump = "PRIV\tPUB\t51820\toff\n" + "".join("KEY-%s\tPSK\t%s\t10.7.0.2/32\t%d\t1\t1\t25\n" % (n, ep, hs) for n, (hs, ep) in self.handshakes.items())
+        dump = "PRIV\tPUB\t51820\toff\n" + "".join("KEY-%s\tPSK\t%s\t10.7.0.2/32\t%d\t%d\t1\t25\n" % (n, ep, hs, self.rx.get(n, 1)) for n, (hs, ep) in self.handshakes.items())
         self.put("wgdump", dump if self.wg_up else "")
         units = sorted([A, "wg-quick@wg0.service"] + ([B] if os.path.exists(self.p("server-b.conf")) else [])
                        + (["xray.service"] if os.path.exists(self.p("xray.json")) else []) + (["vpnsync-amneziawg.service"] if os.path.exists(self.p("addons/amneziawg.conf")) else []))
@@ -694,11 +696,11 @@ class Report(unittest.TestCase):
             self.put("online", text); self.collect(T0 + 60)
         self.assertNotIn("../x", self.read("report", "state.json"))
 
-    def amnezia(self, hs, ep="203.0.113.9:4000", name="phone"):
+    def amnezia(self, hs, ep="203.0.113.9:4000", name="phone", rx=1):
         self.put("addons/amneziawg.conf", 'ID=amneziawg\nNAME="AmneziaWG"\nKIND=vpn\nUNITS="vpnsync-amneziawg.service"\n')
         os.makedirs(self.p("addons/amneziawg"), exist_ok=True)
         self.put("addons/amneziawg/config.json", json.dumps({"users": [{"name": name, "public": "K"}]}))
-        self.put("awgdump", "PRIV\tPUB\t51821\t4\t40\t80\toff\nK\tPSK\t%s\t10.66.0.2/32\t%d\t1\t1\t25\n" % (ep, hs))
+        self.put("awgdump", "PRIV\tPUB\t51821\t4\t40\t80\toff\nK\tPSK\t%s\t10.66.0.2/32\t%d\t%d\t1\t25\n" % (ep, hs, rx))
 
     def test_amneziawg_is_like_wireguard(self):
         self.handshakes = {"phone": (T0 - 10, "198.51.100.7:1")}
@@ -957,6 +959,298 @@ class Report(unittest.TestCase):
         self.handshakes = {"phone": (T0 - 10, "198.51.100.7:1")}
         self.collect(T0 - 1)
         self.assertEqual(self.moved()[:2], ["reality", "wireguard"])
+
+    # ------------------------------------------------------------ places at once
+
+    HOME, AWAY, FAR = "203.0.113.7", "198.51.100.8", "192.0.2.9"
+
+    def places(self, name="phone"):
+        """(how many places, their networks, how many of them on a VPN that stays connected while paused)."""
+        for l in self.read("report", "places.tsv").splitlines():
+            f = l.split("\t")
+            if f[:2] == ["DEV", name]:
+                return int(f[2]), f[3], int(f[4])
+
+    def begin(self):
+        """The look before the first: every device is there and has sent nothing yet."""
+        for n in ("phone", "tv"):
+            self.handshakes[n] = (0, "(none)")
+        self.collect(T0 - 60)
+
+    def on_wg(self, k, addr, name="phone", sent=1000, port=4000):
+        """Minute k: the device's WireGuard endpoint is there, and it sent something since the last look."""
+        at = T0 + k * 60
+        self.rx[name] = self.rx.get(name, 1) + sent
+        self.handshakes[name] = (at - 5, "%s:%d" % (addr, port))
+        self.collect(at)
+
+    def on_reality(self, k, ips, name="phone"):
+        """Minute k: Xray's list for the device, address -> when a connection from it last began."""
+        self.put("xray.json", '{"security": "reality", "tag": "vpnsync-api-in"}')
+        self.put("online", json.dumps({name: ips}))
+        self.collect(T0 + k * 60)
+
+    def test_places_one_that_moves_is_one(self):
+        self.begin()
+        for k in range(36):
+            self.on_wg(k, (self.HOME, self.AWAY, self.FAR)[k // 12])
+            self.assertEqual(self.places()[0], 1, k)
+        self.assertEqual(self.places(), (1, "-", 1))
+        self.assertNotIn("places", self.issues(self.show(), "phone"))
+
+    def test_places_out_and_back_home_is_one(self):
+        self.begin()
+        for k in range(40):
+            self.on_wg(k, self.AWAY if 12 <= k < 20 else self.HOME)
+            self.assertEqual(self.places()[0], 1, k)
+
+    def test_places_dual_stack_is_one(self):
+        for k in range(25):
+            t = T0 + k * 60
+            self.on_reality(k, {self.HOME: t - 3, "2001:db8:1:2::5": t - 4})
+        self.assertEqual(self.places(), (1, "-", 0))
+
+    def test_places_the_same_16_is_one(self):
+        self.begin()
+        for k in range(25):
+            self.on_wg(k, "203.0.%d.7" % (k % 5))
+        self.assertEqual(self.places()[0], 1)
+
+    def test_places_the_same_32_is_one_and_another_is_two(self):
+        for k in range(25):
+            t = T0 + k * 60
+            self.on_reality(k, {"2001:db8:%x::5" % (k % 3 + 1): t - 3, "2001:db8:9::5": t - 4})
+        self.assertEqual(self.places()[0], 1)
+        for k in range(25, 50):
+            t = T0 + k * 60
+            self.on_reality(k, {"2001:db8:1::5": t - 3, "2001:db9:9::5": t - 4, self.HOME: t - 5})
+        self.assertEqual(self.places(), (2, "2001:db8:1::,2001:db9:9::", 0))          # (the larger of IPv4's and IPv6's)
+
+    def test_places_a_flipping_wireguard_endpoint_is_two(self):
+        self.begin()
+        got = []
+        for k in range(20):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+            got.append(self.places()[0])
+        # each return is a mark (HOME's from minute 2): 5 of them 10 minutes apart, for both, is minute 13
+        self.assertEqual(got.index(2), 13)
+        self.assertEqual(self.places(), (2, "198.51.100.0,203.0.113.0", 2))
+        self.assertEqual(self.issues(self.show(), "phone")["places"], ["2"])
+        self.assertIn("In use from up to 2 places at once.", self.tool("text", "phone")[1])
+
+    def test_places_go_down_again(self):
+        self.begin()
+        for k in range(20):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        got = []
+        for k in range(20, 45):
+            self.on_wg(k, self.HOME)
+            got.append(self.places()[0])
+        self.assertEqual(got[:10], [2] * 10); self.assertEqual(got[-1], 1)
+        self.assertLess(got.index(1), 22)          # (its last mark is over after 10 minutes, and it shows the highest of 10 looks)
+
+    def test_places_an_endpoint_that_sends_nothing_proves_nothing(self):
+        self.begin()
+        for k in range(25):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME, sent=0)
+        self.assertIsNone(self.places())
+
+    def test_places_amneziawg_too(self):
+        for k in range(20):
+            self.amnezia(T0 + k * 60 - 5, (self.AWAY if k % 2 else self.HOME) + ":4000", rx=k + 1); self.collect(T0 + k * 60)
+        self.assertEqual(self.places(), (2, "198.51.100.0,203.0.113.0", 2))
+
+    def test_places_openvpn_swaps_are_two(self):
+        self.begin()
+        for k in range(20):
+            self.connect(T0 + k * 60 - 30, "laptop", (self.AWAY if k % 2 else self.HOME) + ":%d" % (5000 + k))
+            self.collect(T0 + k * 60)
+        self.assertEqual(self.places("laptop"), (2, "198.51.100.0,203.0.113.0", 2))
+        i = self.issues(self.show(), "laptop")
+        self.assertEqual(i["places"], ["2"]); self.assertNotIn("shared", i)          # (the same thing, said better)
+
+    def test_places_openvpn_status_counts_while_it_grows(self):
+        def status(at, rx, src):
+            self.put("status", "TIME,x,%d\nCLIENT_LIST,laptop,%s:5000,10.8.0.2,,%d,1,x,%d,UNDEF,0,0\n" % (at, src, rx, T0 - 7200))
+        for k in range(20):
+            at = T0 + k * 60
+            status(at, 5, self.HOME); self.collect(at)
+        self.assertIsNone(self.places("laptop"))
+        for k in range(20, 25):
+            at = T0 + k * 60
+            status(at, 5 + k, self.HOME); self.collect(at)
+        self.assertEqual(self.places("laptop"), (1, "-", 1))
+
+    def test_places_an_old_log_isnt_now(self):
+        for k in range(200):                          # yesterday's connections, read at the first look
+            self.connect(T0 - 40000 + k * 60, "laptop", (self.AWAY if k % 2 else self.HOME) + ":%d" % (5000 + k))
+        self.collect()
+        self.assertIsNone(self.places("laptop"))
+
+    def test_places_two_reality_addresses_are_two(self):
+        got = []
+        for k in range(15):
+            t = T0 + k * 60
+            self.on_reality(k, {self.HOME: t - 3, self.AWAY: t - 20})
+            got.append(self.places()[0])
+        self.assertEqual(got.index(2), 10)          # (5 marks, 10 minutes from the first to the last)
+        self.assertEqual(self.places(), (2, "198.51.100.0,203.0.113.0", 0))
+
+    def test_places_old_reality_addresses_are_ignored(self):
+        for k in range(25):
+            t = T0 + k * 60
+            self.on_reality(k, {self.HOME: t - 3, self.AWAY: T0 - 3, self.FAR: t - 91})          # (one lingers from long ago, one is over 90 s back)
+        self.assertEqual(self.places()[0], 1)
+        self.assertNotIn("192.0.2.0", self.read("report", "places.json"))
+
+    def test_places_no_answer_is_never_two(self):
+        self.begin()
+        for k in range(9):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        self.wg_up = False
+        for k in range(9, 30):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+            self.assertEqual((self.places() or (0,))[0] < 2, True, k)
+        for k in range(30, 32):
+            self.on_reality(k, {self.HOME: T0 + k * 60})
+        self.put("online", "null")
+        for k in range(32, 50):
+            self.collect(T0 + k * 60)
+            self.assertLess((self.places() or (0,))[0], 2)
+
+    def test_places_a_device_that_comes_through_another_server_is_left_out(self):
+        self.put("second.tsv", "phone\tosaka\t198.51.100.8\t51820\t1\n")
+        self.begin()
+        for k in range(20):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        self.assertIsNone(self.places())
+
+    def test_places_a_clock_that_jumps_back_empties_them(self):
+        self.begin()
+        for k in range(20):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        self.collect(T0 - 86400)
+        self.assertEqual(self.read("report", "places.tsv"), "AT\t%d\n" % (T0 - 86400))
+        self.assertNotIn("203.0.113", self.read("report", "places.json"))
+
+    def test_places_survive_a_restart_but_not_a_long_silence(self):
+        self.begin()
+        for k in range(12):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        self.put("boot", "boot-2"); self.rx.clear()
+        for k in range(12, 16):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        self.assertEqual(self.places()[0], 2)
+        self.collect(T0 + 3600)
+        self.assertIsNone(self.places())
+
+    def test_places_on_a_full_disk_the_old_files_stay(self):
+        import resource
+        self.begin()
+        for k in range(16):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        was = self.read("report", "places.tsv"), self.read("report", "places.json")
+        self.now += 60; self.rx["phone"] += 5
+        self.put("wgdump", self.read("wgdump").replace("\t%d\t1\t25" % (self.rx["phone"] - 5), "\t%d\t1\t25" % self.rx["phone"]))
+        subprocess.run([sys.executable, TOOL, "collect"], env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (0, resource.RLIM_INFINITY)))
+        self.assertEqual((self.read("report", "places.tsv"), self.read("report", "places.json")), was)
+
+    def test_places_a_broken_file_starts_over(self):
+        self.collect()
+        for bad in ("null", "[]", "{", '{"last": "x"}', '{"last": 1, "seen": {"phone": [[1, 2]]}}', '{"last": 1, "seen": {"phone": 5}}', '{"last": 1, "looks": 7, "people": []}'):
+            self.put("report/places.json", bad)
+            self.on_wg((self.now - T0) // 60 + 1, self.HOME)
+            self.assertEqual(self.read("report", "places.tsv").splitlines()[0], "AT\t%d" % self.now, bad)
+
+    def person(self, who="Ann"):
+        for l in self.read("report", "places.tsv").splitlines():
+            f = l.split("\t")
+            if f[:2] == ["PERSON", who]:
+                return int(f[2]), int(f[3])
+
+    def test_places_a_persons_devices(self):
+        self.put("usage/people.tsv", "phone\tAnn\ntv\tAnn\nlaptop\tBob\n")
+        self.begin()
+        def look(k, *names):
+            for n in names:
+                self.rx[n] = self.rx.get(n, 1) + 10
+                self.handshakes[n] = (T0 + k * 60 - 5, self.HOME + ":4000")
+            self.collect(T0 + k * 60)
+        for k in range(9):
+            look(k, "phone", "tv")
+            self.assertEqual(self.person()[0], 0, k)          # (not yet 10 looks in a row; the first one was empty)
+        look(9, "phone", "tv")
+        self.assertEqual(self.person(), (2, 2)); self.assertIsNone(self.person("Bob"))
+        look(10, "phone"); look(11, "phone"); self.assertEqual(self.person(), (2, 2))          # (in one of the last three looks)
+        look(12, "phone"); self.assertEqual(self.person(), (1, 2))          # one look with fewer: not over any more. What stays is the highest
+        for k in range(13, 22): look(k, "phone")
+        self.assertEqual(self.person(), (1, 1))
+
+    def test_places_a_person_whose_device_is_in_two_places(self):
+        self.put("usage/people.tsv", "phone\tAnn\ntv\tAnn\n")
+        self.begin()
+        for k in range(30):
+            self.rx["tv"] = self.rx.get("tv", 1) + 10; self.handshakes["tv"] = (T0 + k * 60 - 5, self.HOME + ":1")
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        self.assertEqual(self.person(), (3, 3))
+        self.collect(T0 + 30 * 60 + 600)          # a gap: 10 looks in a row begin again
+        self.assertIn(self.person(), (None, (0, 0)))
+
+    def test_places_only_networks_are_kept(self):
+        self.begin()
+        for k in range(20):
+            t = T0 + k * 60
+            self.connect(t - 30, "laptop", (self.AWAY if k % 2 else self.HOME) + ":%d" % (5000 + k))
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        for k in range(20, 40):
+            self.on_reality(k, {self.HOME: T0 + k * 60, "2001:db8:1:2::5": T0 + k * 60})
+        for f in os.listdir(self.p("report")):
+            if f.startswith("places") or f.startswith("day-"):
+                text = self.read("report", f)
+                for a in (self.HOME, self.AWAY, "2001:db8:1:2"):
+                    self.assertNotIn(a, text, f)
+                self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.p("report"), f)).st_mode), 0o600)
+
+    def test_places_forgotten_with_the_device(self):
+        self.put("usage/people.tsv", "phone\tAnn\ntv\tAnn\n")
+        self.begin()
+        for k in range(20):
+            self.rx["tv"] = self.rx.get("tv", 1) + 10; self.handshakes["tv"] = (T0 + k * 60 - 5, self.HOME + ":1")
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        at = self.read("report", "places.tsv").splitlines()[0]
+        self.put("usage/people.tsv", "tv\tBob\n")          # (vpn-usage forgets it first)
+        self.now += 20
+        self.assertEqual(self.tool("forget", "phone")[0], 0)
+        self.assertIsNone(self.places()); self.assertEqual(self.places("tv")[0], 1)
+        for f in ("places.tsv", "places.json"):
+            self.assertNotIn("phone", self.read("report", f)); self.assertNotIn("Ann", self.read("report", f))
+        self.assertEqual(self.read("report", "places.tsv").splitlines()[0], at)
+        self.assertNotIn("places", self.issues(self.show(), "phone"))
+
+    def test_places_in_the_report_are_the_most_in_its_time(self):
+        self.known("phone"); self.known("tv")
+        self.events((T0 - 30 * 3600, "places", "phone", 5), (T0 - 20 * 3600, "places", "phone", 3), (T0 - 600, "places", "phone", 2), (T0 - 60, "places", "tv", "x"))
+        rows = self.show()
+        self.assertEqual(self.issues(rows, "phone")["places"], ["3"]); self.assertNotIn("places", self.issues(rows, "tv"))
+        self.assertEqual(self.issues(self.show(1), "phone")["places"], ["2"]); self.assertEqual(self.issues(self.show(48), "phone")["places"], ["5"])
+
+    def test_places_are_noted_once_an_hour(self):
+        self.begin()
+        for k in range(90):
+            self.on_wg(k, self.AWAY if k % 2 else self.HOME)
+        lines = [l for f in os.listdir(self.p("report")) if f.startswith("day-") for l in self.read("report", f).splitlines() if "\tplaces\t" in l]
+        self.assertEqual([l.split("\t")[1:] for l in lines], [["places", "phone", "2"]] * 2)
+
+    def test_a_pause_for_places(self):
+        self.collect()
+        self.log(T0 + 5, "laptop paused: places (3 at once, 2 allowed)", None, SYSLOG_IDENTIFIER="vpn-usage")
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual(self.issues(rows, "laptop")["paused"], ["places"]); self.assertEqual(self.dev(rows, "laptop")["verdict"], "paused")
+        self.assertIn("It was paused (in use from too many places).", self.tool("text", "laptop")[1])
+        self.log(T0 + 65, "laptop has internet again: its pause for places is over", None, SYSLOG_IDENTIFIER="vpn-usage")
+        self.collect(T0 + 120); self.assertNotEqual(self.dev(self.show(), "laptop")["verdict"], "paused")
 
 
 if __name__ == "__main__":
