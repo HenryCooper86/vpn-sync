@@ -1094,6 +1094,9 @@ struct DeviceRow: View {
                 } else {
                     UsageLine(name: device.name)
                 }
+                if let inUse = m.usage?.inUse[device.name] {
+                    Text(inUse.label).font(.caption).foregroundStyle(.orange).lineLimit(1)
+                }
                 if let p = m.pauseInfo(device.name) {
                     HStack(spacing: 8) {
                         Text(p.label).font(.caption).foregroundStyle(.orange).lineLimit(1)
@@ -1206,6 +1209,7 @@ struct DeviceRow: View {
                     LimitMenuItems(m: m, server: m.server, name: device.name)
                     Button("Speed Cap…") { m.open(.cap, device.name) }
                     Button("Internet Hours…") { m.open(.hours, device.name) }
+                    Button("Places at Once…") { m.open(.places, device.name) }
                     Button("Choose Sites…") { m.open(.sites, device.name) }
                     Button("Two Servers in a Row…") { m.open(.two, device.name) }
                     if device.wg != nil { Button("Send to TV…") { m.open(.tv, device.name) } }

@@ -5968,7 +5968,7 @@ class Taken(CLI_):
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "places", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
         '"ports", "open"': "compared with the first words of a command, for a shared firewall's question",
         '"server", "install"': "compared with the first words of a command, for a shared firewall's question",
@@ -6068,7 +6068,6 @@ class MacApp(unittest.TestCase):
         "traffic": (r"struct Sparkline", "the charts, from the same snapshots"),
         "show": (r"NSWorkspace\.shared\.(open|activateFileViewerSelecting)", "QR codes, links and Show in Finder on each device"),
         "limits": (r'\["usage", s, "--raw"\]', "Settings → Limits, from vpn-sync usage"),
-        "places": (None, "not yet: Places at Once… comes with the apps' part of this release"),
     }
     # An option the app never passes: what it has in its place, or None and why.
     OPTIONS = {

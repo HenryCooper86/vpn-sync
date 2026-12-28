@@ -54,6 +54,7 @@ struct ReportIssue: Equatable, Identifiable {
         case "expired": return String(localized: "Its OpenVPN certificate has expired; it was refused \(reportTimes(n)).")
         case "cert": return String(localized: "Its OpenVPN certificate was refused \(reportTimes(n)).")
         case "shared": return String(localized: "The same profile may be in use on two devices: they replaced each other \(n) times.")
+        case "places": return String(localized: "In use from up to \(values.first ?? "") places at once.")
         case "loop":
             let d = Date(timeIntervalSince1970: TimeInterval(values[safe: 1] ?? "") ?? 0).formatted(date: .omitted, time: .shortened)
             return String(localized: "It was stuck reconnecting: \(n) connections lasted under a minute, and it was back within a minute (last at \(d)).")
@@ -75,6 +76,7 @@ struct ReportIssue: Equatable, Identifiable {
             case "expired": return String(localized: "It was paused after its last day.")
             case "hours": return String(localized: "It was outside its internet hours.")
             case "overage": return String(localized: "It was paused near the server's data allowance.")
+            case "places": return String(localized: "It was paused for being in use from too many places.")
             default: return String(localized: "It was paused by hand.")
             }
         case "notrecording":
@@ -108,6 +110,7 @@ struct ReportIssue: Equatable, Identifiable {
         switch code {
         case "revoked", "expired", "cert": return String(localized: "Remove the device and add it again for a new profile.")
         case "shared": return String(localized: "Give each device its own profile.")
+        case "places": return String(localized: "If you didn't share it, replace its keys. Otherwise give each device its own profile.")
         case "handshake", "cuts": return String(localized: "Try another VPN on that network, or OpenVPN's second port.")
         case "moved": return String(localized: "Nothing to do while it works. If other devices move off the same VPN, it's blocked on their networks: offer them another one.")
         case "svcdown", "svcfail": return String(localized: "Restart it from the services bar.")

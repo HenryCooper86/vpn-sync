@@ -1,6 +1,6 @@
 // Shared by the Mac and iPhone apps (Foundation only).
 // Data usage, limits, last days and pauses as each server reports them (vpn-usage: USAGEAT / USAGE /
-// LIMIT / EXPIRY / PAUSED lines), and the limit events that follow from two reports.
+// LIMIT / EXPIRY / PAUSED / PLACES / PPLACES / INUSE lines), and the limit events that follow from two reports.
 import Foundation
 
 /// The early-warning level in percent (Settings → Limits); 0 turns it off.
@@ -41,7 +41,7 @@ struct UsageLimit: Equatable {
     }
 }
 struct PauseInfo: Equatable {
-    var reason: String            // manual, daily, monthly, expired, hours, overage
+    var reason: String            // manual, daily, monthly, expired, places, hours, overage
     var since: String             // yyyy-mm-dd
     var person: String? = nil     // the pause is the person's, not only this device's
     var label: String {
@@ -51,11 +51,13 @@ struct PauseInfo: Equatable {
             case "monthly": return String(localized: "Paused: \(p)'s monthly limit is reached. Back on the 1st.")
             case "expired": return String(localized: "Expired with \(p)'s last day. Change it to bring it back.")
             case "overage": return String(localized: "Paused: the server is near its monthly data allowance. Back when the next month starts.")
+            case "places": return String(localized: "Paused with \(p)'s devices: too many in use at once. Turn the VPN off on one.")
             default: return String(localized: "Paused with \(p)'s devices")
             }
         }
         return switch reason {
         case "hours": String(localized: "Outside its internet hours")
+        case "places": String(localized: "Paused: in use from too many places. Back by itself later.")
         case "daily": String(localized: "Paused: daily limit reached. Back at midnight.")
         case "monthly": String(localized: "Paused: monthly limit reached. Back on the 1st.")
         case "expired": String(localized: "Expired. Change its last day to bring it back.")
@@ -170,6 +172,9 @@ struct UsageEvent: Identifiable, Equatable {
                 case "monthly":
                     add(n, .paused, String(localized: "was paused at its monthly limit"),
                         String(localized: "\(formatBytes(pu.month)) this month, back on the 1st"))
+                case "places":
+                    add(n, .paused, String(localized: "was paused: in use from too many places"),
+                        String(localized: "back by itself later"))
                 case "overage":
                     add(n, .paused, String(localized: "was paused near the server's data allowance"),
                         String(localized: "back when the next month starts"))
@@ -177,9 +182,10 @@ struct UsageEvent: Identifiable, Equatable {
                     add(n, .paused, String(localized: "was paused by you"), String(localized: "stays connected, no internet"))
                 }
             } else if let op, np == nil {
-                let lifted = (op.reason == "daily" && !sameDay) || ((op.reason == "monthly" || op.reason == "overage") && !sameMonth) || op.reason == "hours"
+                let lifted = (op.reason == "daily" && !sameDay) || ((op.reason == "monthly" || op.reason == "overage") && !sameMonth) || op.reason == "hours" || op.reason == "places"
                 let resumedDetail: String
                 if op.reason == "hours" { resumedDetail = String(localized: "its internet hours began") }
+                else if op.reason == "places" { resumedDetail = "" }
                 else if lifted { resumedDetail = op.reason == "daily" ? String(localized: "a new day started") : String(localized: "a new month started") }
                 else if op.reason == "manual" || op.reason == "overage" { resumedDetail = "" }
                 else { resumedDetail = op.reason == "daily" ? String(localized: "won't be paused again today") : String(localized: "won't be paused again this month") }
@@ -204,6 +210,9 @@ struct UsageState: Equatable {
     var labels: [String: String] = [:]           // device -> the name shown for it
     var caps: [String: SpeedCap] = [:]
     var hours: [String: InternetHours] = [:]
+    var places: [String: PlacesLimit] = [:]
+    var personPlaces: [String: PlacesLimit] = [:]
+    var inUse: [String: InUse] = [:]             // only devices in use from two places or more
     /// VPNs on this server whose data isn't in any of these numbers (reality, or an add-on).
     var uncounted: [String] = []
     /// Today's hourly VPN traffic buckets (0...23), from HOUR lines in vpn-usage.
@@ -362,6 +371,12 @@ struct UsageState: Equatable {
             caps[f[1]] = SpeedCap(down: Int(n(2)), up: Int(n(3)))
         case "HOURS" where f.count >= 3:
             if let h = InternetHours(spec: f[2]) { hours[f[1]] = h }
+        case "PLACES" where f.count >= 4:
+            if n(2) > 0 { places[f[1]] = PlacesLimit(max: Int(n(2)), pauses: f[3] == "pause") }
+        case "PPLACES" where f.count >= 4:
+            if n(2) > 0 { personPlaces[f[1]] = PlacesLimit(max: Int(n(2)), pauses: f[3] == "pause") }
+        case "INUSE" where f.count >= 4:
+            if n(2) >= 2 { inUse[f[1]] = InUse(count: Int(n(2)), networks: f[3].split(separator: ",").map(String.init)) }
         case "UNCOUNTED" where f.count >= 2:
             uncounted.append(f[1])
         case "HOUR" where f.count >= 4:
