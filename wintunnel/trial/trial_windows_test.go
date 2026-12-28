@@ -30,7 +30,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -70,7 +70,9 @@ func serve(keys []string) { // its own key, the other's, the shared one, the por
 	inside := netip.MustParseAddr("10.66.0.1")
 	tn, stack, err := netstack.CreateNetTUN([]netip.Addr{inside, netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("fd66::1")}, nil, 1380)
 	check(err)
-	d := device.NewDevice(tn, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, "server: "))
+	// (not the default way of receiving on Windows: that one stops for good after some errors, and a client that is ended by force
+	// makes them)
+	d := device.NewDevice(tn, conn.NewStdNetBind(), device.NewLogger(device.LogLevelVerbose, "server: "))
 	check(d.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%s\npublic_key=%s\npreshared_key=%s\nallowed_ip=10.66.0.2/32\nallowed_ip=fd66::2/128\n", keys[0], keys[3], keys[1], keys[2])))
 	check(d.Up())
 	names, err := stack.ListenUDP(&net.UDPAddr{Port: 53})
@@ -251,7 +253,7 @@ func pageIn(url string, most time.Duration) string {
 }
 
 // named: a page by its name, which only the VPN's name server knows, as soon as it's up; and that server itself is asked.
-func named(t *testing.T) {
+func named(t *testing.T, told func()) {
 	t.Helper()
 	at := time.Now()
 	got := pageIn(fmt.Sprintf("http://a%d.example/", at.UnixNano()), 12*time.Second)
@@ -268,6 +270,7 @@ func named(t *testing.T) {
 	}
 	is(t, "  the VPN's name server, asked directly", said, "true <nil>")
 	if !is(t, fmt.Sprintf("  a page by its name, at once (%.2f s)", took.Seconds()), fmt.Sprint(got, " ", took < 2*time.Second), "inside true") {
+		told()
 		out, _ := admin("powershell", "-NoProfile", "-Command", "Get-DnsClientServerAddress | Format-Table -AutoSize | Out-String -Width 200; Get-NetIPInterface | Format-Table ifIndex,InterfaceAlias,AddressFamily,InterfaceMetric,ConnectionState -AutoSize | Out-String -Width 200; Get-DnsClientNrptPolicy | Out-String; Get-Date -Format o; (Measure-Command { Resolve-DnsName b1.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b2.example -Server 10.66.0.1 -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b3.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds")
 		t.Log(out)
 	}
@@ -451,7 +454,10 @@ func Test(t *testing.T) {
 	}
 	port := free.LocalAddr().(*net.UDPAddr).Port
 	free.Close()
-	var said atomic.Int32
+	var said struct {
+		sync.Mutex
+		lines []string
+	}
 	startServer := func() *exec.Cmd {
 		c := exec.Command(os.Args[0])
 		c.Env = append(os.Environ(), "TRIAL_SERVER="+hexKey(server.Bytes())+","+hexKey(client.PublicKey().Bytes())+","+hexKey(shared)+","+fmt.Sprint(port))
@@ -460,14 +466,16 @@ func Test(t *testing.T) {
 			t.Fatal(err)
 		}
 		l := bufio.NewScanner(p)
-		if !l.Scan() || l.Text() != "ready" {
-			t.Fatalf("the server: %s", l.Text())
+		for l.Scan() && l.Text() != "ready" {
+		}
+		if l.Text() != "ready" {
+			t.Fatalf("the server ended: %s", l.Text())
 		}
 		go func() { // (one whose words nobody reads stops at some point)
 			for l.Scan() {
-				if n := said.Add(1); n <= 20 {
-					fmt.Println("     the server says:", l.Text())
-				}
+				said.Lock()
+				said.lines = append(said.lines, l.Text())
+				said.Unlock()
 			}
 		}()
 		return c
@@ -575,6 +583,9 @@ func Test(t *testing.T) {
 			out = out[len(out)-9000:]
 		}
 		t.Log("---- the service's log\n" + out)
+		said.Lock()
+		t.Log("---- the server's\n" + strings.Join(said.lines[max(0, len(said.lines)-40):], "\n"))
+		said.Unlock()
 	}
 	up := func(name, profile string, flags ...string) bool {
 		t.Helper()
@@ -607,7 +618,7 @@ func Test(t *testing.T) {
 			return
 		}
 		tunnelled = true
-		named(t)
+		named(t, told)
 		is(t, "  status", a.says(t, "state", "block", "start", "peer"), "state=on block=no start=no peer="+b64(server.PublicKey().Bytes()))
 		m := a.status(t)
 		page("http://198.51.100.7/")
@@ -643,7 +654,7 @@ func Test(t *testing.T) {
 	blocked(t, "connected, with the block", func() {
 		up("connect --block, with a profile for IPv4 only", four, "--block")
 		is(t, "  the page through the tunnel", page("http://198.51.100.7/"), "inside")
-		named(t)
+		named(t, told)
 		is(t, "  nothing gets out past it", around(), "")
 		is(t, "  IPv6 doesn't either", way6(), "the tunnel")
 		is(t, "  status", a.says(t, "state", "block"), "state=on block=yes")
@@ -691,7 +702,7 @@ func Test(t *testing.T) {
 	is(t, "start on, with nothing connected", last(a.as(t, "", exe, "start", "on")), "14,vpn-sync-tunnel: nothing is connected")
 	within(t, 45, "start on and off", func() {
 		up("connect, by the server's name", byName)
-		named(t)
+		named(t, told)
 		is(t, "  start on", outcome(a.as(t, "", exe, "start", "on"))+" "+a.says(t, "state", "start"), "0,START\ton state=on start=yes")
 		is(t, "  start off", outcome(a.as(t, "", exe, "start", "off"))+" "+a.says(t, "state", "start"), "0,START\toff state=on start=no")
 		is(t, "  start on again", outcome(a.as(t, "", exe, "start", "on")), "0,START\ton")
@@ -783,7 +794,7 @@ func Test(t *testing.T) {
 	for i := range 3 {
 		within(t, 45, fmt.Sprintf("time %d, without the block", i+1), func() {
 			if up(fmt.Sprintf("connect, time %d", i+1), good) {
-				named(t)
+				named(t, told)
 			}
 			down("  disconnect")
 		})
