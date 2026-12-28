@@ -25,7 +25,8 @@ your own servers. There are three kinds of machines:
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
   AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync can
   also connect with it: the app fetches its own WireGuard profile over SSH and brings the tunnel up with WireGuard's
-  library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)).
+  library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)). A Linux computer that has the app can too, with
+  the kernel's WireGuard ([below](#what-runs-as-root-on-a-linux-computer)).
 
 ```mermaid
 flowchart LR
@@ -90,6 +91,29 @@ own `~/.config/vpn-sync/known_hosts` with `StrictHostKeyChecking=yes`, and one s
 minutes (`ControlMaster`). To find a server it tries, in order, its private IP through another server when it is set
 up behind one (`JUMP`, an SSH `-W` hop), the last IP it saw, the configured address, the cloud provider's idea
 of the address, and the VPN tunnel addresses; at each address the usual SSH port first, then the second one.
+
+### What runs as root on a Linux computer
+
+The Linux app runs as you. To connect the computer itself it needs root, for which there is one helper, `vpn-sync-link`
+(`multiplatform/desktopApp/linux/link/`). The `.deb` and `.rpm` bring it; the app from the `.tar.gz` installs it with your password.
+
+| File | What it is |
+|---|---|
+| `/usr/lib/vpn-sync-link/vpn-sync-link` | the helper: `up`, `down`, `start on\|off`, `trust on\|off`, `network`, `boot`, `remove`, all as root; `here` (which network this is) needs none |
+| `/usr/share/polkit-1/actions/local.vpnsync.link.policy` | who may run it with `pkexec`: the person at the screen without a question, others with an administrator's password |
+| `vpn-sync-link-block.service`, `vpn-sync-link.service` | the block before there's a network, then the tunnel; enabled only while **Connect when this computer starts** is on and it's connected |
+| `90-vpn-sync-link`, among NetworkManager's dispatcher scripts | run by NetworkManager as root when a network comes or goes; it starts `network` and passes nothing on |
+| `/var/lib/vpn-sync-link/` | root only: the profile, the options, the server's last address, the trusted Wi-Fi names |
+| `/run/vpn-sync-link/status` | for everyone: how it's connected, no secrets |
+
+- **It trusts nothing it's given.** Any program of yours could call it, so it reads the profile against a short list of keys, checks
+  each value and writes a new one: a `PostUp` line would be a command as root, and is refused. Wi-Fi names, which anyone nearby can choose,
+  come and are kept in hex and are only compared.
+- **The tunnel** is a connection of NetworkManager's, kept in `/run`, or `wg-quick`'s where NetworkManager doesn't run. NetworkManager
+  brings it back when networking was off; `wg-quick`'s routing rules are marked so that systemd-networkd leaves them alone.
+- **The block** is a table of its own in nftables (`inet vpn_sync_link`). It lets out the tunnel, its own packets to the server,
+  DHCP and finding the router, and is there from `up` to `down`, whatever becomes of the tunnel or the app.
+- `down` works without a network and without the server, and leaves routes, rules, firewall and names as they were.
 
 **What the tools print** is a small line protocol: one record per line, tab-separated, an upper-case word first.
 For example `vpn-update status` prints, among other lines,
@@ -242,6 +266,8 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
 
 - **The apps lock:** Touch ID or the password on the Mac, Face ID on the iPhone, the biometric prompt on Android, Windows
   Hello on Windows. The TV asks for its PIN before a change.
+- **A Linux computer that connects by itself** keeps its WireGuard profile where the app keeps its SSH keys, and while it's connected
+  (or is to connect by itself) once more in `/var/lib/vpn-sync-link`, for root only.
 - **A TV** keeps its own profile, and the SSH keys of the servers sent to it, in private app storage, wrapped by the
   Android Keystore; it gets no cloud keys.
 - **Host keys are pinned** when a server is added, and a changed key stops every connection until you trust the

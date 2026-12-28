@@ -2,9 +2,9 @@
 
 One app for Android phones and tablets, Windows and Linux desktops, built from one Kotlin codebase with Compose
 Multiplatform. It does what the iPhone app does (see [ios-app.md](ios-app.md)): it talks to each server over SSH
-itself and runs the same server tools, so no Mac is needed once a server is set up. On Android it also connects the
-phone itself, with WireGuard (see [Connecting this phone](#connecting-this-phone)). Everything else, and on Windows and
-Linux WireGuard too, stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
+itself and runs the same server tools, so no Mac is needed once a server is set up. On Android and
+Linux it also connects the device it's on, with WireGuard (see [Connecting this phone](#connecting-this-phone) and
+[Connecting this computer](#connecting-this-computer)). Everything else, and on Windows WireGuard too, stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
 
 ## Scope
 
@@ -59,7 +59,7 @@ has its notification while it's on).
 
 ## Connecting this phone
 
-Android only so far. A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches
+A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches
 that device's WireGuard profile over SSH and connects with WireGuard's own library (`androidMain/link/WireGuardTunnel.kt`,
 also the TV's). The model is shared and tested without a phone (`link/`): what is wanted against what is up
 (`LinkModel.kt`), this device's profiles (`ThisDevice.kt`), the apps (`AppChoice.kt`, `LinkProfile.kt`) and trusted Wi-Fi
@@ -74,6 +74,29 @@ Permissions beyond the rest of the app: to be the VPN (Android asks), a notifica
 precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type
 when it is started from the open app, so after a restart the name isn't known until the app is opened, and an unknown
 Wi-Fi is untrusted.
+
+## Connecting this computer
+
+Linux only so far. The card, the sheet and the model are the phone's; the engine is `desktopMain/link/LinuxLink.kt`. It runs one
+helper as root, `vpn-sync-link` (bash, `desktopApp/linux/link/`), through `pkexec` and a polkit action of its own: the person at the
+screen isn't asked, anyone else needs an administrator's password. What the helper is, keeps and refuses is in
+[architecture.md](architecture.md#what-runs-as-root-on-a-linux-computer). The app gives it the profile on its input and
+reads the rest without root: `/sys/class/net/vpnsync`, `/run/vpn-sync-link/status`, and `vpn-sync-link here` for which network
+this is.
+
+The tunnel and the block outlive the app, so at its start, and every 3 seconds, it looks at what is there and shows it
+(`LinuxDevice.look`). When the server last answered is when the received bytes last rose: the kernel counts handshakes among
+them. A tunnel that is gone together with its status was taken down on purpose (a trusted Wi-Fi, or a command), and nothing is
+said about it.
+
+Trusted Wi-Fi (`LinuxAway.kt`) is the helper's work, since it goes on with the app closed: NetworkManager runs a small script when
+the network is another. The app only hands over the names and the profile, and acts itself at the moment the choice changes. The
+decision is written twice, `awayDecision` in `Away.kt` and `decide` in the helper; `LinuxLinkTest` runs both on the same cases.
+Names travel and are kept in hex, as NetworkManager gives them. As on Android, it acts once on each network, and what blocks
+the internet keeps the connection on a trusted Wi-Fi too.
+
+A copy from the `.tar.gz` carries the helper's files and installs them with one `pkexec` (`LinuxLink.ask`), again when an update
+brings others; what a package installed is never touched.
 
 ## Getting servers in
 
@@ -284,6 +307,8 @@ servers, ported, with no network: for pictures and for the UI tests.
   cases of `tests/test_shared.swift` and `tests/test_ios.swift` ported), the `.vpnsync` format both ways (a file
   the Swift code wrote opens here, and one written here opens in Swift), host key pinning and jump connections
   against a local `sshd` in a container.
+- The Linux computer's connection: `LinuxLinkTest` with a script standing in for `pkexec` and the helper; the helper itself in
+  `tests/server/test_link.sh`, in containers with and without NetworkManager.
 - A UI test on the desktop in demo mode that opens every screen.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.

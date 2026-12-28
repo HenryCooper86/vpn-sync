@@ -17,7 +17,7 @@ VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一�
 
 - **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。把服务器发送给 Android TV 之后，电视也能管理它们。
 - **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
-- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。
+- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）。
 
 ```mermaid
 flowchart LR
@@ -71,6 +71,24 @@ flowchart LR
 **手机和桌面应用自己使用 SSH。** iPhone 应用（swift-nio-ssh）和 Android/Windows/Linux 应用（sshj）登录服务器，以 `sudo -n /usr/local/sbin/<tool>` 直接运行工具（以 root 登录时不加 sudo）。服务器设置好之后不再需要 Mac；Mac 通过一个加密文件把它的服务器交给 iPhone（`vpn-sync iphone`）。
 
 **命令**用 OpenSSH 登录：只用密钥（`BatchMode`、`IdentitiesOnly`），服务器的主机密钥固定在它自己的 `~/.config/vpn-sync/known_hosts` 里，并设置 `StrictHostKeyChecking=yes`，每台服务器共用一个连接，保持两分钟（`ControlMaster`）。找服务器时，它依次尝试：服务器设在另一台后面时，经由那台连接它的内网 IP（`JUMP`，一个 SSH `-W` 跳转）；上次看到的 IP；配置的地址；云服务商给出的地址；VPN 隧道地址。每个地址都先试常用的 SSH 端口，再试第二个。
+
+### Linux 电脑上以 root 运行的部分
+
+Linux 应用以你的身份运行。要让电脑自己连接 VPN 需要 root，为此只有一个辅助程序 `vpn-sync-link`（`multiplatform/desktopApp/linux/link/`）。`.deb` 和 `.rpm` 自带它；`.tar.gz` 里的应用用你的密码安装它。
+
+| 文件 | 是什么 |
+|---|---|
+| `/usr/lib/vpn-sync-link/vpn-sync-link` | 辅助程序：`up`、`down`、`start on\|off`、`trust on\|off`、`network`、`boot`、`remove` 都以 root 运行；`here`（当前是哪个网络）不需要 |
+| `/usr/share/polkit-1/actions/local.vpnsync.link.policy` | 谁可以用 `pkexec` 运行它：坐在屏幕前的人不会被询问，其他人需要管理员密码 |
+| `vpn-sync-link-block.service`、`vpn-sync-link.service` | 先在有网络之前生效的阻止，然后是隧道；只有**这台电脑启动时自动连接**打开且处于连接状态时才启用 |
+| `90-vpn-sync-link`，在 NetworkManager 的 dispatcher 脚本里 | 网络出现或消失时由 NetworkManager 以 root 运行；它启动 `network`，不传递任何内容 |
+| `/var/lib/vpn-sync-link/` | 仅 root 可读：配置、选项、服务器上次的地址、受信任的 Wi-Fi 名称 |
+| `/run/vpn-sync-link/status` | 所有人可读：连接状态，不含机密 |
+
+- **它不信任收到的任何内容。** 你的任何程序都可以调用它，所以它按一份很短的键名列表读取配置，检查每个值，再写出一份新的：`PostUp` 行会成为以 root 运行的命令，因此会被拒绝。Wi-Fi 名称可以由附近的任何人随意取，所以以十六进制传递和保存，并且只用来比较。
+- **隧道**是 NetworkManager 的一个连接，保存在 `/run`；没有运行 NetworkManager 时由 `wg-quick` 建立。网络关闭再打开后，NetworkManager 会恢复它；`wg-quick` 的路由规则带有标记，systemd-networkd 不会动它们。
+- **阻止**是 nftables 里一张单独的表（`inet vpn_sync_link`）。它只放行隧道、隧道发往服务器的数据包、DHCP 和寻找路由器的流量，从 `up` 到 `down` 一直存在，不管隧道或应用怎样。
+- `down` 在没有网络、服务器不可用时也能用，并把路由、规则、防火墙和域名设置恢复原样。
 
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
@@ -186,6 +204,7 @@ sequenceDiagram
 | 设备的 VPN 密钥 | 在你同步到桌面的配置文件里 | 显示时从服务器读取 | 同左 | 同左 | 在每个 VPN 的配置里 |
 
 - **应用会上锁：** Mac 上用触控 ID 或密码，iPhone 上用 Face ID，Android 上用生物识别提示，Windows 上用 Windows Hello。电视在更改前会询问 PIN 码。
+- **自己连接 VPN 的 Linux 电脑**把它的 WireGuard 配置保存在应用存放 SSH 密钥的地方；连接期间（或设为自动连接时），还会在 `/var/lib/vpn-sync-link` 里另存一份，仅 root 可读。
 - **电视**把自己的配置，以及发送给它的服务器的 SSH 密钥，保存在应用的私有存储里，由 Android Keystore 加密保护；它不会拿到云密钥。
 - **主机密钥会被固定**，在添加服务器时完成；密钥变化会阻止所有连接，直到你信任新的密钥（**Fetch New Host Key…**）。iPhone 从 Mac 的导出里得到固定好的密钥；Android 和桌面应用在第一次连接时显示指纹并固定它。
 - **iPhone 导出**用口令加密（AES-GCM），口令只显示一次。从 Mac 应用导出时，只有你勾选了才带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认带上已保存的，加 `--no-key` 则不带。

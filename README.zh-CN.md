@@ -38,7 +38,7 @@
 | **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。访问家里：通过 VPN 打开家里的共享文件夹、打印机或摄像头。隐私开关：隔离设备、加密 DNS、少留日志。安全审计及安全加固。“我受到保护了吗？”检查你手上的设备。`vpn-sync doctor` 检查整套配置 |
 | **云服务器** | 在 AWS Lightsail、Hetzner Cloud、DigitalOcean、Vultr、腾讯云、阿里云和华为云上：创建服务器、启动、停止、删除、快照、防火墙端口和每月流量额度（服务商提供时），额度用完前可自动暂停设备，在 Lightsail 上还有静态 IP |
 | **iPhone 和 iPad** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri：谁在线、最快的服务器、访客通行证、暂停设备、启动或停止服务器。在 iPad 上，服务器列在侧边栏，旁边是服务器页面。有些功能只在 Mac 上，见下 |
-| **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；应用也能把服务器导出到其他设备。在 Android 上，它还能用 WireGuard 让手机自己连接 VPN。有些功能只在 Mac 上，见下 |
+| **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；应用也能把服务器导出到其他设备。在 Android 和 Linux 上，它还能用 WireGuard 让手机或电脑自己连接 VPN。有些功能只在 Mac 上，见下 |
 | **Android TV 和 Google TV** | 让电视自己用 WireGuard 连接你的 VPN：只有一个按钮，还可以在电视每次开机时重新连接。配置由你的手机或电脑发送到电视，不必用遥控器输入。电视还可以显示你的服务器，并在输入 PIN 码后管理它们：设备、限额、重启和更新。[使用方法](docs/guide.zh-CN.md#发送到电视) |
 | **只在 Mac 上**（大多也可用命令） | 创建和删除云服务器、快照和静态 IP、自动停止闲置的服务器、附加组件和端口跳跃、更改端口、IPv6、开启订阅并选择分流方式、恢复备份和定时备份、自动删除过期的访客通行证、服务器互相监视、重命名和卸载服务器、通知和菜单栏 |
 | **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出、zsh 和 bash 补全，以及浏览器中的小页面（`vpn-sync web`） |
@@ -286,11 +286,11 @@ cd vpn-sync
 
 VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 VPN 的应用来连接。发给它一个**一次性设置链接**（在设备的菜单里，或者用访客通行证）：在哪个系统上打开，页面就显示那个系统该装的应用和配置。
 
-装了 VPN Sync 的 Android 手机使用 WireGuard 时不需要其他应用：[**在这台手机上使用 VPN**](docs/guide.zh-CN.md#在-android-手机上使用-vpn)。
+装了 VPN Sync 的 Android 手机或 Linux 电脑使用 WireGuard 时不需要其他应用：[**在这台手机上使用 VPN**](docs/guide.zh-CN.md#在-android-手机上使用-vpn)、[**在这台电脑上使用 VPN**](docs/guide.zh-CN.md#在-linux-电脑上使用-vpn)。
 
 | | iPhone、iPad | 安卓 | Mac | Windows、Linux |
 |---|---|---|---|---|
-| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | VPN Sync 本身，或 WireGuard | WireGuard | WireGuard |
+| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | VPN Sync 本身，或 WireGuard | WireGuard | WireGuard；Linux 上也可用 VPN Sync 本身 |
 | **订阅地址**（Reality、Hysteria2、Shadowsocks、TUIC） | Streisand、V2Box、Shadowrocket | [Hiddify](https://hiddify.com)、V2Box | Hiddify、Streisand、V2Box | Hiddify |
 | **AmneziaWG** | [AmneziaWG](https://amnezia.org) | AmneziaWG | AmneziaWG | AmneziaVPN |
 | **OpenVPN** | [OpenVPN Connect](https://openvpn.net/client/) | OpenVPN Connect | OpenVPN Connect | OpenVPN Connect，Linux 上用 `openvpn` |
