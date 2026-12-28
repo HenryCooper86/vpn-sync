@@ -5410,6 +5410,16 @@
         }
       }
     },
+    "Another change to the connection is still going on. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接的另一项更改还在进行中。请再试一次。"
+          }
+        }
+      }
+    },
     "Another device from the same network range stayed connected, so the cause is probably on this one. Import its profile again, or try another VPN on it.": {
       "localizations": {
         "zh-Hans": {
@@ -8264,6 +8274,16 @@
         }
       }
     },
+    "Disconnect to check for blocked ports. Now the check would go through the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先断开连接，再检查端口是否被屏蔽。现在检查会经过 VPN。"
+          }
+        }
+      }
+    },
     "DNS for devices": {
       "localizations": {
         "zh-Hans": {
@@ -10550,6 +10570,16 @@
         }
       }
     },
+    "Install openresolv or systemd-resolved, then press Connect: the VPN's name server needs one of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请安装 openresolv 或 systemd-resolved，然后按“连接”：VPN 的域名服务器需要其中之一。"
+          }
+        }
+      }
+    },
     "IP or hostname": {
       "localizations": {
         "zh-Hans": {
@@ -11346,12 +11376,32 @@
         }
       }
     },
+    "It couldn't be disconnected. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法断开连接。（%@）"
+          }
+        }
+      }
+    },
     "It covers the app, and encrypts nothing: the vpn-sync command and the files in ~/.config/vpn-sync aren't behind it.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "它只保护这个应用，并不加密任何东西：vpn-sync 命令和 ~/.config/vpn-sync 中的文件不受它保护。"
+          }
+        }
+      }
+    },
+    "It doesn't cover containers and virtual machines.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它不涵盖容器和虚拟机。"
           }
         }
       }
@@ -14844,6 +14894,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚未开启任何一项"
+          }
+        }
+      }
+    },
+    "Nothing leaves this computer outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你断开连接之前，这台电脑上的任何流量都不会绕过 VPN 发出。"
           }
         }
       }
@@ -19001,6 +19061,16 @@
         }
       }
     },
+    "Something this computer needs to connect is missing. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑缺少连接所需的东西。（%@）"
+          }
+        }
+      }
+    },
     "SSH Port": {
       "localizations": {
         "zh-Hans": {
@@ -21799,12 +21869,142 @@
         }
       }
     },
+    "The connection couldn't be started. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始连接。（%@）"
+          }
+        }
+      }
+    },
     "The devices on it need their new profile. Until they have it, their standard one keeps working.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "使用它的设备需要新的配置文件。在此之前，它们的标准配置文件仍然可用。"
+          }
+        }
+      }
+    },
+    "The part that connects couldn't be installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安装负责连接的组件。"
+          }
+        }
+      }
+    },
+    "The part that connects doesn't understand this version of VPN Sync. Update VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件无法识别这个版本的 VPN Sync。请更新 VPN Sync。"
+          }
+        }
+      }
+    },
+    "The part that connects isn't installed. Press Connect to install it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件尚未安装。按“连接”来安装。"
+          }
+        }
+      }
+    },
+    "The VPN didn't come up. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 没有连上。（%@）"
+          }
+        }
+      }
+    },
+    "The VPN didn't come up. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 没有连上。请再试一次。"
+          }
+        }
+      }
+    },
+    "This computer can't block the internet without the VPN. Install nftables, or switch the block off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑无法在没有 VPN 时阻止上网。请安装 nftables，或关闭阻止开关。"
+          }
+        }
+      }
+    },
+    "This computer can't use this profile. Get its profile again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑无法使用这个配置文件。请重新获取。"
+          }
+        }
+      }
+    },
+    "This computer didn't give permission to connect. An administrator's password may be needed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑没有允许连接。可能需要管理员密码。"
+          }
+        }
+      }
+    },
+    "This computer has neither NetworkManager nor wg-quick. Install wireguard-tools, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑既没有 NetworkManager，也没有 wg-quick。请安装 wireguard-tools，然后按“连接”。"
+          }
+        }
+      }
+    },
+    "This computer has no pkexec, which VPN Sync needs to connect. Install polkit, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑没有 pkexec，VPN Sync 需要它才能连接。请安装 polkit，然后按“连接”。"
+          }
+        }
+      }
+    },
+    "This computer's system has no WireGuard.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑的系统不支持 WireGuard。"
+          }
+        }
+      }
+    },
+    "This copy of VPN Sync doesn't have the part that connects. Install VPN Sync from its .deb, .rpm or .tar.gz.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 VPN Sync 副本不带负责连接的组件。请用 .deb、.rpm 或 .tar.gz 安装 VPN Sync。"
           }
         }
       }
@@ -26996,6 +27196,16 @@
         }
       }
     },
+    "While you're connected, nothing leaves this computer outside the VPN. Printers and other devices at home can't be reached either.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接期间，这台电脑上的任何流量都不会绕过 VPN 发出。家里的打印机和其他设备也无法访问。"
+          }
+        }
+      }
+    },
     "Who can reach them": {
       "localizations": {
         "zh-Hans": {
@@ -27546,6 +27756,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "你自己的"
+          }
+        }
+      }
+    },
+    "Your password is needed once to install the part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要输入一次密码来安装负责连接的组件。"
+          }
+        }
+      }
+    },
+    "Your password is needed once to update the part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要输入一次密码来更新负责连接的组件。"
           }
         }
       }

@@ -45,6 +45,7 @@ import local.vpnsync.link.ThisDevice
 import local.vpnsync.model.formatBytes
 import local.vpnsync.model.formatLasted
 import local.vpnsync.model.joinNames
+import local.vpnsync.model.sentences
 import local.vpnsync.store.Store
 import local.vpnsync.store.said
 import local.vpnsync.tr
@@ -150,7 +151,14 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
 }
 
 /** What else there is to say about how it is: why it's off though it was wanted, or what no answer means. */
-private fun sentence(store: Store, t: ThisDevice, server: String): String? = when (t.note) {
+private fun sentence(store: Store, t: ThisDevice, server: String): String? {
+    val own = t.detail
+    // (what was there stayed: said with what went wrong)
+    if (own != null && t.on && t.blocks) return sentences(own, tr("Nothing leaves this computer outside the VPN until you disconnect."))
+    return own ?: usual(store, t, server)
+}
+
+private fun usual(store: Store, t: ThisDevice, server: String): String? = when (t.note) {
     LinkNote.NotAllowed -> if (store.phone) tr("Android didn't let VPN Sync connect. Press Connect and say yes to its question.")
         else tr("VPN Sync wasn't allowed to connect. Press Connect and allow it.")
     LinkNote.NoName -> if (store.phone) tr("The server's name wasn't found. Is this phone online?") else tr("The server's name wasn't found. Is this computer online?")
@@ -320,6 +328,7 @@ private fun ThisDeviceContent(store: Store, t: ThisDevice, close: () -> Unit) {
                     scope.launch {
                         probing = true
                         try {
+                            if (t.probesInside()) { sheets.toast(tr("Disconnect to check for blocked ports. Now the check would go through the VPN.")); return@launch }
                             store.probeAll()
                             val best = store.bestServer
                             if (best == null) sheets.toast(tr("No server answered.")) else through(best.server)

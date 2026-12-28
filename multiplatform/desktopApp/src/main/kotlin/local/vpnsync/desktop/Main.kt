@@ -66,6 +66,9 @@ fun main(args: Array<String>) {
 
     // --demo: the made-up demo servers, no network (pictures, tests)
     AppStore.get(demo = demo)
+    // Linux connects this computer by itself (Windows and the Mac: not yet); never in the demo. Before the window, which
+    // shows the card only when the device is there as it's first drawn
+    if (!demo && platform.os == "linux") runBlocking(kotlinx.coroutines.Dispatchers.Main) { local.vpnsync.link.LinuxDevice.start(platform) }
     // the app lock (Windows): the session locked, the computer asleep, the window unused for a while
     if (!demo && platform.canLock) local.vpnsync.platform.DesktopLockWatch({ AppStore.get() }).start()
 

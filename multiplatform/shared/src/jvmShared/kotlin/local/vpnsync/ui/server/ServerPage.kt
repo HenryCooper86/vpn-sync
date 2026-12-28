@@ -192,6 +192,9 @@ internal fun ServerLoads(store: Store, name: String, live: ServerLive, extras: S
     LaunchedEffect(name, store.canPower(name)) { store.refreshAllowance(name) }
     // each time the server is opened, and again on another network
     LaunchedEffect(live.recheck, live.ports.isEmpty()) { if (live.ports.isNotEmpty()) live.checkReach() }
+    // a check that waited for this computer's VPN to be off runs once it is (in the store's scope: it clears what starts it)
+    val free = live.reachThroughVpn && store.thisDevice?.link == local.vpnsync.link.LinkState.Off
+    LaunchedEffect(free) { if (free) store.scope.launch { live.checkReach() } }
 }
 
 /** Devices · Traffic · Activity (3). */
