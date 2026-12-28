@@ -50,7 +50,7 @@ if [[ ${1:-} == installed ]]; then
 	installed "nobody waits for a request"      TestStuck       service_windows.go 'const most = 500 * time.Millisecond' 'const most = 40 * time.Second'
 	installed "an answer in time"               TestInTime      run_windows.go     'const most = 75 * time.Second' 'const most = 88 * time.Second'
 	installed "a key is taken back"             TestInTime      run_windows.go     'r.id == a.id && r.do == "connect"' 'r.id == a.id && r.do == ""'
-	installed "the driver when it's loaded"     TestOtherDriver install_windows.go $'if !isDLL(b) {\n\t\treturn errors' $'if false {\n\t\treturn errors'
+	installed "the driver when it's loaded"     TestOtherDriver install_windows.go 'if !isDLL(b) {' 'if false {'
 	exit $rc
 fi
 without "a link"                   TestDrop     drop_windows.go    'i.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:' 'i.FileAttributes == 1:'
@@ -67,12 +67,12 @@ without "the running program"      TestOwnImage install_windows.go 'windows.FILE
 without "a person, not a group"    TestPeople   install_windows.go '|| kind != windows.SidTypeUser' '|| kind == 0'
 without "a disk of this computer"  TestPeople   install_windows.go 'windows.GetDriveType(root) == windows.DRIVE_FIXED' 'windows.GetDriveType(root) != 0'
 without "what keeps the drop folder one" TestNewDrop drop_windows.go 'return allow(d, fmt.Sprintf(dropSD, person))' 'deleteIn(d, keepName); return allow(d, fmt.Sprintf(dropSD, person))'
-without "that isn't the person's"  TestNewDrop  drop_windows.go    'windows.FILE_CREATE, aFile, sd)' 'windows.FILE_CREATE, aFile, nil)'
+without "that isn't the person's"  TestNewDrop  install_windows.go 'keepSD = "O:BAG:SYD:PAI(A;;FA;;;SY)' 'keepSD = "O:BAG:SYD:PAI(A;;FA;;;BU)(A;;FA;;;SY)'
 without "another's folder goes"    TestNewDrop  drop_windows.go    'if err := clearDrop(path); err != nil {' 'if err := error(nil); err != nil {'
 without "who may use the folder"   TestNewDrop  drop_windows.go    'fmt.Sprintf(dropSD, person)' 'fmt.Sprintf(dropSD, "BU")'
 without "nobody else once it goes" TestNewDrop  drop_windows.go    'if err = allow(d, dataSD); err != nil {' 'if err != nil {'
 without "nothing goes later by its path" TestClear install_windows.go 'errors.Join(err, atRestart(to))' 'errors.Join(err, atRestart(f))'
-without "the driver when it's loaded" TestLoadDriver install_windows.go $'if !isDLL(b) {\n\t\treturn errors' $'if false {\n\t\treturn errors'
+without "the driver when it's loaded" TestLoadDriver install_windows.go 'if !isDLL(b) {' 'if false {'
 without "the service, not its program" TestWall wall_windows.go    '"D:(A;;CC;;;" + service.String() + ")"' '"D:(A;;CC;;;WD)"'
 without "the block is looked at"   TestGuard    wall_windows.go    'if r, _, _ := filterGet.Call(uintptr(e), uintptr(unsafe.Pointer(&w.rules[i])), uintptr(unsafe.Pointer(&f))); r != 0 {' 'if r := 0; i < r {'
 exit $rc
