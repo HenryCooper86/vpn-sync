@@ -715,7 +715,9 @@ func Test(t *testing.T) {
 	}
 	// WireGuard's service ends with an error, made to: its adapter loses IPv4, another gets its address, and it can't have it back.
 	// Windows starts it again, and again it can't, until the address is free.
-	blocked(t, "ended with an error", func() {
+	// (PowerShell takes its time to find these the first time, a long one while everything is blocked)
+	admin("powershell", "-NoProfile", "-Command", "Get-NetAdapterBinding -ComponentID ms_tcpip; Get-Command Enable-NetAdapterBinding, Disable-NetAdapterBinding")
+	within(t, 35, "ended with an error", func() {
 		if !up("connect --block, to be ended with an error", good, "--block") {
 			return
 		}

@@ -64,10 +64,13 @@ func newBench(t *testing.T) *bench {
 			b.secret, b64(server.PublicKey().Bytes()), b64(shared), ways, card.addr, port)
 	}
 	t.Cleanup(func() {
-		admin(b.mine, "remove")
 		if t.Failed() {
+			t.Log(admin(exe, "log"))
 			t.Log(admin("cmd.exe", "/c", `dir /s /a "`+program+`"`))
 		}
+		at := time.Now()
+		out, code := admin(b.mine, "remove")
+		t.Logf("     removed: %d %s, %.1f s", code, out, time.Since(at).Seconds())
 	})
 	return b
 }
@@ -118,9 +121,17 @@ func boot() {
 	admin("sc.exe", "start", service)
 }
 
+// down disconnects, which takes a moment.
+func (b *bench) down(t *testing.T) {
+	t.Helper()
+	at := time.Now()
+	got := outcome(b.a.as(t, "", exe, "disconnect"))
+	is(t, fmt.Sprintf("  disconnect (%.1f s)", time.Since(at).Seconds()), fmt.Sprint(got, " ", time.Since(at) < 15*time.Second), "0,DOWN true")
+}
+
 // atNextStart does what Windows does when the computer starts, before anything else runs: what is registered to be deleted then
-// is. Only this program's, and what it was.
-func atNextStart(t *testing.T) (deleted []string) {
+// is. Only this program's; what there was to delete, whether or not it was still there.
+func atNextStart(t *testing.T) (registered []string) {
 	t.Helper()
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager`, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
@@ -151,12 +162,11 @@ func atNextStart(t *testing.T) (deleted []string) {
 	}
 	for i := 0; i+1 < len(l); i += 2 {
 		if p := strings.TrimPrefix(l[i], `\??\`); l[i+1] == "" && strings.Contains(p, "VPN Sync Tunnel") {
-			if os.Remove(p) == nil {
-				deleted = append(deleted, p)
-			}
+			os.Remove(p)
+			registered = append(registered, p)
 		}
 	}
-	return deleted
+	return registered
 }
 
 // ---- anybody could have been there first
@@ -220,13 +230,14 @@ func TestFolder(t *testing.T) {
 	is(t, "the service started, with the drop folder a link: nothing outside is touched", untouched(outsideAt), "theirs theirs")
 	log, _ := admin(exe, "log")
 	see(t, is(t, "  and it says so", strings.Contains(log, "What is in the drop folder isn't taken"), true), log)
+	at := time.Now()
 	out, code := b.a.as(t, b.profile("10.66.0.0/24"), exe, "connect")
-	see(t, is(t, "  connect puts nothing there", fmt.Sprint(code, " ", untouched(outsideAt)), "14 theirs theirs"), out)
+	see(t, is(t, "  connect puts nothing there, and says so at once", fmt.Sprint(code, " ", untouched(outsideAt), " ", time.Since(at) < 5*time.Second), "14 theirs theirs true"), out)
 	b.install(t, "")
 	i, err := os.Lstat(drop)
 	is(t, "  installed again: a folder of its own, and nothing outside is touched", fmt.Sprint(err, " ", err == nil && i.Mode().Type() == os.ModeDir, " ", untouched(outsideAt)), "<nil> true theirs theirs")
 	is(t, "  and the person connects", b.connect(t, "10.66.0.0/24"), "0,UP")
-	is(t, "  and disconnects", outcome(b.a.as(t, "", exe, "disconnect")), "0,DOWN")
+	b.down(t)
 
 	// one above it
 	const moved = `C:\trial-moved`
@@ -272,11 +283,11 @@ func TestRestart(t *testing.T) {
 	is(t, "installed again before the computer starts, and connected", b.connect(t, "10.66.0.0/24", "--start"), "0,UP")
 	b.stop(t)
 	gone := atNextStart(t)
-	t.Log("deleted at the computer's start: ", gone)
-	is(t, "  something was to go then, and nothing where it's installed", fmt.Sprint(len(gone) > 0, " ", strings.Contains(strings.Join(gone, "\n")+"\n", program+`\`)), "true false")
+	t.Log("to be deleted at the computer's start: ", gone)
+	is(t, "  something was to go then, and nothing where it's installed", fmt.Sprint(len(gone) > 0, " ", strings.Contains(strings.Join(gone, "\n"), program+`\`)), "true false")
 	boot()
 	is(t, "  the computer starts: it's there and connects", b.until(t, "on"), "on")
-	b.a.as(t, "", exe, "disconnect")
+	b.down(t)
 }
 
 func deleted() bool {
@@ -341,7 +352,8 @@ func TestStuck(t *testing.T) {
 	is(t, fmt.Sprintf("the computer starts while a request is held open: it connects (%.1f s)", time.Since(at).Seconds()), on, "on")
 	letGo()
 	os.Remove(drop + `\request`)
-	is(t, "  let go: it listens again", outcome(b.a.as(t, "", exe, "disconnect")), "0,DOWN")
+	t.Log("  let go: it listens again")
+	b.down(t)
 }
 
 // ---- a service that hangs
@@ -386,7 +398,8 @@ func TestInTime(t *testing.T) {
 	took = time.Since(at)
 	is(t, fmt.Sprintf("  disconnect says so in time too: %s (%.1f s)", got, took.Seconds()), !strings.HasPrefix(got, "0,") && took < 77*time.Second, true)
 	resume.Call(uintptr(h))
-	is(t, "it goes on: disconnect", outcome(b.a.as(t, "", exe, "disconnect")), "0,DOWN")
+	t.Log("it goes on")
+	b.down(t)
 }
 
 // ---- another driver in the place of WireGuard's
@@ -409,5 +422,5 @@ func TestOtherDriver(t *testing.T) {
 	is(t, "  and nothing is up", fmt.Sprintf("%v %s", adapter(), driverThere()), "false among Windows' drivers false, running false")
 	b.install(t, "")
 	is(t, "  installed again: it connects", b.connect(t, "10.66.0.0/24"), "0,UP")
-	b.a.as(t, "", exe, "disconnect")
+	b.down(t)
 }
