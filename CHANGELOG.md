@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.23.0 (not released yet)
+
+- **Each device's data on Hysteria2, Shadowsocks and TUIC**: now and then sing-box says that a connection ended before it
+  says how much it carried. The counter took the first for the last word and left out what the connection carried in its
+  last second. It takes the numbers now when they follow. The guide also said that sing-box remembers the last 1000
+  connections that ended. It forgets them whenever it tidies its memory, so one that ends while the counter is starting
+  again after a failure can be missing its last seconds. As before, `vpn-sync addon <server> count status` says how
+  much was missed.
+
 ## 1.22.0 (28 December 2026)
 
 - **Everything on the TV**: **Manage This Server…** opens what the other apps do: devices and guest passes, limits, people, traffic
