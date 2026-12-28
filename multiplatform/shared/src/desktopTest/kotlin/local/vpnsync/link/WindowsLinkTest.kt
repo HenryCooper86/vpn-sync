@@ -446,6 +446,16 @@ class WindowsLinkTest {
         assertEquals(listOf("disconnect"), sys.calls.toList())
     }
 
+    @Test fun aBlockThatIsPendingIsNotSaidToBeOn() = test {
+        sys.installed = true; sys.state = "connecting"; sys.block = "pending"; sys.peer = "somebody"
+        val windows = WindowsDevice(prefs, secrets, engine(), scope, { clock }, Dispatchers.IO)
+        windows.resume()
+        assertEquals(false, windows.device.leftOver, "a Disconnect, without the word that nothing leaves")
+        sys.state = "on"; sys.block = "yes"
+        windows.look()
+        assertEquals(true, windows.device.leftOver)
+    }
+
     @Test fun atTheStartItConnectsOnlyIfTheComputerWasToAndDidNot() = test {
         sys.installed = true
         prefs.setBool("this.on", true); prefs.setBool("this.atStart", true)

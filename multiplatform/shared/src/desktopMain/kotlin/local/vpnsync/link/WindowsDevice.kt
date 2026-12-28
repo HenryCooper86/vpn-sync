@@ -88,7 +88,7 @@ class WindowsDevice(
         // (the block alone names no server, and a profile that can't be read just now may be the one)
         val of = match ?: device.chosen?.takeIf { status.peer.isEmpty() || confs.any { it.second == null } }
         if (device.on || !device.atRest) return
-        if (of == null) { device.leftOver = status.mayBlock; return }
+        if (of == null) { device.leftOver = status.blocks; return }
         device.leftOver = null
         // (what blocks now is put up again with it, also if the settings were lost)
         if (status.blocks) keepBlock(true)
