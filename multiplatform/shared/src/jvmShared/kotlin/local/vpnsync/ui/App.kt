@@ -65,8 +65,13 @@ object AppStore {
 
     private fun equip(s: Store) { s.vpnOn = vpnOn; s.thisDevice = thisDevice?.takeIf { !s.demo } }
 
+    /** How a store is made. The tests give their own, on the test's clock and threads, so that none of its work outlives the test. */
+    internal var make: (demo: Boolean) -> Store = { Store(demo = it) }
+    /** As at the start of the process (for the tests: what one made is nothing to the next). */
+    internal fun forget() { store = null; startedAsDemo = false; make = { Store(demo = it) } }
+
     /** The store now; read in a composable, it makes that recompose when the store is swapped. */
-    fun get(demo: Boolean = false): Store = store ?: Store(demo = demo).also { equip(it); store = it; startedAsDemo = demo }
+    fun get(demo: Boolean = false): Store = store ?: make(demo).also { equip(it); store = it; startedAsDemo = demo }
 
     /** The sample was chosen in the app (a demo from the start has no way out of it). */
     val inSample: Boolean get() = store?.demo == true && !startedAsDemo
@@ -79,7 +84,7 @@ object AppStore {
         old.end()
         // what the sample remembers (a cover site, the second port, a message) is for one visit
         local.vpnsync.model.DemoAnswers.reset()
-        val next = Store(demo = sample)
+        val next = make(sample)
         equip(next)
         if (sample) next.language = old.language          // (the words stay as they were; the sample keeps it in memory only)
         store = next

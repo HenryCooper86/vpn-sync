@@ -139,7 +139,9 @@ abstract class StoreTest : ModelTest() {
         Dispatchers.setMain(dispatcher)
         try {
             runTest(dispatcher) {
-                try { body() } finally { made.forEach { it.end() }; made.clear() }
+                // (the app's own store too: made with the real threads, its work came back after the test and failed the next one)
+                local.vpnsync.ui.AppStore.make = { store(it) }
+                try { body() } finally { local.vpnsync.ui.AppStore.forget(); made.forEach { it.end() }; made.clear() }
             }
         } finally {
             Dispatchers.resetMain()
