@@ -339,35 +339,44 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
-func TestGone(t *testing.T) {
+// The app is gone only when the folder it was put in is there and it isn't: not when more is missing, or can't be looked at.
+func TestLook(t *testing.T) {
 	d, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := filepath.Join(d, "VPN Sync", "VPN Sync.exe")
-	if !gone(app) {
-		t.Error("its folder isn't there, but it isn't gone")
-	}
-	os.MkdirAll(filepath.Dir(app), 0o700)
-	if !gone(app) {
-		t.Error("it isn't there, but it isn't gone")
-	}
-	os.WriteFile(app, nil, 0o600)
-	if gone(app) {
-		t.Error("it's there, but gone")
-	}
-	for _, p := range []string{"", "VPN Sync.exe", filepath.Dir(app) + "/../x/VPN Sync.exe", `\\server.example\share\VPN Sync.exe`, `\\?\C:\nowhere\x.exe`} {
-		if gone(p) {
-			t.Errorf("%q: gone, though nobody can say", p)
+	is := func(name, app string, want where) {
+		t.Helper()
+		if got := look(app); got != want {
+			t.Errorf("%s: %v, expected %v", name, got, want)
 		}
 	}
+	home := filepath.Join(d, "home")
+	app := filepath.Join(home, "VPN Sync", "VPN Sync.exe")
+	is("the person's folder isn't there yet", app, unsure)
+	os.Mkdir(home, 0o700)
+	is("its own folder is gone", app, gone)
+	os.Mkdir(filepath.Dir(app), 0o700)
+	is("its program is gone", app, gone)
+	os.WriteFile(app, nil, 0o600)
+	is("it's there", app, there)
+	is("none was told of", "", there)
+	for _, p := range []string{"VPN Sync.exe", filepath.Dir(app) + "/../x/VPN Sync.exe", `\\server.example\share\VPN Sync.exe`, `\\?\C:\nowhere\x.exe`} {
+		is(p, p, unsure)
+	}
 	link := filepath.Join(d, "link")
-	if err := os.Symlink(filepath.Join(d, "nowhere"), link); err != nil {
+	if err := os.Symlink(home, link); err != nil {
 		t.Skip("no links can be made here: ", err)
 	}
-	if gone(filepath.Join(link, "VPN Sync.exe")) {
-		t.Error("a link was followed")
-	}
+	by := filepath.Join(link, "VPN Sync", "VPN Sync.exe")
+	is("by a link", by, there)
+	os.RemoveAll(filepath.Dir(app))
+	is("by a link, gone", by, gone)
+	os.Remove(home)
+	is("by a link that leads nowhere", by, unsure)
+	os.Remove(link)
+	os.Symlink(link, link)
+	is("by a link to itself", by, unsure)
 }
 
 // Once more: what didn't come up is the next to connect with again; not over a newer one, and not another's.

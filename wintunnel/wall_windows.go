@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"time"
+	"unsafe"
 
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
@@ -12,7 +13,10 @@ import (
 // The block is WireGuard's own service's (its firewall package): rules in Windows' filter that go with the process that made
 // them, however it ends. Here are the two it lacks, of the same kind: nothing of either outlives this process.
 
-type wall struct{ s *wf.Session }
+type wall struct {
+	s     *wf.Session
+	rules []wf.RuleID
+}
 
 func (w *wall) down() {
 	if w != nil && w.s != nil {
@@ -38,7 +42,7 @@ func put(rules []rule) (*wall, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &wall{s}
+	w := &wall{s: s}
 	guid, err := windows.GenerateGUID()
 	if err == nil {
 		err = s.AddSublayer(&wf.Sublayer{ID: wf.SublayerID(guid), Name: "VPN Sync", Weight: 0xffff})
@@ -52,6 +56,7 @@ func put(rules []rule) (*wall, error) {
 			}
 			if guid, err = windows.GenerateGUID(); err == nil {
 				err = s.AddRule(&wf.Rule{ID: wf.RuleID(guid), Name: "VPN Sync: " + r.name, Layer: l, Sublayer: sub, Weight: uint64(len(rules) - i), Conditions: r.when, Action: r.action})
+				w.rules = append(w.rules, wf.RuleID(guid))
 			}
 		}
 	}
@@ -60,6 +65,33 @@ func put(rules []rule) (*wall, error) {
 		return nil, err
 	}
 	return w, nil
+}
+
+var (
+	filterDLL    = windows.NewLazySystemDLL("fwpuclnt.dll")
+	engineOpen   = filterDLL.NewProc("FwpmEngineOpen0")
+	engineClose  = filterDLL.NewProc("FwpmEngineClose0")
+	filterGet    = filterDLL.NewProc("FwpmFilterGetByKey0")
+	filterMemory = filterDLL.NewProc("FwpmFreeMemory0")
+)
+
+// missing asks Windows' filter whether the rules are all still in it: they go, without a word to who made them, when the
+// filter's own service ends.
+func (w *wall) missing() error {
+	const anyAuthentication = 0xffffffff // RPC_C_AUTHN_DEFAULT
+	var e windows.Handle
+	if r, _, _ := engineOpen.Call(0, anyAuthentication, 0, 0, uintptr(unsafe.Pointer(&e))); r != 0 {
+		return windows.Errno(r)
+	}
+	defer engineClose.Call(uintptr(e))
+	for i := range w.rules {
+		var f unsafe.Pointer
+		if r, _, _ := filterGet.Call(uintptr(e), uintptr(unsafe.Pointer(&w.rules[i])), uintptr(unsafe.Pointer(&f))); r != 0 {
+			return windows.Errno(r)
+		}
+		filterMemory.Call(uintptr(unsafe.Pointer(&f)))
+	}
+	return nil
 }
 
 func equal(f wf.FieldID, v any) *wf.Match {
@@ -95,13 +127,18 @@ func onlyTheseNames(servers []netip.Addr) (*wall, error) {
 }
 
 // nothingPast is the block once more, beside WireGuard's, which goes with its tunnel: this one stays until the next tunnel is
-// there. Let through is what that lets through: this computer with itself, the tunnel, this program, DHCP, finding the router.
-func nothingPast(tunnel uint64) (*wall, error) {
+// there. Let through is what that lets through: this computer with itself, the tunnel, this program when it's the service that
+// runs it (everybody may run it), DHCP, finding the router.
+func nothingPast(tunnel uint64, service *windows.SID) (*wall, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
 	me, err := wf.AppID(exe)
+	if err != nil {
+		return nil, err
+	}
+	user, err := windows.SecurityDescriptorFromString("D:(A;;CC;;;" + service.String() + ")") // (CC: to match it)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +148,7 @@ func nothingPast(tunnel uint64) (*wall, error) {
 	rules := []rule{
 		{"this computer itself", both, loopback, wf.ActionPermit},
 		{"the tunnel", both, []*wf.Match{equal(wf.FieldIPLocalInterface, tunnel)}, wf.ActionPermit},
-		{"the tunnel's service", both, []*wf.Match{equal(wf.FieldALEAppID, me)}, wf.ActionPermit},
+		{"the tunnel's service", both, []*wf.Match{equal(wf.FieldALEAppID, me), equal(wf.FieldALEUserID, user)}, wf.ActionPermit},
 		{"DHCP", v4, []*wf.Match{udp, equal(wf.FieldIPLocalPort, uint16(68)), equal(wf.FieldIPRemotePort, uint16(67))}, wf.ActionPermit},
 		{"DHCP", v6, []*wf.Match{udp, equal(wf.FieldIPLocalPort, uint16(546)), equal(wf.FieldIPRemotePort, uint16(547))}, wf.ActionPermit},
 	}

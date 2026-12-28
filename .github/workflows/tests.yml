@@ -268,7 +268,7 @@ jobs:
     needs: wintunnel-changed
     if: ${{ !cancelled() && (inputs.wintunnel || needs.wintunnel-changed.outputs.yes == 'true') }}
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -288,12 +288,23 @@ jobs:
           ! grep -e '--- SKIP' "$RUNNER_TEMP/tests.txt"
       - name: Each of the checks only Windows can try is needed
         run: trial/needed.sh
+      # (each one looks whether it's still its turn: the next one, or the end, takes it over)
       - name: The watchdog
         shell: pwsh
-        run: Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '"Start-Sleep 540; sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe"'
+        run: |
+          Set-Content "$env:RUNNER_TEMP\watchdog" tried
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', ('"Start-Sleep 660; if ((Get-Content ''' + $env:RUNNER_TEMP + '\watchdog'') -eq ''tried'') { sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe }"')
       - name: Installed, connected, blocked, removed
-        timeout-minutes: 10
-        run: TRIAL_FOLDER=$(cygpath -w "$PWD/out/amd64") go test -tags trial -v -count 1 -timeout 8m ./trial
+        timeout-minutes: 12
+        run: TRIAL_FOLDER=$(cygpath -w "$PWD/out/amd64") go test -tags trial -v -count 1 -timeout 10m ./trial
+      - name: The watchdog, for the next step
+        shell: pwsh
+        run: |
+          Set-Content "$env:RUNNER_TEMP\watchdog" needed
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', ('"Start-Sleep 1500; if ((Get-Content ''' + $env:RUNNER_TEMP + '\watchdog'') -eq ''needed'') { sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe }"')
+      - name: Each of the installed service's defences is needed
+        timeout-minutes: 26
+        run: trial/needed.sh installed
       # The app's side of it (multiplatform/: WindowsLink) with the same program and the same server. Everything it needs is
       # downloaded and built first, so that nothing is fetched while this computer is connected.
       - uses: actions/setup-java@v4
@@ -307,7 +318,9 @@ jobs:
           cd ../multiplatform && ../.github/gradle.sh :shared:desktopTest --tests '*WindowsTunnelTrialTest*'
       - name: The watchdog, once more
         shell: pwsh
-        run: Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '"Start-Sleep 540; sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe"'
+        run: |
+          Set-Content "$env:RUNNER_TEMP\watchdog" app
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', ('"Start-Sleep 540; if ((Get-Content ''' + $env:RUNNER_TEMP + '\watchdog'') -eq ''app'') { sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe }"')
       - name: The app installs it, connects, blocks, disconnects and removes it
         timeout-minutes: 10
         working-directory: multiplatform

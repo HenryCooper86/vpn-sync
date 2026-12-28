@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -25,16 +24,19 @@ import (
 
 const (
 	folder      = "VPN Sync Tunnel"
+	dropName    = "Requests"
 	exeName     = "vpn-sync-tunnel.exe"
-	licenceName = "wireguard-dll-LICENSE.txt"
+	licenceName = "wireguard-dll-LICENSE.txt"     // the driver's
+	noticesName = "vpn-sync-tunnel-LICENSES.txt"  // those of what is compiled into this program
 	serviceName = "WireGuardTunnel$" + tunnelName // (WireGuard's service insists on it)
 
 	// SYSTEM and administrators may everything. For the program: everybody may read. For what the service keeps: nobody else
 	programSD = "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 	dataSD    = "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 	// The drop folder: the person who installed this may put files in it, and read, change and delete those; not run them, make
-	// folders in it, or change the folder itself. Nobody else may even look into it
+	// folders in it, or change the folder itself. Nobody else may even look into it. What keeps it a folder (newDrop) isn't theirs
 	dropSD = "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ab;;;%[1]s)(A;OIIO;0x13019f;;;%[1]s)"
+	keepSD = "O:BAG:SYD:PAI(A;;FA;;;SY)(A;;FA;;;BA)"
 	// The service: that person may start, stop and look at it; who else is signed in may look
 	serviceSD = "D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPLORC;;;%s)(A;;CCLCSWLORC;;;IU)"
 )
@@ -47,20 +49,16 @@ func places() (p paths, err error) {
 	if err != nil {
 		return p, err
 	}
-	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, windows.KF_FLAG_DEFAULT)
-	if err != nil {
-		return p, err
-	}
 	p.program = filepath.Join(pf, folder)
 	p.data = filepath.Join(p.program, "Data")
-	p.drop = filepath.Join(pd, folder)
+	// (where only administrators can make anything: nobody else can be there first)
+	p.drop = filepath.Join(p.program, dropName)
 	return p, nil
 }
 
-func (p paths) exe() string     { return filepath.Join(p.program, exeName) }
-func (p paths) dll() string     { return filepath.Join(p.program, dllName) }
-func (p paths) request() string { return filepath.Join(p.drop, "request") }
-func (p paths) owner() string   { return filepath.Join(p.data, "owner") }
+func (p paths) exe() string   { return filepath.Join(p.program, exeName) }
+func (p paths) dll() string   { return filepath.Join(p.program, dllName) }
+func (p paths) owner() string { return filepath.Join(p.data, "owner") }
 
 func dllSum() string {
 	if runtime.GOARCH == "arm64" {
@@ -165,21 +163,6 @@ func ownFolder(path, sddl string) error {
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, owner, nil, dacl, nil)
 }
 
-// newDrop: in ProgramData anybody can make a folder, and who made it first could keep a hold on it. So one that is there goes,
-// and only one that is made here is used.
-func newDrop(path, person string) error {
-	var err error
-	for range 20 {
-		if err = os.RemoveAll(path); err == nil {
-			if err = makeFolder(path, fmt.Sprintf(dropSD, person)); err == nil {
-				return nil
-			}
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return err
-}
-
 // place puts a file where one may be in use: that one is moved aside first, and goes when it can.
 func place(path string, b []byte) error {
 	tmp := path + ".new"
@@ -200,7 +183,8 @@ func place(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// atRestart: deleted when the computer starts the next time.
+// atRestart: deleted when the computer starts the next time. By then the path may be something else's: so only one that nothing
+// else ever has (aside, place).
 func atRestart(path string) error {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -209,30 +193,65 @@ func atRestart(path string) error {
 	return windows.MoveFileEx(name, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 }
 
-// clear deletes a folder and what is in it; what is in use goes at the next start. later: whether there is such.
-func clear(path string) (later bool, err error) {
-	for range 20 {
-		if err = os.RemoveAll(path); err == nil {
-			return false, nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	var all []string
-	filepath.WalkDir(path, func(p string, _ fs.DirEntry, e error) error {
-		if e == nil {
-			all = append(all, p)
-		}
+// aside is where files go that are in use when all is removed: a folder of a name of its own beside the program's, which goes with
+// them when the computer starts. The program's own path is free at once, and what is installed there before that start stays.
+func aside(program string, files []string) error {
+	if len(files) == 0 {
 		return nil
-	})
-	slices.Reverse(all)
-	err = nil
-	for _, p := range all {
-		if os.Remove(p) != nil {
-			later = true
-			err = errors.Join(err, atRestart(p))
+	}
+	away := fmt.Sprintf("%s.old-%d", program, time.Now().UnixNano())
+	err := makeFolder(away, dataSD)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		to := filepath.Join(away, filepath.Base(f))
+		if e := os.Rename(f, to); e != nil {
+			err = errors.Join(err, e)
+			continue
+		}
+		err = errors.Join(err, atRestart(to))
+	}
+	return errors.Join(err, atRestart(away))
+}
+
+// tidy deletes what aside left, where it isn't in use any more.
+func tidy(program string) {
+	all, _ := filepath.Glob(program + ".old-*")
+	for _, f := range all {
+		os.RemoveAll(f)
+	}
+}
+
+// clear deletes the program's folder and what is in it. later: whether something, in use, only goes at the next start.
+func clear(p paths) (later bool, err error) {
+	d, err := openFolder(p.program, 0)
+	if isNotThere(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err // (it isn't a folder of its own: nothing here is this program's to delete)
+	}
+	windows.CloseHandle(d)
+	err = clearDrop(p.drop)
+	var used []string
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		used = nil
+		for _, dir := range []string{p.data, p.program} {
+			all, _ := os.ReadDir(dir)
+			for _, f := range all {
+				at := filepath.Join(dir, f.Name())
+				if at != p.data && at != p.drop && os.RemoveAll(at) != nil {
+					used = append(used, at)
+				}
+			}
+		}
+		if len(used) == 0 || time.Now().After(end) {
+			break
 		}
 	}
-	return later, err
+	err = errors.Join(err, aside(p.program, used), remove(p.data), remove(p.program))
+	return len(used) > 0, err
 }
 
 func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
@@ -318,13 +337,18 @@ func install(user, app string) error {
 			return err
 		}
 	}
-	if err = ownFolder(p.program, programSD); err == nil {
+	tidy(p.program)
+	// (the drop folder first: what is done to the program's folder may reach what is in it)
+	if err = clearDrop(p.drop); err == nil {
+		err = ownFolder(p.program, programSD)
+	}
+	if err == nil {
 		err = ownFolder(p.data, dataSD)
 	}
 	if err != nil {
 		return fail(codeFailed, "its folder can't be made: %v", err)
 	}
-	for path, b := range map[string][]byte{p.exe(): exe, p.dll(): dll, filepath.Join(p.program, licenceName): dllLicence} {
+	for path, b := range map[string][]byte{p.exe(): exe, p.dll(): dll, filepath.Join(p.program, licenceName): dllLicence, filepath.Join(p.program, noticesName): notices} {
 		if err = place(path, b); err != nil {
 			return fail(codeFailed, "it can't be copied to %s: %v", p.program, err)
 		}
@@ -519,19 +543,23 @@ func uninstall() (later bool, err error) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	log.SetOutput(io.Discard) // (WireGuard's driver tells what it does)
-	// (the driver goes when no other WireGuard is up; one that needs it later installs it again)
-	if loadDLL(p) == nil {
-		if err := driver.Uninstall(); err != nil {
-			fmt.Fprintln(os.Stderr, "vpn-sync-tunnel: WireGuard's driver stays:", err)
-		}
-		freeDLL()
+	if err := takeDriver(p); err != nil {
+		fmt.Fprintln(os.Stderr, "vpn-sync-tunnel: WireGuard's driver stays:", err)
 	}
-	later, err = clear(p.program)
-	l2, err2 := clear(p.drop)
-	if err = errors.Join(err, err2); err != nil {
+	tidy(p.program)
+	if later, err = clear(p); err != nil {
 		return later, fail(codeFailed, "something of it is still there: %v", err)
 	}
-	return later || l2, nil
+	return later, nil
+}
+
+// takeDriver takes WireGuard's driver off this computer, when no other WireGuard is up; one that needs it later installs it again.
+func takeDriver(p paths) error {
+	if err := loadDLL(p); err != nil {
+		return nil // (there is none of this program's)
+	}
+	defer freeDLL()
+	return driver.Uninstall()
 }
 
 func freeDLL() {

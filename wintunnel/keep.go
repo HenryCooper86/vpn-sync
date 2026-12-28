@@ -391,26 +391,54 @@ const tunnelName = "vpnsync"
 // conf is the file WireGuard's service reads; its name is the tunnel's.
 func (k *keeper) conf() string { return filepath.Join(k.data, tunnelName+".conf") }
 
-// gone: whether the app that installed this is no longer there. Only when Windows says so of a folder that can be looked at:
-// not when its disk isn't there, and never by following a link, which could lead SYSTEM to another computer.
-func gone(app string) bool {
+type where int
+
+const (
+	there  where = iota
+	gone         // for certain: the folder it was installed in, or its program, is missing where it was, and all above that is there
+	unsure       // its disk isn't there, or its person's folder, or something can't be looked at
+)
+
+// look says whether the app that installed this is still there. When it's gone the service removes itself, so that has to be
+// certain. A person's own folder may come only when they sign in (from another computer, or out of a file of its own): the
+// service starts before that, and then more is missing than the app. Links are followed from here, on this computer's disks
+// only, and never by Windows, which one could lead to another computer.
+func look(app string) where {
+	if app == "" {
+		return there // (`install` wasn't told of one: there is nothing to look at)
+	}
+	return lookAt(app, 0)
+}
+
+func lookAt(app string, links int) where {
 	vol := filepath.VolumeName(app)
-	if strings.HasPrefix(vol, `\\`) {
-		return false // (another computer's)
+	if strings.HasPrefix(vol, `\\`) || !filepath.IsAbs(app) || filepath.Clean(app) != app || links > 8 {
+		return unsure
 	}
 	at := vol + string(filepath.Separator)
-	if _, err := os.Lstat(at); err != nil || !filepath.IsAbs(app) || filepath.Clean(app) != app {
-		return false
+	if _, err := os.Lstat(at); err != nil {
+		return unsure
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(app, at), string(filepath.Separator)) {
+	parts := strings.Split(strings.TrimPrefix(app, at), string(filepath.Separator))
+	for n, part := range parts {
 		at = filepath.Join(at, part)
 		i, err := os.Lstat(at)
+		if errors.Is(err, fs.ErrNotExist) && n >= len(parts)-2 {
+			return gone
+		}
 		if err != nil {
-			return errors.Is(err, fs.ErrNotExist)
+			return unsure
 		}
 		if i.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			return false
+			to, err := os.Readlink(at)
+			if err != nil {
+				return unsure
+			}
+			if !filepath.IsAbs(to) {
+				to = filepath.Join(filepath.Dir(at), to)
+			}
+			return lookAt(filepath.Join(append([]string{to}, parts[n+1:]...)...), links+1)
 		}
 	}
-	return false
+	return there
 }

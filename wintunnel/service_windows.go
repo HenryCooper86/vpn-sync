@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -30,10 +32,11 @@ type service struct {
 	scm   *mgr.Service // itself
 
 	mu    sync.Mutex
-	block bool  // what is up blocks
-	came  bool  // it was up
-	over  bool  // the tunnel is gone: requests are for the next process
-	hold  *wall // the block once more, until the next one's is there
+	block bool   // what is up blocks
+	came  bool   // it was up
+	over  bool   // the tunnel is gone: requests are for the next process
+	hold  *wall  // the block once more, until the next one's is there
+	wrong string // what was last wrong with the drop folder, which isn't said again and again
 }
 
 func serve() int {
@@ -69,18 +72,36 @@ func serve() int {
 	free := s.alone()
 	w := reason()
 	log.Printf("Starting (%s)", [...]string{"asked", "with the computer", "after it ended by itself"}[w])
-	s.sweep()
-	any := s.drain(false)
+	if err := sweepDrop(p.drop, s.owner); err != nil {
+		log.Println("The drop folder isn't looked through:", err)
+	}
+	any, _ := s.settle(false)
 	if _, err := os.Lstat(s.k.next()); err == nil && w == crashed {
 		w = asked
 	}
-	had := s.k.begin(w)
+	// (when the app was deleted nobody is left who could end what connects with every start of the computer)
+	at := there
+	if w == boot {
+		at = look(app)
+	}
+	var had *kept
+	if at != gone {
+		had = s.k.begin(w)
+	}
+	if at == unsure && had != nil {
+		log.Printf("Whether %s is still there can't be told yet: it doesn't connect at this start", app)
+		had = nil
+	}
 	if had == nil {
 		unmark(markUp)
-		if !any && w != crashed && gone(app) {
-			s.leave(app)
+		if w == asked && !any {
+			at = look(app)
 		}
 		free()
+		if at == gone {
+			slow.Stop()
+			return s.leave(app)
+		}
 		return s.nothing()
 	}
 	mark(markUp)
@@ -110,7 +131,7 @@ func serve() int {
 	code := s.exitCode()
 
 	free = s.alone()
-	s.drain(true)
+	s.settle(true)
 	s.mu.Lock()
 	s.over = true
 	came := s.came
@@ -186,25 +207,31 @@ func (s *service) alone() (free func()) {
 	return func() {}
 }
 
-// drain answers what is in the drop folder; whether anything was.
-func (s *service) drain(up bool) (any bool) {
+// drain answers what is in the drop folder; any: whether anything was; stuck: whether something is still there that can't be
+// taken now. It doesn't wait for that: whoever has it open would hold up everything else.
+func (s *service) drain(up bool) (any, stuck bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.over {
-		return false
+		return false, false
 	}
+	d, err := openFolder(s.p.drop, 0)
+	if err != nil {
+		s.complain(err)
+		return false, false
+	}
+	defer windows.CloseHandle(d)
 	for range 20 {
-		text, found, err := takeDrop(s.p.request(), s.owner)
+		text, found, err := takeDrop(d, "request", s.owner)
 		if !found {
-			break
+			s.wrong = ""
+			return any, false
+		}
+		if err != nil {
+			s.complain(err)
+			return any, true
 		}
 		any = true
-		if err != nil {
-			log.Println("What is in the drop folder isn't taken:", err)
-			// (what can't even be opened or deleted would be there forever)
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
 		r, err := readRequest(text)
 		if err != nil {
 			log.Println("What is in the drop folder isn't taken:", err)
@@ -222,29 +249,37 @@ func (s *service) drain(up bool) (any bool) {
 		}
 		s.k.answer(r.id, err)
 	}
-	return any
+	return any, false
 }
 
-// sweep deletes requests that were never finished, of a command that was ended by force: there is a private key in them. (A link
-// goes itself, not what it leads to.)
-func (s *service) sweep() {
-	all, _ := os.ReadDir(s.p.drop)
-	for _, f := range all {
-		if !strings.HasPrefix(f.Name(), "request.") {
-			continue
-		}
-		if i, err := f.Info(); err == nil && time.Since(i.ModTime()) > 5*time.Minute {
-			os.Remove(filepath.Join(s.p.drop, f.Name()))
+func (s *service) complain(err error) {
+	if s.wrong != err.Error() {
+		s.wrong = err.Error()
+		log.Println("What is in the drop folder isn't taken:", err)
+	}
+}
+
+// settle is drain, and again for half a second while something is stuck: whoever wrote it, or a virus scanner, may have it open
+// for another moment.
+func (s *service) settle(up bool) (any, stuck bool) {
+	const most = 500 * time.Millisecond
+	for end := time.Now().Add(most); ; time.Sleep(50 * time.Millisecond) {
+		was := any
+		any, stuck = s.drain(up)
+		any = any || was
+		if !stuck || time.Now().After(end) {
+			return any, stuck
 		}
 	}
 }
 
-// watch: requests that come while it's up.
+// watch: requests that come while it's up, and whether the block is still there.
 func (s *service) watch() {
 	h, err := windows.FindFirstChangeNotification(s.p.drop, false, windows.FILE_NOTIFY_CHANGE_FILE_NAME)
 	for {
-		s.drain(true)
-		if err != nil || h == windows.InvalidHandle {
+		_, stuck := s.settle(true)
+		s.guard()
+		if err != nil || h == windows.InvalidHandle || stuck {
 			time.Sleep(time.Second)
 			continue
 		}
@@ -252,6 +287,26 @@ func (s *service) watch() {
 		windows.FindNextChangeNotification(h)
 	}
 }
+
+// guard: whoever asks is told that it blocks, so that has to be so. When the rules are gone from Windows' filter this process
+// ends as if it had crashed: Windows starts the next at once, which puts them up again before it says anything.
+func (s *service) guard() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.block || !s.came || s.over {
+		return
+	}
+	if s.hold == nil {
+		s.holdUp() // (it couldn't be put up before)
+		return
+	}
+	if err := s.hold.missing(); err != nil {
+		log.Println("The block is gone from Windows' filter, so this ends, to be started again:", err)
+		die()
+	}
+}
+
+var die = func() { os.Exit(1) }
 
 // arrive says that it's up, once Windows says so of the service: by then the block is there, and the addresses.
 func (s *service) arrive() {
@@ -262,9 +317,9 @@ func (s *service) arrive() {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if s.block {
-		if err := s.holdUp(); err != nil {
-			log.Println("The block won't be held when this tunnel makes way for another:", err)
-		}
+		s.mu.Lock()
+		s.holdUp()
+		s.mu.Unlock()
 	} else {
 		if err := beforeOthers(); err != nil {
 			log.Println("The tunnel isn't put before the other networks, so names may take long:", err)
@@ -341,23 +396,45 @@ func holdName(pid uint32) *uint16 {
 	return n
 }
 
-// holdUp also makes something by which a command sees whether this process still blocks.
-func (s *service) holdUp() error {
-	a, err := adapter()
-	if err != nil {
-		return err
+// holdUp puts it up. When it can't, WireGuard's block still holds as long as its tunnel is there, and `connect` over it is
+// refused; it's tried again (guard).
+func (s *service) holdUp() {
+	who, err := serviceSID()
+	var a *winipcfg.MibIfRow2
+	if err == nil {
+		a, err = adapter()
 	}
-	w, err := nothingPast(uint64(a.InterfaceLUID))
-	if err != nil {
-		return err
+	var w *wall
+	if err == nil {
+		w, err = nothingPast(uint64(a.InterfaceLUID), who)
 	}
+	if err != nil {
+		log.Println("The block can't be held yet for when this tunnel makes way for another:", err)
+		return
+	}
+	// (by this a command sees whether this process still blocks)
 	if sa, err := security("D:(A;;GA;;;SY)(A;;0x100000;;;AU)"); err == nil {
 		windows.CreateEvent(sa, 1, 0, holdName(s.k.pid)) // (goes with the process)
 	}
-	s.mu.Lock()
 	s.hold = w
-	s.mu.Unlock()
-	return nil
+}
+
+// serviceSID is who this service is to Windows, beside SYSTEM: nothing but its own process has it (WireGuard's rule asks for the same).
+func serviceSID() (*windows.SID, error) {
+	g, err := windows.GetCurrentProcessToken().GetTokenGroups()
+	if err != nil {
+		return nil, err
+	}
+	want, _, _, err := windows.LookupSID("", `NT SERVICE\`+serviceName)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range g.AllGroups() {
+		if x.Attributes&windows.SE_GROUP_ENABLED != 0 && x.Sid.Equals(want) {
+			return want, nil
+		}
+	}
+	return nil, errors.New("it doesn't run as its own service")
 }
 
 // holding: whether another tunnel is still to come. failed: this one ended with an error, so the service starts again.
@@ -422,17 +499,32 @@ func (s *service) nothing() int {
 }
 
 // leave: the app was deleted, which for an app of one person's nobody but that person can do anything about; so what runs as
-// SYSTEM takes itself away. What is in use, this program first, goes when the computer starts again.
-func (s *service) leave(app string) {
+// SYSTEM takes itself away, and the driver with it. This program is in use and goes when the computer starts again.
+func (s *service) leave(app string) int {
 	log.Printf("%s is gone: so this goes too", app)
+	svc.Run(serviceName, leaving{s})
+	return 0
+}
+
+type leaving struct{ s *service }
+
+// Execute says that it runs before it does anything: while a service is only starting, Windows may start no other, and taking the
+// driver away may need one.
+func (l leaving) Execute(_ []string, _ <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
+	changes <- svc.Status{State: svc.StartPending}
+	changes <- svc.Status{State: svc.Running}
+	s := l.s
 	s.k.forget()
 	if err := s.scm.Delete(); err != nil {
 		log.Println("The service can't be deleted:", err)
-		return
+		return false, 0
 	}
-	os.RemoveAll(s.p.drop)
-	os.Remove(s.p.dll())
-	if _, err := clear(s.p.program); err != nil {
-		log.Println("Its folder stays:", err)
+	if err := takeDriver(s.p); err != nil {
+		log.Println("WireGuard's driver stays:", err)
 	}
+	// (the log is in the folder that goes)
+	log.SetOutput(io.Discard)
+	ringlogger.Global.Close()
+	clear(s.p)
+	return false, 0
 }

@@ -40,12 +40,14 @@ import (
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
+
+	"vpnsync/wintunnel/trial/tools"
 )
 
 const (
 	service = "WireGuardTunnel$vpnsync"
 	program = `C:\Program Files\VPN Sync Tunnel`
-	drop    = `C:\ProgramData\VPN Sync Tunnel`
+	drop    = program + `\Requests`
 	exe     = program + `\vpn-sync-tunnel.exe`
 	outside = "1.1.1.1"
 )
@@ -57,6 +59,7 @@ func TestMain(m *testing.M) {
 		serve(strings.Split(keys, ","))
 		return
 	}
+	tools.Main()
 	os.Exit(m.Run())
 }
 
@@ -133,89 +136,16 @@ func see(t *testing.T, ok bool, what string) {
 	}
 }
 
-func admin(args ...string) (string, int) {
-	c := exec.Command(args[0], args[1:]...)
-	c.SysProcAttr = &syscall.SysProcAttr{CmdLine: line(args)}
-	return ran(c)
-}
+func admin(args ...string) (string, int) { return tools.Admin(args...) }
 
-// line: cmd.exe takes everything after /c as it is, between one pair of quotes; others as Go says it
-func line(args []string) string {
-	if args[0] == "cmd.exe" {
-		return `cmd.exe /d /s /c "` + args[2] + `"`
-	}
-	l := make([]string, len(args))
-	for i, a := range args {
-		l[i] = syscall.EscapeArg(a)
-	}
-	return strings.Join(l, " ")
-}
+type person struct{ *tools.Person }
 
-func ran(c *exec.Cmd) (string, int) {
-	b, err := c.CombinedOutput()
-	if err != nil && c.ProcessState == nil {
-		return err.Error(), -1
-	}
-	return strings.TrimSpace(strings.ReplaceAll(string(b), "\r", "")), c.ProcessState.ExitCode()
-}
+func newPerson(t *testing.T, name string) *person { return &person{tools.NewPerson(t, name)} }
 
-type person struct{ name, password, sid string }
-
-func newPerson(t *testing.T, name string) *person {
-	b := make([]byte, 12)
-	rand.Read(b)
-	p := &person{name: name, password: "Aa1!" + hex.EncodeToString(b)[:10]}
-	admin("net", "user", name, "/delete")
-	if out, code := admin("net", "user", name, p.password, "/add"); code != 0 {
-		t.Fatalf("no account %s: %s", name, out)
-	}
-	t.Cleanup(func() { admin("net", "user", name, "/delete") })
-	sid, _, _, err := windows.LookupSID("", name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.sid = sid.String()
-	return p
-}
-
-var withLogon = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateProcessWithLogonW")
-
-// as runs a command as that person, signed in with name and password as `runas` does.
+// as runs a command as that person.
 func (p *person) as(t *testing.T, stdin string, args ...string) (string, int) {
 	t.Helper()
-	d := t.TempDir()
-	in, out := filepath.Join(d, "in"), filepath.Join(d, "out")
-	os.WriteFile(in, []byte(stdin), 0o600)
-	open := func(path string, access uint32, how uint32) windows.Handle {
-		n, _ := windows.UTF16PtrFromString(path)
-		sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), InheritHandle: 1}
-		h, err := windows.CreateFile(n, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, sa, how, 0, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return h
-	}
-	hin, hout := open(in, windows.GENERIC_READ, windows.OPEN_EXISTING), open(out, windows.GENERIC_WRITE, windows.CREATE_ALWAYS)
-	si := windows.StartupInfo{Flags: windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW, StdInput: hin, StdOutput: hout, StdErr: hout}
-	si.Cb = uint32(unsafe.Sizeof(si))
-	var pi windows.ProcessInformation
-	w := func(s string) uintptr { u, _ := windows.UTF16PtrFromString(s); return uintptr(unsafe.Pointer(u)) }
-	r, _, err := withLogon.Call(w(p.name), w("."), w(p.password), 0, 0, w(line(args)), windows.CREATE_NO_WINDOW, 0, w(`C:\`), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
-	windows.CloseHandle(hin)
-	windows.CloseHandle(hout)
-	if r == 0 {
-		t.Fatalf("%s can't run %v: %v", p.name, args, err)
-	}
-	defer windows.CloseHandle(pi.Process)
-	windows.CloseHandle(pi.Thread)
-	if e, _ := windows.WaitForSingleObject(pi.Process, 100000); e != windows.WAIT_OBJECT_0 {
-		windows.TerminateProcess(pi.Process, 99)
-		t.Errorf("%v: doesn't end", args)
-	}
-	var code uint32
-	windows.GetExitCodeProcess(pi.Process, &code)
-	b, _ := os.ReadFile(out)
-	return strings.TrimSpace(strings.ReplaceAll(string(b), "\r", "")), int(int32(code))
+	return p.As(t, stdin, args...)
 }
 
 func (p *person) status(t *testing.T) map[string]string {
@@ -281,6 +211,25 @@ const question = "\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x0
 var card struct {
 	addr  netip.Addr
 	index int
+}
+
+// findCard: the one that leads outside
+func findCard(t *testing.T) {
+	c, err := net.Dial("udp4", outside+":443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	card.addr = netip.MustParseAddrPort(c.LocalAddr().String()).Addr()
+	c.Close()
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		as, _ := i.Addrs()
+		for _, a := range as {
+			if strings.HasPrefix(a.String(), card.addr.String()+"/") {
+				card.index = i.Index
+			}
+		}
+	}
 }
 
 // past goes out by the network card itself, whatever way everything else goes: "out" when it gets there.
@@ -412,6 +361,36 @@ func within(t *testing.T, most time.Duration, name string, f func()) {
 	f()
 }
 
+// words is what the server says.
+type words struct {
+	sync.Mutex
+	lines []string
+}
+
+func startServer(t *testing.T, keys string, said *words) *exec.Cmd {
+	t.Helper()
+	c := exec.Command(os.Args[0])
+	c.Env = append(os.Environ(), "TRIAL_SERVER="+keys)
+	p, _ := c.StdoutPipe()
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	l := bufio.NewScanner(p)
+	for l.Scan() && l.Text() != "ready" {
+	}
+	if l.Text() != "ready" {
+		t.Fatalf("the server ended: %s", l.Text())
+	}
+	go func() { // (one whose words nobody reads stops at some point)
+		for l.Scan() {
+			said.Lock()
+			said.lines = append(said.lines, l.Text())
+			said.Unlock()
+		}
+	}()
+	return c
+}
+
 func hexKey(b []byte) string { return hex.EncodeToString(b) }
 
 func Test(t *testing.T) {
@@ -421,26 +400,18 @@ func Test(t *testing.T) {
 		t.Fatal("TRIAL_FOLDER: ", err)
 	}
 	// ---- before
-	c, err := net.Dial("udp4", outside+":443")
-	if err != nil {
-		t.Fatal(err)
-	}
-	card.addr = netip.MustParseAddrPort(c.LocalAddr().String()).Addr()
-	c.Close()
-	ifs, _ := net.Interfaces()
-	for _, i := range ifs {
-		as, _ := i.Addrs()
-		for _, a := range as {
-			if strings.HasPrefix(a.String(), card.addr.String()+"/") {
-				card.index = i.Index
-			}
-		}
-	}
+	findCard(t)
 	t.Logf("this computer: %v, interface %d", card.addr, card.index)
 	if !is(t, "before: the outside is reached, the usual way and by the network card itself", around(), "tcp4 1.1.1.1:443, tcp4 8.8.8.8:443, tcp4 1.1.1.1:53, udp4 1.1.1.1:53, udp4 8.8.8.8:53, the usual way") {
 		t.Fatal("nothing below would say anything")
 	}
 	is(t, "  no rules of ours in Windows' filter", rules(), "WireGuard's false, ours false")
+
+	// (what is asked while it's blocked, as fast as it is asked then: only if this gets out does it say anything that it doesn't)
+	unblocked := probe()
+	time.Sleep(1500 * time.Millisecond)
+	tries, got := unblocked()
+	is(t, fmt.Sprintf("  the quick tries get out while nothing blocks: %d of %d", got, tries), tries > 20 && got*10 >= tries*9, true)
 
 	// ---- keys and the server
 	client, _ := ecdh.X25519().GenerateKey(rand.Reader)
@@ -454,32 +425,9 @@ func Test(t *testing.T) {
 	}
 	port := free.LocalAddr().(*net.UDPAddr).Port
 	free.Close()
-	var said struct {
-		sync.Mutex
-		lines []string
-	}
-	startServer := func() *exec.Cmd {
-		c := exec.Command(os.Args[0])
-		c.Env = append(os.Environ(), "TRIAL_SERVER="+hexKey(server.Bytes())+","+hexKey(client.PublicKey().Bytes())+","+hexKey(shared)+","+fmt.Sprint(port))
-		p, _ := c.StdoutPipe()
-		if err := c.Start(); err != nil {
-			t.Fatal(err)
-		}
-		l := bufio.NewScanner(p)
-		for l.Scan() && l.Text() != "ready" {
-		}
-		if l.Text() != "ready" {
-			t.Fatalf("the server ended: %s", l.Text())
-		}
-		go func() { // (one whose words nobody reads stops at some point)
-			for l.Scan() {
-				said.Lock()
-				said.lines = append(said.lines, l.Text())
-				said.Unlock()
-			}
-		}()
-		return c
-	}
+	var said words
+	keys := hexKey(server.Bytes()) + "," + hexKey(client.PublicKey().Bytes()) + "," + hexKey(shared) + "," + fmt.Sprint(port)
+	startServer := func() *exec.Cmd { return startServer(t, keys, &said) }
 	peer := startServer()
 	defer func() { peer.Process.Kill() }()
 	profile := func(endpoint, ways string) string {
@@ -505,7 +453,6 @@ func Test(t *testing.T) {
 		l := strings.Split(out, "\n")
 		return fmt.Sprintf("%d,%s", code, l[len(l)-1])
 	}
-	is(t, "somebody else made the drop folder first", last(b.as(t, "", "cmd.exe", "/c", `mkdir "`+drop+`" && echo x> "`+drop+`\request" && echo done`)), "0,done")
 	defer func() { admin(mine, "remove") }()
 	bad := filepath.Join(t.TempDir(), "bad")
 	os.Mkdir(bad, 0o700)
@@ -523,10 +470,10 @@ func Test(t *testing.T) {
 	os.Mkdir(filepath.Dir(appFile), 0o755)
 	os.WriteFile(appFile, []byte("x"), 0o700)
 	defer os.RemoveAll(filepath.Dir(appFile))
-	if !is(t, "install", outcome(admin(mine, "install", "--user", a.sid, "--app", appFile)), "0,INSTALLED") {
+	if !is(t, "install", outcome(admin(mine, "install", "--user", a.SID, "--app", appFile)), "0,INSTALLED") {
 		t.FailNow()
 	}
-	is(t, "  and once more, over it", outcome(admin(mine, "install", "--user", a.sid, "--app", appFile)), "0,INSTALLED")
+	is(t, "  and once more, over it", outcome(admin(mine, "install", "--user", a.SID, "--app", appFile)), "0,INSTALLED")
 	conf, _ := admin("sc.exe", "qc", service)
 	see(t, is(t, "  the service's program is said with quotes, runs as SYSTEM, and starts with the computer", fmt.Sprint(strings.Contains(conf, `: "`+exe+`" service`), strings.Contains(conf, "LocalSystem"), strings.Contains(conf, "AUTO_START")), "true true true"), conf)
 	kind, _ := admin("sc.exe", "qsidtype", service)
@@ -535,7 +482,9 @@ func Test(t *testing.T) {
 	t.Log(acl)
 	acl, _ = admin("icacls", drop)
 	t.Log(acl)
-	is(t, "  WireGuard's licence is beside it", fileSum(program+`\wireguard-dll-LICENSE.txt`) == fileSum(filepath.Join(folder, "wireguard-dll-LICENSE.txt")), true)
+	for _, f := range []string{"wireguard-dll-LICENSE.txt", "vpn-sync-tunnel-LICENSES.txt"} {
+		is(t, "  the licences are beside it: "+f, len(fileSum(filepath.Join(folder, f))) > 1000 && fileSum(filepath.Join(program, f)) == fileSum(filepath.Join(folder, f)), true)
+	}
 
 	// ---- who may what
 	is(t, "status, nothing up", a.says(t, "code", "installed", "mine", "state", "block", "start"), "code=0 installed=yes mine=yes state=off block=no start=no")
@@ -544,7 +493,7 @@ func Test(t *testing.T) {
 	denied := func(p *person, name string, args ...string) {
 		t.Helper()
 		out, code := p.as(t, "", args...)
-		see(t, is(t, p.name+" may not: "+name, code != 0 && regexp.MustCompile(`(?i)denied|FAILED 5`).MatchString(out), true), out)
+		see(t, is(t, p.Name+" may not: "+name, code != 0 && regexp.MustCompile(`(?i)denied|FAILED 5`).MatchString(out), true), out)
 	}
 	denied(a, "change the service's program", "sc.exe", "config", service, "binPath=", `C:\Windows\System32\cmd.exe`)
 	denied(a, "change who may what with it", "sc.exe", "sdset", service, "D:(A;;GA;;;WD)")
@@ -555,6 +504,8 @@ func Test(t *testing.T) {
 	denied(a, "read what it keeps", "cmd.exe", "/c", `type "`+program+`\Data\owner"`)
 	denied(a, "change who may use the drop folder", "icacls", drop, "/grant", "*S-1-1-0:F")
 	denied(a, "make a folder in it", "cmd.exe", "/c", `mkdir "`+drop+`\x"`)
+	denied(a, "delete what keeps it a folder", "cmd.exe", "/c", `del /f "`+drop+`\keep" & if exist "`+drop+`\keep" exit 1`)
+	denied(a, "give that another name", "cmd.exe", "/c", `ren "`+drop+`\keep" other`)
 	os.WriteFile(drop+`\probe`, []byte("x"), 0o600)
 	denied(b, "read what is in the drop folder", "cmd.exe", "/c", `type "`+drop+`\probe"`)
 	os.Remove(drop + `\probe`)
@@ -817,13 +768,14 @@ func Test(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	see(t, is(t, "the app was deleted: the service deletes itself", strings.Contains(gone, "1060"), true), gone)
-	_, err = os.Stat(drop)
-	is(t, "  and the drop folder", os.IsNotExist(err), true)
-	left, _ := admin("reg.exe", "query", `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager`, "/v", "PendingFileRenameOperations")
-	see(t, is(t, "  the rest goes when the computer starts again", strings.Contains(left, "VPN Sync Tunnel"), true), left)
+	for _, f := range []string{drop, program} {
+		_, err = os.Stat(f)
+		is(t, "  no "+f, os.IsNotExist(err), true)
+	}
+	is(t, "  no driver either", driverThere(), "among Windows' drivers false, running false")
 
 	// ---- removed while it blocks
-	is(t, "install again", outcome(admin(mine, "install", "--user", a.sid)), "0,INSTALLED")
+	is(t, "install again", outcome(admin(mine, "install", "--user", a.SID)), "0,INSTALLED")
 	blocked(t, "removed while it blocks", func() {
 		up("connect --block --start", good, "--block", "--start")
 		is(t, "  nothing gets out", around(), "")
@@ -837,11 +789,7 @@ func Test(t *testing.T) {
 		is(t, "  no "+f, os.IsNotExist(err), true)
 	}
 	is(t, "  no adapter, no rules", fmt.Sprintf("%v ", adapter())+rules(), "false WireGuard's false, ours false")
-	drv, _ := admin("pnputil.exe", "/enum-drivers")
-	is(t, "  no driver among Windows' drivers", fmt.Sprint(strings.Contains(strings.ToLower(drv), "wireguard"), len(drv) > 200), "false true")
-	drv, _ = admin("sc.exe", "query", "WireGuard")
-	is(t, "  none running", strings.Contains(drv, "RUNNING"), false)
-	t.Log("what Windows still has of it:\n" + drv)
+	is(t, "  no driver", driverThere(), "among Windows' drivers false, running false")
 	is(t, "  remove once more", outcome(admin(mine, "remove")), "0,REMOVED")
 }
 
@@ -866,6 +814,16 @@ func dropped(t *testing.T, p *person, do, profile string) string {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return "no answer"
+}
+
+// driverThere: whether Windows still has WireGuard's driver
+func driverThere() string {
+	drv, _ := admin("pnputil.exe", "/enum-drivers")
+	if len(drv) < 200 {
+		return "Windows doesn't say: " + drv
+	}
+	run, _ := admin("sc.exe", "query", "WireGuard")
+	return fmt.Sprintf("among Windows' drivers %v, running %v", strings.Contains(strings.ToLower(drv), "wireguard"), strings.Contains(run, "RUNNING"))
 }
 
 func number(s string) (n int64) { fmt.Sscan(s, &n); return n }

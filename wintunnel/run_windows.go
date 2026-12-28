@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -115,30 +116,53 @@ type app struct {
 	k      *keeper
 	id     string
 	starts int
+	end    time.Time // when it has to have an answer
 }
 
-func open() (*app, error) {
+// most is how long a command of the person's takes, whatever hangs: the app waits for 90 seconds and then ends it by force.
+const most = 75 * time.Second
+
+// inTime does what a command does, and has an answer in time: f's, or late. Something of Windows' that f waits for can't be
+// called off; it ends with this process, which comes next.
+func inTime(late error, f func(*app) error) error {
 	p, err := places()
 	if err != nil {
-		return nil, err
-	}
-	s, err := openService(windows.SERVICE_START | windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS)
-	if err != nil {
-		return nil, err
+		return err
 	}
 	b := make([]byte, 16)
 	rand.Read(b)
-	return &app{p: p, s: s, k: &keeper{data: p.data, public: p.program}, id: hex.EncodeToString(b)}, nil
+	a := &app{p: p, k: &keeper{data: p.data, public: p.program}, id: hex.EncodeToString(b), end: time.Now().Add(most)}
+	done := make(chan error, 1)
+	go func() { done <- f(a) }()
+	select {
+	case err = <-done:
+	case <-time.After(a.left(4 * time.Second)):
+		err = late
+	}
+	// (what it asked for and nobody took doesn't stay for a later start of the service: a profile is in it)
+	if err != nil {
+		back := make(chan bool)
+		go func() { a.takeBack(); close(back) }()
+		select {
+		case <-back:
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return err
+}
+
+// left is the time until so long before the end.
+func (a *app) left(before time.Duration) time.Duration { return max(0, time.Until(a.end)-before) }
+
+func (a *app) open() (err error) {
+	a.s, err = openService(windows.SERVICE_START | windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS)
+	return err
 }
 
 // one at a time. The lock goes with the process that has it.
 func (a *app) lock(most time.Duration) (func(), error) {
-	name, err := windows.UTF16PtrFromString(filepath.Join(a.p.drop, "lock"))
-	if err != nil {
-		return nil, err
-	}
 	for end := time.Now().Add(most); ; time.Sleep(50 * time.Millisecond) {
-		h, err := windows.CreateFile(name, windows.GENERIC_WRITE|windows.DELETE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_FLAG_DELETE_ON_CLOSE, 0)
+		h, err := a.inDrop("lock", windows.GENERIC_WRITE|windows.DELETE, windows.FILE_OPEN_IF, windows.FILE_DELETE_ON_CLOSE)
 		if err == nil {
 			return func() { windows.CloseHandle(h) }, nil
 		}
@@ -151,23 +175,101 @@ func (a *app) lock(most time.Duration) (func(), error) {
 	}
 }
 
+// inDrop opens a file in the drop folder that nobody else has open meanwhile; no link is followed (an administrator may be the
+// one who runs this).
+func (a *app) inDrop(name string, access, how, options uint32) (windows.Handle, error) {
+	d, err := openFolder(a.p.drop, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(d)
+	return openIn(d, name, access, 0, how, options|itself|aFile, nil)
+}
+
 // ask puts a request in the drop folder, whole or not at all.
 func (a *app) ask(r request) error {
 	r.id = a.id
-	tmp := filepath.Join(a.p.drop, "request."+a.id)
-	err := os.WriteFile(tmp, []byte(r.text()), 0o600)
-	for i := 0; err == nil; i++ {
-		if err = os.Rename(tmp, a.p.request()); err == nil || i == 40 {
-			break
-		}
-		err = nil
-		time.Sleep(50 * time.Millisecond)
-	}
+	h, err := a.half(r)
 	if err != nil {
-		os.Remove(tmp)
 		return fail(codeFailed, "nothing can be handed to the service: is the disk full?")
 	}
+	defer windows.CloseHandle(h)
+	for i := 0; ; i++ {
+		// (Windows refuses while the service reads the one before)
+		if err = rename(h, "request"); err == nil || i == 40 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err == nil {
+		err = stays(h)
+	}
+	if err != nil {
+		return fail(codeFailed, "nothing can be handed to the service: %v", err)
+	}
 	return nil
+}
+
+// half writes a request that isn't handed over yet. There is a private key in it: until it is, Windows deletes it with whoever has
+// it open, however that ends.
+func (a *app) half(r request) (windows.Handle, error) {
+	h, err := a.inDrop("request."+r.id, windows.GENERIC_WRITE|windows.DELETE, windows.FILE_CREATE, windows.FILE_DELETE_ON_CLOSE)
+	if err != nil {
+		return 0, err
+	}
+	for text := []byte(r.text()); len(text) > 0; {
+		var n uint32
+		if err = windows.WriteFile(h, text, &n, nil); err == nil && n == 0 {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			windows.CloseHandle(h)
+			return 0, err
+		}
+		text = text[n:]
+	}
+	return h, nil
+}
+
+// rename gives an open file another name in the same folder, in place of one that has it.
+func rename(h windows.Handle, name string) error {
+	n, err := windows.UTF16FromString(name)
+	if err != nil {
+		return err
+	}
+	var i struct {
+		replace uint32
+		folder  windows.Handle
+		length  uint32
+		name    [32]uint16
+	}
+	i.replace, i.length = windows.FILE_RENAME_REPLACE_IF_EXISTS, uint32(2*copy(i.name[:], n[:len(n)-1]))
+	var said windows.IO_STATUS_BLOCK
+	err = windows.NtSetInformationFile(h, &said, (*byte)(unsafe.Pointer(&i)), uint32(unsafe.Sizeof(i)), windows.FileRenameInformation)
+	if s, ok := err.(windows.NTStatus); ok {
+		return s.Errno()
+	}
+	return err
+}
+
+// stays: a file that was to go with whoever has it open doesn't after all.
+func stays(h windows.Handle) error {
+	flags := uint32(windows.FILE_DISPOSITION_DO_NOT_DELETE | windows.FILE_DISPOSITION_ON_CLOSE)
+	return windows.SetFileInformationByHandle(h, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&flags)), 4)
+}
+
+// takeBack deletes this command's request to connect, when it's still there.
+func (a *app) takeBack() {
+	h, err := a.inDrop("request", windows.GENERIC_READ|windows.DELETE, windows.FILE_OPEN, 0)
+	if err != nil {
+		return
+	}
+	f := os.NewFile(uintptr(h), "request")
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, maxBytes+1025))
+	if r, err := readRequest(string(b)); err == nil && r.id == a.id && r.do == "connect" {
+		deleteOpen(h)
+	}
 }
 
 func (k *keeper) result() (result, bool) {
@@ -224,6 +326,10 @@ func (a *app) wait(most time.Duration) error {
 }
 
 func connect(block, start bool) error {
+	return inTime(fail(codeFailed, "the tunnel didn't come up in time"), func(a *app) error { return a.connect(block, start) })
+}
+
+func (a *app) connect(block, start bool) error {
 	in := make(chan string, 1)
 	go func() {
 		b, _ := io.ReadAll(io.LimitReader(os.Stdin, maxBytes+1))
@@ -243,12 +349,12 @@ func connect(block, start bool) error {
 	if _, err = p.tunnel(block, p.addresses[0].Addr()); err != nil {
 		return err
 	}
-	a, err := open()
-	if err != nil {
+	if err = a.open(); err != nil {
 		return err
 	}
 	defer a.s.Close()
-	free, err := a.lock(100 * time.Second)
+	// (of the time there is, enough stays to connect in, and then to take it back)
+	free, err := a.lock(a.left(40 * time.Second))
 	if err != nil {
 		return err
 	}
@@ -257,7 +363,7 @@ func connect(block, start bool) error {
 		return err
 	}
 	var before uint32
-	for end := time.Now().Add(80 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for ; a.left(18*time.Second) > 0; time.Sleep(50 * time.Millisecond) {
 		is, err := a.answered()
 		if err != nil {
 			return err
@@ -287,64 +393,68 @@ func connect(block, start bool) error {
 }
 
 func (a *app) undo() {
-	os.Remove(a.p.request())
-	b := &app{p: a.p, s: a.s, k: a.k, id: a.id[16:] + a.id[:16]}
+	a.takeBack()
+	b := &app{p: a.p, s: a.s, k: a.k, id: a.id[16:] + a.id[:16], end: a.end}
 	b.down()
 }
 
 func disconnect() error {
-	a, err := open()
-	if codeOf(err) == codeMissing && err != nil {
-		return nil // (nothing is installed: nothing is up)
-	}
-	if err != nil {
-		return err
-	}
-	defer a.s.Close()
-	// (another run that hangs doesn't keep anybody from disconnecting)
-	if free, err := a.lock(5 * time.Second); err == nil {
-		defer free()
-	}
-	return a.down()
+	return inTime(fail(codeBusy, "the service doesn't answer"), func(a *app) error {
+		err := a.open()
+		if codeOf(err) == codeMissing && err != nil {
+			return nil // (nothing is installed: nothing is up)
+		}
+		if err != nil {
+			return err
+		}
+		defer a.s.Close()
+		// (another run that hangs doesn't keep anybody from disconnecting)
+		if free, err := a.lock(5 * time.Second); err == nil {
+			defer free()
+		}
+		return a.down()
+	})
 }
 
 // down: the service forgets what it connects with, and stops: whatever else happens, it stops.
 func (a *app) down() error {
+	upTo := func(most time.Duration) time.Duration { return min(most, a.left(5*time.Second)) }
 	asked := a.ask(request{do: "disconnect"})
 	var pid uint32
 	had, _ := a.k.status()
-	if err := waitStopped(a.s, 90*time.Second, &pid); err != nil {
+	if err := waitStopped(a.s, upTo(most), &pid); err != nil {
 		return err
 	}
 	if asked != nil {
 		return fail(codeFailed, "it's disconnected, but may connect again when this computer starts: is the disk full?")
 	}
-	if err := a.wait(20 * time.Second); err != nil {
+	if err := a.wait(upTo(20 * time.Second)); err != nil {
 		return err
 	}
-	if err := waitStopped(a.s, 30*time.Second, &pid); err != nil {
+	if err := waitStopped(a.s, upTo(30*time.Second), &pid); err != nil {
 		return err
 	}
-	waitHold(pid, 5*time.Second)
-	waitHold(had.pid, 5*time.Second)
+	waitHold(pid, upTo(5*time.Second))
+	waitHold(had.pid, upTo(5*time.Second))
 	return nil
 }
 
 func startWith(on bool) error {
-	a, err := open()
-	if err != nil {
-		return err
-	}
-	defer a.s.Close()
-	free, err := a.lock(100 * time.Second)
-	if err != nil {
-		return err
-	}
-	defer free()
-	if err = a.ask(request{do: "start", start: on}); err != nil {
-		return err
-	}
-	return a.wait(40 * time.Second)
+	return inTime(fail(codeBusy, "the service doesn't answer"), func(a *app) error {
+		if err := a.open(); err != nil {
+			return err
+		}
+		defer a.s.Close()
+		free, err := a.lock(30 * time.Second)
+		if err != nil {
+			return err
+		}
+		defer free()
+		if err = a.ask(request{do: "start", start: on}); err != nil {
+			return err
+		}
+		return a.wait(min(40*time.Second, a.left(5*time.Second)))
+	})
 }
 
 // statusNow is what holds now: what the service wrote, as far as Windows says that the process that wrote it is the one running.
