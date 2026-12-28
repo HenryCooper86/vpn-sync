@@ -1,0 +1,404 @@
+#!/bin/bash -p
+# Puts this computer's WireGuard tunnel up and down, for the VPN Sync app. It is the only part of the app that runs as root:
+# the app runs it with pkexec (local.vpnsync.link.policy says who may). What it's given comes from a program anyone could have
+# written, so a profile isn't passed on: it's read against a short list of keys, each value is checked, and a new profile is written from what was read. Anything else is refused.
+#
+#   vpn-sync-link up                         the profile (a WireGuard .conf) on stdin. In place of what is up
+#   vpn-sync-link down                       everything as it was before `up`. Works without a network, and when nothing is up
+#   vpn-sync-link remove                     `down`, and everything it keeps
+#
+# The last line on stdout is UP<tab>nm|wg-quick, DOWN or REMOVED. When it can't, one plain line on stderr, and
+#   2  not how it's called       11 a server's name wasn't found (try again)     14 it didn't come up, or down
+#   10 the profile is refused                                                    15 another run of it takes too long
+#                                13 something is missing (WireGuard, wg-quick, resolvconf)
+# (126 and 127 are pkexec's own: the question was dismissed, or the person may not.) After 10 to 13 what was up still is.
+#
+# What it keeps, for root only, in /var/lib/vpn-sync-link:
+#   profile    the profile it wrote, names and all
+#   found      name<tab>address, as last looked up        trusted    Wi-Fi names, a line each, every byte as two hex digits: a
+#              name can have any byte in it, also a line's end, and so it is only ever compared (nothing writes it yet)
+# For everyone, /run/vpn-sync-link/status, there from `up` to `down`: backend=nm|wg-quick,
+# peer=<the server's public key>, since=<seconds since 1970>. The tunnel is up when
+# /sys/class/net/vpnsync is there; its numbers are in /sys/class/net/vpnsync/statistics.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin; LC_ALL=C; export PATH LC_ALL
+umask 077
+set -f
+cd / || exit 14
+trap '' PIPE HUP INT          # (the app may go away meanwhile: what was begun is finished)
+
+IF=vpnsync                                       # the interface, always
+MARK=0x1373 TABLE=4979                           # the tunnel's own packets carry this mark; the same number is its routing table
+UUID=5b0c1f0e-6d0b-4c53-9a57-1f6b7f1d9e60        # its connection in NetworkManager
+STATE=/var/lib/vpn-sync-link RUN=/run/vpn-sync-link
+NMFILE=/run/NetworkManager/system-connections/vpn-sync-link.nmconnection
+# (Ubuntu's AppArmor profile lets wg-quick read nowhere else)
+WGFILE=/etc/wireguard/$IF.conf MADE='# Made by VPN Sync, which also removes it'
+MAX_BYTES=65536 MAX_LINE=4096 MAX_PEERS=8 MAX_LIST=256
+
+say() { printf 'vpn-sync-link: %s\n' "$*" >&2; }
+die() { local code=$1; shift; say "$*"; exit "$code"; }
+have() { command -v "$1" > /dev/null 2>&1; }
+# (no program may hang, or keep the lock when it leaves something running)
+run() { local s=$1; shift; timeout -k 2 "$s" "$@" 9>&- < /dev/null; }
+quiet() { run "$@" > /dev/null 2>&1; }
+
+# MARK: reading a profile
+
+FULL='' KIND='' ADDR='' BITS=''
+ip4() {
+	local n='(0|[1-9][0-9]{0,2})'
+	[[ $1 =~ ^$n\.$n\.$n\.$n$ ]] || return 1
+	((BASH_REMATCH[1] <= 255 && BASH_REMATCH[2] <= 255 && BASH_REMATCH[3] <= 255 && BASH_REMATCH[4] <= 255))
+}
+# an IPv6 address; FULL: all of its eight groups, to compare
+ip6() {
+	local s=${1,,} g n zeros=0:0:0:0:0:0:0:0
+	[[ $s =~ ^[0-9a-f:]{2,39}$ ]] || return 1
+	# (z: where "::" is, for as many groups of 0 as are missing)
+	if [[ $s == *::* ]]; then s=${s/::/:z:}; s=${s/#:z/z}; s=${s/%z:/z}; fi
+	[[ $s =~ ^([0-9a-f]{1,4}|z)(:([0-9a-f]{1,4}|z))*$ ]] || return 1
+	g=${s//[!:]/}; n=$((${#g} + 1))
+	if [[ $s == *z* ]]; then ((n <= 8)) || return 1; s=${s/z/${zeros:0:2*(9-n)-1}}; else ((n == 8)) || return 1; fi
+	FULL='' s+=:
+	while [[ -n $s ]]; do printf -v g '%04x' "0x${s%%:*}"; FULL+=${FULL:+:}$g; s=${s#*:}; done
+}
+# one that a computer can have: not "any", not this computer's own, not a group's
+host_ip() {
+	if ip4 "$1"; then KIND=4; [[ $1 != 0.* && $1 != 127.* ]] && ((${1%%.*} < 224))
+	elif ip6 "$1"; then KIND=6; [[ $FULL != ff* && $FULL != 0000:0000:0000:0000:0000:0000:0000:000[01] && $FULL != 0000:0000:0000:0000:0000:ffff:* ]]
+	else return 1; fi
+}
+cidr() {
+	ADDR=${1%%/*}
+	if ip4 "$ADDR"; then KIND=4 BITS=32; elif ip6 "$ADDR"; then KIND=6 BITS=128; else return 1; fi
+	[[ $1 == */* ]] || return 0
+	[[ ${1#*/} =~ ^(0|[1-9][0-9]{0,2})$ ]] && ((${1#*/} <= BITS)) || return 1
+	BITS=${1#*/}
+}
+key() { [[ $1 =~ ^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$ ]]; }
+number() { [[ $1 =~ ^(0|[1-9][0-9]{0,4})$ ]] && (($1 >= $2 && $1 <= $3)); }
+# (the last part begins with a letter: "1.2.3" and "0x7f.1" would be taken for addresses)
+name() { local p='[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?'; ((${#1} <= 253)) && [[ $1 =~ ^($p\.)*[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; }
+trim() { T=$1; T=${T#"${T%%[! $'\t']*}"}; T=${T%"${T##*[! $'\t']}"}; }
+T=''
+
+PRIVATE='' MTU='' ADDRESSES=() DNS=() PUBLIC=() SHARED=() HOST=() PORT=() KEEP=() ALLOWED=()
+refuse() { die 10 "this profile can't be used: $*"; }
+
+# a list's parts, each looked at by $2, into LIST
+LIST=()
+list() {
+	local rest="$1," check=$2 what=$3
+	LIST=()
+	while [[ -n $rest ]]; do
+		trim "${rest%%,*}"; rest=${rest#*,}
+		"$check" "$T" || refuse "$what isn't an address"
+		LIST+=("$T")
+		((${#LIST[@]} <= MAX_LIST)) || refuse "too many addresses in $what"
+	done
+}
+own_ip() { cidr "$1" && host_ip "$ADDR"; }
+
+read_profile() {          # read_profile FILE
+	local f=$1 line k v at='' n=-1 i seen='|'
+	(($(stat -c %s "$f") <= MAX_BYTES)) || refuse "it's too long"
+	# (also no NUL, which bash would leave out. What isn't ASCII can only be in a comment: no value takes it)
+	(($(tr -d '\n\t\040-\176\200-\377' < "$f" | head -c 1 | wc -c) == 0)) || refuse "it has control characters in it"
+	while IFS= read -r line || [[ -n $line ]]; do
+		((${#line} <= MAX_LINE)) || refuse "a line is too long"
+		trim "${line%%#*}"; line=$T
+		[[ -n $line ]] || continue
+		case ${line,,} in
+		'[interface]') [[ $seen != *'|interface|'* ]] || refuse "it has two [Interface] parts"; at=interface; seen+='interface|'; continue ;;
+		'[peer]') n=$((n + 1)); ((n < MAX_PEERS)) || refuse "it has too many [Peer] parts"
+			at=peer; PUBLIC[n]='' SHARED[n]='' HOST[n]='' PORT[n]='' KEEP[n]='' ALLOWED[n]=''; continue ;;
+		\[*) refuse "it has a part that isn't [Interface] or [Peer]" ;;
+		esac
+		[[ $line == *=* && -n $at ]] || refuse "it isn't a WireGuard profile"
+		trim "${line%%=*}"; k=${T,,}; trim "${line#*=}"; v=$T
+		[[ -n $v ]] || refuse "a value is missing"
+		# (Address, DNS and AllowedIPs may come more than once, the others not)
+		case $at.$k in
+		interface.address|interface.dns|peer.allowedips) ;;
+		*) [[ $seen != *"|$n.$k|"* ]] || refuse "it says something twice"; seen+="$n.$k|" ;;
+		esac
+		case $at.$k in
+		interface.privatekey) key "$v" || refuse "PrivateKey isn't a key"; PRIVATE=$v ;;
+		interface.address) list "$v" own_ip Address; ADDRESSES+=("${LIST[@]}") ;;
+		interface.dns) list "$v" host_ip DNS; DNS+=("${LIST[@]}") ;;
+		interface.mtu) number "$v" 1280 9000 || refuse "MTU isn't a number from 1280 to 9000"; MTU=$v ;;
+		peer.publickey) key "$v" || refuse "PublicKey isn't a key"; PUBLIC[n]=$v ;;
+		peer.presharedkey) key "$v" || refuse "PresharedKey isn't a key"; SHARED[n]=$v ;;
+		peer.persistentkeepalive) [[ ${v,,} != off ]] || v=0; number "$v" 0 65535 || refuse "PersistentKeepalive isn't a number"; KEEP[n]=$v ;;
+		peer.endpoint)
+			PORT[n]=${v##*:}; v=${v%:*}
+			number "${PORT[n]}" 1 65535 || refuse "Endpoint has no port"
+			if [[ $v == \[*\] ]]; then v=${v#\[}; v=${v%\]}; host_ip "$v" && [[ $KIND == 6 ]] || refuse "Endpoint isn't an address and a port"
+			elif ip4 "$v"; then host_ip "$v" || refuse "Endpoint isn't a server's address"
+			else name "$v" || refuse "Endpoint isn't an address and a port"; fi
+			HOST[n]=$v ;;
+		peer.allowedips) list "$v" cidr AllowedIPs; for i in "${LIST[@]}"; do ALLOWED[n]+=${ALLOWED[n]:+,}$i; done ;;
+		*) refuse "it has a setting that isn't used here" ;;          # (PostUp, Table, SaveConfig…)
+		esac
+	done < "$f"
+	[[ -n $PRIVATE ]] || refuse "it has no PrivateKey"
+	((${#ADDRESSES[@]} > 0 && ${#ADDRESSES[@]} <= 16 && ${#DNS[@]} <= 16)) || refuse "it has no Address, or too many"
+	((n >= 0)) || refuse "it has no [Peer]"
+	k=''; v='|'
+	for ((i = 0; i <= n; i++)); do
+		[[ -n ${PUBLIC[i]} && -n ${ALLOWED[i]} ]] || refuse "a [Peer] isn't whole"
+		[[ $v != *"|${PUBLIC[i]}|"* ]] || refuse "it has a [Peer] twice"
+		((${#ALLOWED[i]} <= 2 * MAX_LINE)) || refuse "too many addresses in AllowedIPs"
+		v+="${PUBLIC[i]}|"; k+=${HOST[i]}
+	done
+	[[ -n $k ]] || refuse "it has no Endpoint"
+}
+
+join() { local out='' i sep=$1; shift; for i in "$@"; do out+=${out:+$sep}$i; done; printf '%s' "$out"; }
+endpoint() { if [[ $1 == *:* ]]; then printf '[%s]:%s' "$1" "$2"; else printf '%s:%s' "$1" "$2"; fi; }          # endpoint HOST PORT
+
+write_profile() {         # as WireGuard's own tools read it, from what was checked; $1: more lines for [Interface]
+	local i
+	printf '[Interface]\nPrivateKey = %s\nAddress = %s\n' "$PRIVATE" "$(join ', ' "${ADDRESSES[@]}")"
+	((${#DNS[@]} == 0)) || printf 'DNS = %s\n' "$(join ', ' "${DNS[@]}")"
+	[[ -z $MTU ]] || printf 'MTU = %s\n' "$MTU"
+	[[ -z $1 ]] || printf '%s\n' "$1"
+	for i in "${!PUBLIC[@]}"; do
+		printf '\n[Peer]\nPublicKey = %s\n' "${PUBLIC[i]}"
+		[[ -z ${SHARED[i]} ]] || printf 'PresharedKey = %s\n' "${SHARED[i]}"
+		[[ -z ${HOST[i]} ]] || printf 'Endpoint = %s\n' "$(endpoint "${HOST[i]}" "${PORT[i]}")"
+		[[ -z ${ALLOWED[i]} ]] || printf 'AllowedIPs = %s\n' "${ALLOWED[i]//,/, }"
+		[[ -z ${KEEP[i]} ]] || printf 'PersistentKeepalive = %s\n' "${KEEP[i]}"
+	done
+}
+
+# MARK: names
+
+# A server's name is looked up here, before anything is changed, and the tools below get its address: wg-quick would try for
+# minutes, and with the old tunnel dead nothing could be asked at all.
+FOUND=''
+look_up() {
+	local i a h
+	for i in "${!HOST[@]}"; do
+		h=${HOST[i]}
+		[[ -n $h ]] && ! ip4 "$h" && ! ip6 "$h" || continue
+		a=''
+		while read -r a _; do if host_ip "$a" && { [[ $KIND == 4 ]] || has_ip6; }; then break; fi; a=''; done < <(run 6 getent ahosts "$h" 2> /dev/null)
+		[[ -n $a ]] || return 1
+		FOUND+="$h"$'\t'"$a"$'\n'; HOST[i]=$a
+	done
+}
+
+# MARK: the tunnel
+
+has_ip6() { [[ -e /proc/net/if_inet6 && $(cat /proc/sys/net/ipv6/conf/default/disable_ipv6 2> /dev/null) == 0 ]]; }
+is_there() { [[ -e /sys/class/net/$IF ]]; }
+nm_runs() { have nmcli && [[ $(run 10 nmcli -t -f RUNNING general 2> /dev/null) == running ]]; }
+
+# IPv6 is switched off here: a tunnel with it wouldn't come up, and there's nothing of it to keep in
+without_ip6() {
+	local i j out l
+	out=(); for i in "${ADDRESSES[@]}"; do [[ $i == *:* ]] || out+=("$i"); done; ADDRESSES=(${out[@]+"${out[@]}"})
+	out=(); for i in ${DNS[@]+"${DNS[@]}"}; do [[ $i == *:* ]] || out+=("$i"); done; DNS=(${out[@]+"${out[@]}"})
+	for i in "${!ALLOWED[@]}"; do
+		l=''; IFS=, read -ra out < <(printf '%s\n' "${ALLOWED[i]}")
+		for j in "${out[@]}"; do [[ $j == *:* ]] || l+=${l:+,}$j; done; ALLOWED[i]=$l
+	done
+	((${#ADDRESSES[@]} > 0)) || die 14 "this profile has only IPv6, and this computer has it switched off"
+}
+
+everything() { [[ ",$(join , "${ALLOWED[@]}")," == *",$1,"* ]]; }          # whether all of IPv4 (0.0.0.0/0) or IPv6 (::/0) goes through it
+
+# NetworkManager's own form of the profile. (Its `connection import` makes one that connects by itself, at once and at every start.)
+write_nm() {
+	local i v a n
+	printf '[connection]\nid=VPN Sync\nuuid=%s\ntype=wireguard\ninterface-name=%s\nautoconnect=false\n\n' "$UUID" "$IF"
+	printf '[wireguard]\nprivate-key=%s\nprivate-key-flags=0\nfwmark=%d\n' "$PRIVATE" "$MARK"
+	[[ -z $MTU ]] || printf 'mtu=%s\n' "$MTU"
+	# (said, not left to it: with no IPv6 address in the profile it would let IPv6 go past the VPN)
+	! everything 0.0.0.0/0 || printf 'ip4-auto-default-route=1\n'
+	! everything ::/0 || printf 'ip6-auto-default-route=1\n'
+	for i in "${!PUBLIC[@]}"; do
+		printf '\n[wireguard-peer.%s]\n' "${PUBLIC[i]}"
+		[[ -z ${HOST[i]} ]] || printf 'endpoint=%s\n' "$(endpoint "${HOST[i]}" "${PORT[i]}")"
+		[[ -z ${SHARED[i]} ]] || printf 'preshared-key=%s\npreshared-key-flags=0\n' "${SHARED[i]}"
+		[[ -z ${KEEP[i]} ]] || printf 'persistent-keepalive=%s\n' "${KEEP[i]}"
+		[[ -z ${ALLOWED[i]} ]] || printf 'allowed-ips=%s;\n' "${ALLOWED[i]//,/;}"
+	done
+	for v in 4 6; do
+		printf '\n[ipv%s]\n' "$v"
+		n=0; for a in "${ADDRESSES[@]}"; do cidr "$a"; [[ $KIND == "$v" ]] || continue; n=$((n + 1)); printf 'address%d=%s/%s\n' "$n" "$ADDR" "$BITS"; done
+		if ((n > 0)); then echo method=manual; elif [[ $v == 6 ]] && has_ip6; then echo method=link-local; else echo method=disabled; fi
+		a=''; for n in ${DNS[@]+"${DNS[@]}"}; do host_ip "$n"; [[ $KIND != "$v" ]] || a+="$n;"; done
+		# (only these are asked, for every name)
+		[[ -z $a ]] || printf 'dns=%s\ndns-priority=-50\ndns-search=~;\n' "$a"
+	done
+}
+
+SAID=''          # what a tool said when it didn't work
+nm_up() {
+	mkdir -p "${NMFILE%/*}"; rm -f "$NMFILE"; write_nm > "$NMFILE"
+	SAID=$(run 15 nmcli connection load "$NMFILE" 2>&1) && SAID=$(run 30 nmcli -w 25 connection up uuid "$UUID" 2>&1)
+}
+wg_up() {
+	mkdir -p /etc/wireguard; rm -f "$WGFILE"
+	{ printf '%s\n' "$MADE"; write_profile "FwMark = $MARK"; } > "$WGFILE"
+	SAID=$(run 40 wg-quick up "$WGFILE" 2>&1)
+}
+ours() { local l=''; [[ -f $WGFILE && ! -L $WGFILE ]] && IFS= read -r l < "$WGFILE"; [[ $l == "$MADE" ]]; }
+
+tunnel_down() {           # everything of the tunnel, whichever way it was put up, and however far it came
+	local f p t i
+	if [[ -e $NMFILE ]] || { have nmcli && quiet 10 nmcli connection show uuid "$UUID"; }; then
+		quiet 20 nmcli -w 15 connection down uuid "$UUID"
+		quiet 15 nmcli connection delete uuid "$UUID"
+		if [[ -e $NMFILE ]]; then rm -f "$NMFILE"; quiet 15 nmcli connection reload; fi
+		# (its rules and routes go a moment after the interface)
+		for i in 1 2 3 4 5 6 7 8 9 10; do if is_there || [[ -n $(ip rule show table $TABLE 2> /dev/null; ip -6 rule show table $TABLE 2> /dev/null) ]]; then sleep 0.2; else break; fi; done
+	fi
+	if ours; then
+		if is_there; then quiet 30 wg-quick down "$WGFILE"; fi
+		# wg-quick does nothing for an interface that something else has deleted: what it left goes here
+		if have resolvconf; then for p in '' tun.; do quiet 10 resolvconf -f -d "$p$IF"; done; fi
+		if have nft; then for p in ip ip6; do quiet 10 nft delete table $p wg-quick-$IF; done; fi
+		for f in iptables ip6tables; do
+			have $f || continue
+			for t in raw mangle; do
+				p=$(run 10 $f -w 5 -t $t -S 2> /dev/null | grep -F -- "--comment \"wg-quick(8) rule for $IF\"" | sed 's/^-A /-D /')
+				[[ -z $p ]] || printf '*%s\n%s\nCOMMIT\n' $t "$p" | timeout 10 $f-restore -n > /dev/null 2>&1 9>&-
+			done
+		done
+		rm -f "$WGFILE"
+	fi
+	for i in "$IF" "$IF-try"; do [[ ! -e /sys/class/net/$i ]] || quiet 10 ip link delete "$i"; done
+	for f in -4 -6; do
+		# (with each rule for its table comes one for the main table; another VPN may have the same one for itself)
+		for ((i = 0; i < 8; i++)); do
+			[[ -n $(ip $f rule show table $TABLE 2> /dev/null) ]] && quiet 5 ip $f rule delete table $TABLE || break
+			quiet 5 ip $f rule delete table main suppress_prefixlength 0
+		done
+		[[ -z $(ip $f route show table $TABLE 2> /dev/null) ]] || quiet 5 ip $f route flush table $TABLE
+	done
+	! is_there
+}
+
+sent() { cat "/sys/class/net/$IF/statistics/tx_bytes" 2> /dev/null || echo 0; }
+
+tunnel_came() {           # whether it's really there: the interface, its addresses, and a first word to the server
+	local a l there='' i
+	is_there || return 1
+	for ((i = 0; i < 20; i++)); do
+		there='|'; while read -r _ _ _ l _; do if cidr "$l"; then [[ $KIND == 4 ]] || ADDR=$FULL; there+="$ADDR|"; fi; done < <(ip -o addr show dev "$IF" 2> /dev/null)
+		l=yes; for a in "${ADDRESSES[@]}"; do cidr "$a"; [[ $KIND == 4 ]] || ADDR=$FULL; [[ $there == *"|$ADDR|"* ]] || l=no; done
+		[[ $l == no ]] || break
+		sleep 0.2
+	done
+	if [[ $l == no ]]; then SAID="it has no address"; return 1; fi
+	for ((i = 0; i < 25; i++)); do
+		(($(sent) == 0)) || return 0
+		# (a profile without a keepalive says nothing until something is sent)
+		if ((i % 5 == 1)) && ((${#DNS[@]} > 0)); then { printf . > "/dev/udp/${DNS[0]}/9"; } 2> /dev/null; fi
+		sleep 0.2
+	done
+	# no network yet, or a name server that isn't in the tunnel: nothing wrong with the tunnel
+	for a in "${HOST[@]}"; do [[ -z $a ]] || ! quiet 5 ip route get "$a" mark $MARK || { SAID="nothing was sent to the server"; return 1; }; done
+}
+
+# MARK: what is kept
+
+write_status() {          # write_status BACKEND; for everyone, and without anything secret
+	printf 'backend=%s\npeer=%s\nsince=%s\n' "$1" "${PUBLIC[0]:-}" "$(date +%s)" > "$RUN/work/status" \
+		&& chmod 644 "$RUN/work/status" && mv -f "$RUN/work/status" "$RUN/status"
+}
+forget() {
+	rm -f "$STATE/profile" "$STATE/found" "$RUN/status"
+	quiet 10 find "$RUN/work" -name 'in.*' -mmin +5 -delete          # (from one that was ended; a newer one may be waiting its turn)
+}
+
+# MARK: the commands
+
+prepare() {
+	((EUID == 0)) || die 2 "it needs to be run as root"
+	have flock && have ip && have timeout || die 13 "flock, ip or timeout is missing on this computer"
+	mkdir -p "$STATE" "$RUN/work" && chmod 700 "$STATE" "$RUN/work" && chmod 755 "$RUN" || die 14 "its folders can't be made"
+	TMPDIR=$RUN/work; export TMPDIR
+}
+lock() {
+	local until=$((SECONDS + 100))
+	while :; do
+		mkdir -p "$RUN/work"; chmod 755 "$RUN"
+		exec 9> "$RUN/lock" || die 14 "its folders can't be made"
+		flock -w $((until > SECONDS ? until - SECONDS : 0)) 9 || die 15 "another change is still going on"
+		# (`remove` takes the lock's file away with the rest)
+		[[ ! $RUN/lock -ef /proc/self/fd/9 ]] || break
+	done
+	mkdir -p "$STATE"
+}
+
+replace() {               # replace HOW BACKEND PROFILE: the tunnel in place of what is there; SAID when it isn't
+	tunnel_down || { SAID="the tunnel that was there doesn't go"; return 1; }
+	{ printf '%s\n' "$3" > "$STATE/profile.new" && mv -f "$STATE/profile.new" "$STATE/profile" && printf '%s' "$FOUND" > "$STATE/found"; } 2> /dev/null \
+		|| { SAID="nothing can be written to $STATE"; return 1; }
+	"$1" && tunnel_came && write_status "$2"
+}
+
+# From a profile that was read
+connect() {
+	local how backend kept
+	if nm_runs; then backend="nm" how=nm_up; else
+		backend=wg-quick; how=wg_up
+		have wg-quick || die 13 "neither NetworkManager nor wg-quick is here: install wireguard-tools"
+		((${#DNS[@]} == 0)) || have resolvconf || die 13 "wg-quick needs resolvconf for the VPN's name server: install openresolv, or systemd-resolved"
+		[[ ! -e $WGFILE && ! -L $WGFILE ]] || ours || die 14 "$WGFILE is somebody else's: it stays as it is"
+	fi
+	if ! is_there; then
+		quiet 10 ip link delete "$IF-try"          # (one that was ended here leaves it)
+		quiet 10 ip link add "$IF-try" type wireguard || die 13 "this computer's kernel has no WireGuard"
+		quiet 10 ip link delete "$IF-try"
+	fi
+	kept=$(write_profile '')
+	has_ip6 || without_ip6
+	look_up || die 11 "the server's name wasn't found"
+	if ! replace "$how" $backend "$kept"; then
+		SAID=$(grep -v '^\[#\]' <(printf '%s\n' "$SAID") | tr '\n' ' ' | tr -cd ' -~'); SAID=${SAID% }          # (without wg-quick's list of what it does)
+		tunnel_down
+		forget
+		die 14 "the tunnel didn't come up${SAID:+ (${SAID:0:300})}"
+	fi
+	printf 'UP\t%s\n' $backend
+}
+
+up() {
+	# (read before the lock, so that nobody can hold it by saying nothing)
+	IN=$(mktemp "$RUN/work/in.XXXXXX") || die 14 "its folders can't be written to"
+	trap 'rm -f "$IN"' EXIT
+	timeout 20 head -c $((MAX_BYTES + 1)) > "$IN" || refuse "it didn't come"
+	read_profile "$IN"
+	lock
+	connect
+}
+
+down() {
+	local bad=0
+	lock
+	tunnel_down || bad=1
+	forget
+	((bad == 0)) || die 14 "something of the tunnel is still there"
+}
+
+remove() {
+	down
+	rm -rf -- "$STATE" "$RUN"
+	echo REMOVED
+}
+
+usage() { die 2 "up | down | remove"; }
+
+c=${1:-}; [[ $# -eq 0 ]] || shift
+case $c:$#:${1:-} in
+up:0:) prepare; up ;;
+down:0:) prepare; down; echo DOWN ;;
+remove:0:) prepare; remove ;;
+*) usage ;;
+esac
