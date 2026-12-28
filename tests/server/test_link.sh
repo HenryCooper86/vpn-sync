@@ -275,8 +275,16 @@ halfway() {
 	done
 	ok "killed in the middle of down: never such a block either" "$m" $k
 	ok "  and down once more leaves nothing" "$n" $k
-	# somebody presses Ctrl-Z, or Ctrl-\, in the terminal it runs in (`script` makes one)
-	printf 'set -m\n%s up --block < /root/p > /dev/null 2>&1 &\nfor i in $(seq 200); do flock -n /run/vpn-sync-link/lock true || break; sleep 0.01; done          # (it has the lock)\nfor i in 1 2 3 4 5 6; do kill -$1 -$! 2>/dev/null; sleep 0.05; done\ntimeout 20 %s down > /root/said 2>&1; echo $? >> /root/said\n' $L $L > "$tmp/keys"
+	# somebody presses Ctrl-Z, or Ctrl-\, in the terminal it runs in (`script` makes one). Without a pause for 0.3 seconds, from when
+	# it has the lock and has read the profile (so it's past its first lines): what it starts could be stopped for a moment only,
+	# too short to be hit by a few, and then it waited for that without end
+	cat > "$tmp/keys" <<-K
+		set -m
+		$L up --block < /root/p > /dev/null 2>&1 &
+		for i in \$(seq 200); do ! flock -n /run/vpn-sync-link/lock true && ls /run/vpn-sync-link/work/in.* > /dev/null 2>&1 && break; sleep 0.01; done
+		for ((end = \${EPOCHREALTIME/./} + 300000; \${EPOCHREALTIME/./} < end;)); do kill -\$1 -\$! 2>/dev/null; done
+		timeout 20 $L down > /root/said 2>&1; echo \$? >> /root/said
+	K
 	docker cp -q "$tmp/keys" $T-pc:/root/keys
 	for t in TSTP TTIN TTOU QUIT; do
 		c "script -qec 'bash /root/keys $t' /dev/null < /dev/null > /dev/null 2>&1; cat /root/said" > "$tmp/o" 2>&1

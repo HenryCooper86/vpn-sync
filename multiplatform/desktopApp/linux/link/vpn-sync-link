@@ -43,9 +43,14 @@ set -u
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; LC_ALL=C; export PATH LC_ALL
 umask 077
 set -f
-cd / || exit 14
-# (the app may go away meanwhile, or somebody press Ctrl-Z: what was begun is finished, and the lock isn't held by one that sleeps)
+# The app may go away meanwhile, or somebody press Ctrl-Z: what was begun is finished, and the lock isn't held by one that sleeps.
+# `trap` alone isn't enough: for a moment after each fork bash lets TSTP, TTIN and TTOU stop the child again, and one that is
+# stopped then is waited for without end, with the lock. Only what was ignored before bash itself started is ignored in that
+# moment too: so it starts once more, as the same process
 trap '' PIPE HUP INT QUIT TSTP TTIN TTOU
+[[ -n ${VPN_SYNC_LINK_AGAIN:-} ]] || VPN_SYNC_LINK_AGAIN=1 exec /bin/bash -p "$0" "$@"
+unset VPN_SYNC_LINK_AGAIN
+cd / || exit 14
 
 IF=vpnsync                                       # the interface, always
 MARK=0x1373 TABLE=4979                           # the tunnel's own packets carry this mark; the same number is its routing table
