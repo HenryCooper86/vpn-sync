@@ -98,7 +98,8 @@ struct DeviceRuleSheet: View {
             .overlay { if working { ProgressView() } }
             .onAppear(perform: load)
         }
-        .presentationDetents(rule == .hours ? [.large] : [.medium, .large])
+        // (the hours and the places have more than half a small iPhone's screen holds)
+        .presentationDetents(rule == .hours || rule == .places ? [.large] : [.medium, .large])
         .interactiveDismissDisabled(working)
         .onChange(of: store.pendingImport) { _, d in if d != nil { dismiss() } }
     }
