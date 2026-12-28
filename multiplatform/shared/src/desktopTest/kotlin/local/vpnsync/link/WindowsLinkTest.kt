@@ -58,6 +58,8 @@ class WindowsLinkTest {
         var noStatus = false
         /** What a `disconnect` that fails has done all the same. */
         var onDisconnect: () -> Unit = {}
+        /** What is so by the time a `connect` answers. */
+        var onConnect: () -> Unit = {}
 
         private fun tunnelGone() { state = "off"; block = "no"; start = false }
 
@@ -76,6 +78,7 @@ class WindowsLinkTest {
             if (stdin != null) this.stdin = stdin
             fails[args[0]]?.let { (code, line) ->
                 if (args[0] == "disconnect") onDisconnect()
+                if (args[0] == "connect") onConnect()
                 // (when the new one didn't come up nothing is up and nothing blocks; the rest of 14 is refused before that)
                 if (args[0] == "connect" && code == 14 && line.startsWith("the tunnel didn't come up")) tunnelGone()
                 return TunnelRan(code, err = "vpn-sync-tunnel: $line\r\n")
@@ -530,6 +533,19 @@ class WindowsLinkTest {
             assertEquals("on", sys.state)
             windows.device.disconnect(); until { sys.state == "off" }
         }
+    }
+
+    /** With the new one not up there is nothing, also when `status` can't be read just then: the lost block is still said. */
+    @Test fun theBlockThatWentIsSaidAlsoWhenStatusCannotBeRead() = test {
+        val windows = device(); windows.block(true)
+        connected(windows)
+        sys.fails["connect"] = 14 to "the tunnel didn't come up (no route)"
+        sys.onConnect = { sys.noStatus = true }
+        windows.device.choose(windows.device.entry("Paris")!!)
+        until { windows.device.detail != null }
+        assertTrue("The block is off now" in windows.device.detail!!, windows.device.detail)
+        until { windows.device.link == LinkState.Off }
+        assertFalse(windows.engine.blocked())
     }
 
     @Test fun theMachineDecidesWhichFilesAndTheArgumentsAreQuoted() {

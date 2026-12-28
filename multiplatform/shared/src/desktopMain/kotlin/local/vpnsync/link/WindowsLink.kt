@@ -168,9 +168,11 @@ class WindowsLink(
         val args = buildList { add("connect"); if (options.block) add("--block"); if (options.atStart) add("--start") }
         val r = command(args, profile)
         seen()
-        look()
+        val read = look()
         if (r.code == 0) return
         val said = said(r)
+        // (after a new one that didn't come up nothing is there, whether or not `status` can be asked just now)
+        if (r.code == 14 && read == null && said.startsWith("the tunnel didn't come up")) status = status?.copy(state = "off", block = "no", start = false)
         when (r.code) {
             // (after these what was up still is)
             10 -> throw failed(tr("This computer can't use this profile. Get its profile again."), kept = true)
