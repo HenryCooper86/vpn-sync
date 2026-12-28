@@ -3,7 +3,8 @@
 # menu folder (/etc/xdg/menus: servers, WSL, minimal installs). A failed %post only warns, but a failed %preun stops
 # `rpm -e`: the app couldn't be removed. Here those commands may fail. The package is made again with rpmbuild from
 # its own files, name, version, requirements and scripts (rpmrebuild would do the same, but Ubuntu has none), and
-# replaces the old one. packageRpm's doLast; needs rpm (rpmbuild, rpm2cpio) and cpio.
+# replaces the old one. As fix-deb.sh it also puts in what connects this computer (link/), and has a removal (not an
+# upgrade) take the connection down and forget it. packageRpm's doLast; needs rpm (rpmbuild, rpm2cpio) and cpio.
 #   fix-rpm.sh <file.rpm>
 set -euo pipefail
 rpm=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -18,11 +19,37 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/root" "$tmp/top" "$tmp/out"
 (cd "$tmp/root" && rpm2cpio "$rpm" | cpio -idm --quiet)
 
+link=$(cd "$(dirname "$0")" && pwd)/link
+(umask 022; mkdir -p "$tmp/root/usr/lib/vpn-sync-link" "$tmp/root/usr/share/polkit-1/actions" "$tmp/root/usr/lib/systemd/system")
+install -m 755 "$link/vpn-sync-link" "$tmp/root/usr/lib/vpn-sync-link/"
+install -m 644 "$link/local.vpnsync.link.policy" "$tmp/root/usr/share/polkit-1/actions/"
+install -m 644 "$link/vpn-sync-link.service" "$link/vpn-sync-link-block.service" "$tmp/root/usr/lib/systemd/system/"
+added=(/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy
+    /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service)
+
+# (rpm's scripts get the number of copies left: 0 when the package goes, 1 or more when it's upgraded)
+post='# (the app had installed it itself, from the .tar.gz: it'\''s the package'\''s now)
+if [ -e /usr/lib/vpn-sync-link/from-archive ]; then
+    rm -f /usr/lib/vpn-sync-link/from-archive /etc/systemd/system/vpn-sync-link.service /etc/systemd/system/vpn-sync-link-block.service
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || :
+        for u in vpn-sync-link.service vpn-sync-link-block.service; do
+            if systemctl is-enabled "$u" > /dev/null 2>&1; then systemctl reenable "$u" || :; fi
+        done
+    fi
+fi
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || :; fi'
+preun='if [ "$1" = 0 ] && [ -x /usr/lib/vpn-sync-link/vpn-sync-link ]; then
+    /usr/lib/vpn-sync-link/vpn-sync-link remove || echo "vpn-sync: the connection couldn'\''t be taken down" >&2
+fi'
+postun='if [ "$1" = 0 ] && [ -d /run/systemd/system ]; then systemctl daemon-reload || :; fi'
+
 guard() { sed -E '/[|][|] (true|:)[[:space:]]*$/! s/^([[:space:]]*xdg-(desktop-menu|mime|icon-resource)[[:space:]].*[^|\\])$/\1 || :/'; }
-script() {     # a scriptlet's section, guarded, or nothing when the package has none
+script() {     # a scriptlet's section: ours ($3) and then the package's, guarded; nothing when there's neither
     local body
     body=$(q "%{$1}")
-    [ "$body" = "(none)" ] || printf '%%%s\n%s\n\n' "$2" "$(guard <<< "$body")"
+    if [ "$body" = "(none)" ]; then body=""; else body=$(guard <<< "$body"); fi
+    [ -z "${3:-}$body" ] || printf '%%%s\n%s\n%s\n\n' "$2" "${3:-}" "$body"
 }
 
 {
@@ -38,6 +65,8 @@ script() {     # a scriptlet's section, guarded, or nothing when the package has
     echo "AutoReqProv: no"
     rpm -qp --requires "$rpm" | grep -vE '^(rpmlib\(|/bin/sh$)' | sed 's/^/Requires: /' || true
     rpm -qp --provides "$rpm" | sed 's/^/Provides: /' || true
+    # recommended, not required: the app manages servers without them, and NetworkManager does without wg-quick
+    printf 'Recommends: %s\n' wireguard-tools nftables polkit
     # (the files as they are: no stripping, no build-id links, no byte-compiling)
     echo '%global __os_install_post %{nil}'
     echo '%global _build_id_links none'
@@ -50,14 +79,16 @@ script() {     # a scriptlet's section, guarded, or nothing when the package has
     echo "cp -a '$tmp/root/.' %{buildroot}/"
     echo
     script PREIN pre
-    script POSTIN post
-    script PREUN preun
-    script POSTUN postun
+    script POSTIN post "$post"
+    script PREUN preun "$preun"
+    script POSTUN postun "$postun"
     echo '%files'
     echo '%defattr(-,root,root,-)'
     rpm -qpl "$rpm" | while IFS= read -r p; do
         if [ -d "$tmp/root$p" ] && [ ! -L "$tmp/root$p" ]; then echo "%dir \"$p\""; else echo "\"$p\""; fi
     done
+    echo '%dir "/usr/lib/vpn-sync-link"'
+    printf '"%s"\n' "${added[@]}"
 } > "$tmp/app.spec"
 
 rpmbuild -bb --quiet --define "_topdir $tmp/top" --define "_rpmdir $tmp/out" "$tmp/app.spec" > "$tmp/log" 2>&1 \
@@ -68,6 +99,6 @@ menu=$(rpm -qp --scripts "$new" | grep -E '^[[:space:]]*xdg-' || true)
 if grep -vqE '[|][|] (true|:)[[:space:]]*$' <<< "$menu"; then
     echo "fix-rpm: a menu command in the scripts is still unguarded" >&2; rpm -qp --scripts "$new" >&2; exit 1
 fi
-[ "$(rpm -qpl "$new" | wc -l)" = "$(rpm -qpl "$rpm" | wc -l)" ] || { echo "fix-rpm: the new package hasn't the same files" >&2; exit 1; }
+[ "$(rpm -qpl "$new" | wc -l)" = "$(($(rpm -qpl "$rpm" | wc -l) + ${#added[@]} + 1))" ] || { echo "fix-rpm: the new package hasn't the same files and the connection's" >&2; exit 1; }
 mv "$new" "$rpm"
 echo "fix-rpm: the menu commands may fail"

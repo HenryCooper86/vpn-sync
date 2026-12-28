@@ -12,7 +12,9 @@
   **Connect away from Wi-Fi you trust** connects on any other network and disconnects on the ones you have trusted.
 - **The Linux app connects this computer by itself** too, with NetworkManager or wg-quick: **Use the VPN on This Computer**. It can
   block the internet without the VPN, which holds when the connection drops, and connect when the computer starts, before anyone
-  signs in. While it's connected, the check for blocked ports waits until you disconnect.
+  signs in. While it's connected, the check for blocked ports waits until you disconnect. The `.deb` and `.rpm` bring the part
+  that connects and take it, the connection and its profile away when the app is removed; the `.tar.gz` installs it with your
+  password the first time you press **Connect**.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
 

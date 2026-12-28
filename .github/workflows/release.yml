@@ -271,6 +271,10 @@ jobs:
           # (the app folder as it is, for systems without dpkg or rpm: unpack and run vpn-sync-app/vpn-sync-app)
           .github/linux-tarball.sh "$out/app" "release/VPN-Sync-$version-linux-$ARCH.tar.gz"
           dpkg-deb --info "release/VPN-Sync-$version-linux-$ARCH.deb" | head -n 12
+          # (without the part that connects the computer, the app on Linux can't connect)
+          for list in "$(dpkg-deb -c "release/VPN-Sync-$version-linux-$ARCH.deb")" "$(rpm -qlp "release/VPN-Sync-$version-linux-$ARCH.rpm")"; do
+            grep -q 'usr/lib/vpn-sync-link/vpn-sync-link$' <<< "$list" || { echo "::error::a package hasn't the helper"; exit 1; }
+          done
           gh release upload "$TAG" release/VPN-Sync-* --clobber --repo "$GITHUB_REPOSITORY"
 
   # One SHA256SUMS for every file on the release (each job above puts its own files there).

@@ -9,7 +9,7 @@
 #   vpn-sync-link down                       everything as it was before `up`. Works without a network, and when nothing is up
 #   vpn-sync-link start on|off               changes --start of what is up, without connecting again
 #   vpn-sync-link boot [block]               what the services run: `block` before there's a network, then the tunnel
-#   vpn-sync-link remove                     `down`, and everything it keeps, and its services
+#   vpn-sync-link remove                     `down`, and everything it keeps, and its services (and itself, installed by the app)
 #
 # The last line on stdout is UP<tab>nm|wg-quick, DOWN, START<tab>on|off or REMOVED. When it can't, one plain line on stderr, and
 #   2  not how it's called       11 a server's name wasn't found (try again)     14 it didn't come up, or down
@@ -475,8 +475,12 @@ boot() {
 remove() {
 	down
 	rm -rf -- "$STATE" "$RUN"
-	# (what a package brought is the package's to remove)
+	# (what a package brought is the package's to remove; what the app installed itself, from the .tar.gz, goes too)
 	local u; for u in "${UNITS[@]}"; do rm -f "/etc/systemd/system/$u"; done
+	if [[ -e /usr/lib/vpn-sync-link/from-archive ]]; then
+		rm -f /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/lib/vpn-sync-link/from-archive /usr/lib/vpn-sync-link/vpn-sync-link
+		rmdir /usr/lib/vpn-sync-link 2> /dev/null
+	fi
 	if have systemctl; then quiet 30 systemctl daemon-reload; fi
 	echo REMOVED
 }

@@ -121,9 +121,18 @@ jobs:
             # (a runner has no menu folder, as a server or WSL hasn't: installing and removing must work anyway)
             rpm -qip "$out"/rpm/*.rpm | head -n 12
             rpm -qp --scripts "$out"/rpm/*.rpm
-            sudo rpm -i --nodeps "$out"/rpm/*.rpm && sudo rpm -e vpn-sync-app
+            # (the packages bring what connects this computer, and take it with them; fix-deb.sh, fix-rpm.sh)
+            helper=/usr/lib/vpn-sync-link/vpn-sync-link
+            parts="$helper /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service"
+            brought() { ls $parts > /dev/null && [ -x $helper ] || { echo "::error::the $1 didn't bring the helper, its policy and services"; exit 1; }; }
+            gone() { if ls -d $parts /usr/lib/vpn-sync-link /var/lib/vpn-sync-link 2> /dev/null; then echo "::error::removing the $1 left these"; exit 1; fi; }
+            sudo rpm -i --nodeps "$out"/rpm/*.rpm
+            brought .rpm
+            sudo rpm -e vpn-sync-app
+            gone .rpm
             dpkg-deb --ctrl-tarfile "$out"/deb/*.deb | tar -xO ./postinst | grep -n xdg
             sudo apt-get install -y -q "./$(ls "$out"/deb/*.deb)"
+            brought .deb
             ls -l /opt/vpn-sync-app/bin
             app=$(find /opt/vpn-sync-app/bin -maxdepth 1 -type f -perm -u+x | head -n 1)
             xvfb-run -a -s "-screen 0 1440x900x24" .github/desktop-smoke.sh "$app" smoke
@@ -134,6 +143,7 @@ jobs:
               || { echo "::error::the .tar.gz's vpn-sync-app/vpn-sync-app isn't the program"; ls -lR "$RUNNER_TEMP/unpacked" | head -n 20; exit 1; }
             sudo apt-get remove -y -q vpn-sync-app
             [ ! -e /opt/vpn-sync-app ] || { echo "::error::the .deb's removal left /opt/vpn-sync-app"; exit 1; }
+            gone .deb
           fi
       - uses: actions/upload-artifact@v4
         if: always()

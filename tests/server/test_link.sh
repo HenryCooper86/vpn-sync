@@ -332,13 +332,13 @@ start=no"
 	c 'systemctl disable --now try-early' >/dev/null 2>&1
 }
 removed() {
+	local left=$'/usr/lib/vpn-sync-link\n/usr/lib/vpn-sync-link/vpn-sync-link\n/usr/share/polkit-1/actions/local.vpnsync.link.policy\n'
+	# (the app installs it itself from the .tar.gz, and says so: then `remove` takes it away too)
+	if [[ $1 == nm ]]; then c 'touch /usr/lib/vpn-sync-link/from-archive'; left=''; fi
 	profile | up --block --start
 	c "$L remove" > "$tmp/o" 2>&1; ok "remove" "$?,$(said)" 0,REMOVED || cat "$tmp/o"
 	ok "  nothing is left: files, services, the block, the tunnel, its connection" "$(c 'find / -xdev \( -path /proc -o -path /sys -o -path /repo \) -prune -o \( -name "*vpn-sync*" -o -name "*vpnsync*" \) -print | sort; find /run /tmp -name "*vpn*sync*"; systemctl list-unit-files --no-legend "vpn-sync*"
-		nft list ruleset; ip rule show table 4979; ls /sys/class/net; command -v nmcli >/dev/null && nmcli -g NAME connection | grep -vx lo')" "/usr/lib/vpn-sync-link
-/usr/lib/vpn-sync-link/vpn-sync-link
-/usr/share/polkit-1/actions/local.vpnsync.link.policy
-eth0
+		nft list ruleset; ip rule show table 4979; ls /sys/class/net; command -v nmcli >/dev/null && nmcli -g NAME connection | grep -vx lo')" "${left}eth0
 lo$([[ $1 == nm ]] && printf '\ncable')"
 }
 who_may() {               # polkit's own answer, for a person at this computer's screen and for the others
