@@ -52,6 +52,8 @@ class WindowsTunnelTrialTest {
         Assume.assumeTrue(folder != null && serverProgram != null)
         Strings.language = Strings.Language.English
         runBlocking { Strings.load() }
+        // (a question to Windows that fails says 0, which is taken for Intel's: here, on an x64 one, it has to be answered)
+        assertEquals(0x8664, WindowsTunnel.nativeMachine())
         val machine = WindowsTunnel.arch(WindowsTunnel.nativeMachine())
         val system = WindowsTunnel(File(folder, machine))
         val app = File.createTempFile("VPN Sync ", ".exe")
