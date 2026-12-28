@@ -192,20 +192,21 @@ class WindowsLink(
     override suspend fun down() {
         val s = look() ?: status ?: return
         // (nothing there, nothing left to connect at the start, or another person's)
-        if (s.installed == "no" || !s.mine || !(s.up || s.mayBlock || s.start)) return
+        // (one that was there a moment ago may be between two lives, and come back by itself: then it's said all the same)
+        if (s.installed == "no" || !s.mine || !(s.up || s.mayBlock || s.start || recently())) return
         val r = command(listOf("disconnect"))
-        seen()
         look()
-        if (r.code == 0) return
         val said = said(r)
+        if (r.code == 0 || "may connect again" in said) seen()
+        if (r.code == 0) return
         throw failed(
             when {
                 r.code == BUSY -> busy(said)
                 "may connect again" in said -> tr("It's disconnected, but it may connect again when this computer starts. Is the disk full?")
                 else -> tr("It couldn't be disconnected. (%@)", said.ifEmpty { "${r.code}" })
             },
-            // (the tunnel may be gone for all that)
-            kept = status?.there == true,
+            // (the tunnel may be gone for all that; one that is between two lives isn't)
+            kept = status?.there == true || recently(),
         )
     }
 
@@ -239,11 +240,13 @@ class WindowsLink(
     /** When it was last seen to be there. */
     private var wasThere = Long.MIN_VALUE / 2
 
+    private fun recently() = now() - wasThere < GONE_MS
+
     private fun seen() { lastReceived = -1; answered = 0; lastSent = 0; wasThere = Long.MIN_VALUE / 2 }
 
     /**
      * WireGuard counts handshakes and keepalives among the bytes, so the server last answered when the received bytes last
-     * rose. Windows starts a service that ended by itself anew, and meanwhile it says off: only after [GONE_MS] of that it's
+     * rose. Windows starts a service that ended by itself anew, up to ten seconds later, and meanwhile it says off: only after [GONE_MS] of that it's
      * taken to be gone.
      */
     override suspend fun stats(): LinkStats? {
@@ -251,7 +254,7 @@ class WindowsLink(
         // (it can't be told just now: nothing is promised)
         if (s == null) return LinkStats(lastReceived.coerceAtLeast(0), lastSent, answered)
         if (!s.there) {
-            if (s.installed != "no" && now() - wasThere < GONE_MS) return LinkStats(0, 0, 0, gone = true)
+            if (s.installed != "no" && recently()) return LinkStats(0, 0, 0, gone = true)
             return null
         }
         wasThere = now()
@@ -295,7 +298,7 @@ class WindowsLink(
     companion object {
         const val SECONDS = 90L
         const val STATUS_SECONDS = 30L
-        const val GONE_MS = 10_000L
+        const val GONE_MS = 20_000L
         private const val BUSY = 15
         private const val PREFIX = "vpn-sync-tunnel: "
     }

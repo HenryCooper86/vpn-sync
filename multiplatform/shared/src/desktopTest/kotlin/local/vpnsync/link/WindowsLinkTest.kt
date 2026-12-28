@@ -291,15 +291,50 @@ class WindowsLinkTest {
         assertNull(e.stats())
     }
 
+    /** Between a service that ended and the next, `status` says off with nothing to connect with: Disconnect is still said. */
+    @Test fun disconnectWhileTheServiceIsBetweenTwoLivesIsStillSaid() = test {
+        val windows = device()
+        connected(windows)
+        sys.state = "off"
+        clock += 3_000
+        windows.device.disconnect()
+        until { windows.device.link == LinkState.Off && sys.calls.toList() == listOf("disconnect") }
+    }
+
+    @Test fun andOneThatFailsThereIsNotCalledDisconnected() = test {
+        val windows = device()
+        connected(windows)
+        sys.state = "off"
+        clock += 3_000
+        sys.fails["disconnect"] = 15 to "another change is still going on"
+        windows.device.disconnect()
+        until { windows.device.detail != null }
+        delay(1_500)
+        assertTrue(windows.device.on, "the service may come back, and connect")
+        assertTrue("still going on" in windows.device.detail!!, windows.device.detail)
+    }
+
+    /** Windows waits up to ten seconds before it starts a service that ended anew. */
+    @Test fun theLongestWaitForTheNextServiceIsNotTheEnd() = test {
+        sys.installed = true
+        val e = engine()
+        e.up(conf("203.0.113.1", TOKYO_KEY), LinkOptions())
+        e.stats()
+        sys.state = "off"
+        clock += 12_000
+        assertEquals(true, e.stats()!!.gone)
+    }
+
     @Test fun aServiceThatEndedDoesNotTakeItsBlockAway() = test {
         val windows = device()
+        windows.block(true)
         sys.installed = true
         windows.engine.look()
         windows.device.connectAtStart(true)
         windows.device.connect()
         until { windows.device.link == LinkState.Connected }
         sys.calls.clear()
-        sys.state = "off"          // (and it's to connect at the next start, which a disconnect would end)
+        sys.state = "off"; sys.block = "no"          // (and it's to connect at the next start, which a disconnect would end)
         clock += WindowsLink.GONE_MS + 1
         until { windows.device.link == LinkState.Off }
         assertEquals(LinkNote.TakenOver, windows.device.note)
