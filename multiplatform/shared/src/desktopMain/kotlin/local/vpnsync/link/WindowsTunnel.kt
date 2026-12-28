@@ -7,9 +7,9 @@ import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.WString
 import com.sun.jna.platform.win32.Advapi32
-import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.WinNT
+import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.ShortByReference
 import com.sun.jna.win32.StdCallLibrary
 import java.io.File
@@ -65,7 +65,7 @@ class WindowsTunnel(
         try {
             val k = Kernel32.INSTANCE
             if (k.WaitForSingleObject(process, 15 * 60 * 1000) != 0) return 15
-            val code = com.sun.jna.ptr.IntByReference()
+            val code = IntByReference()
             return if (k.GetExitCodeProcess(process, code)) code.value else TunnelRan.NOT_RUN
         } finally { Kernel32.INSTANCE.CloseHandle(process) }
     }
@@ -73,7 +73,13 @@ class WindowsTunnel(
     override fun userSid(): String {
         val token = WinNT.HANDLEByReference()
         if (!Advapi32.INSTANCE.OpenProcessToken(Kernel32.INSTANCE.GetCurrentProcess(), WinNT.TOKEN_QUERY, token)) return ""
-        return try { Advapi32Util.getTokenAccount(token.value).sidString } finally { Kernel32.INSTANCE.CloseHandle(token.value) }
+        // (the SID as it stands: asking for the account's name too fails for one of a domain that can't be reached)
+        return try {
+            val size = IntByReference()
+            Advapi32.INSTANCE.GetTokenInformation(token.value, WinNT.TOKEN_INFORMATION_CLASS.TokenUser, null, 0, size)
+            val user = WinNT.TOKEN_USER(size.value)
+            if (Advapi32.INSTANCE.GetTokenInformation(token.value, WinNT.TOKEN_INFORMATION_CLASS.TokenUser, user, size.value, size)) user.User.Sid.sidString else ""
+        } finally { Kernel32.INSTANCE.CloseHandle(token.value) }
     }
 
     /** SHELLEXECUTEINFOW. */
