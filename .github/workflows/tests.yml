@@ -63,9 +63,10 @@ jobs:
       - name: Android SDK platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       # (the release build too, without its key: what it downloads is then in the cache that release.yml's job uses)
+      # (the shared tests a second time as Android builds them: there a test's leftover work fails the next test, which the desktop's lets pass)
       - name: Tests, the Android app, the desktop app
         working-directory: multiplatform
-        run: ../.github/gradle.sh :shared:desktopTest :androidApp:assembleDebug :androidApp:assembleRelease :tvApp:assembleDebug :tvApp:assembleRelease :tvApp:lintDebug :desktopApp:createDistributable
+        run: ../.github/gradle.sh :shared:desktopTest :shared:testAndroidHostTest :androidApp:assembleDebug :androidApp:assembleRelease :tvApp:assembleDebug :tvApp:assembleRelease :tvApp:lintDebug :desktopApp:createDistributable
       - name: What the APKs have in them (none of WireGuard's GPL tools)
         run: .github/apk-libs.sh multiplatform/*App/build/outputs/apk/*/*.apk
 
