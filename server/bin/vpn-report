@@ -98,6 +98,7 @@ PLACE_LAST = 600         # and the last one less than this long ago
 PLACE_LOOKS = 10         # shown: the highest of this many looks. A person's devices: the lowest of them
 PLACE_IN_USE = 3         # a person's device is in use when it was seen in one of this many looks
 PLACE_PROOF = 90         # a connection that began longer ago than this says nothing about now
+PLACE_MOST = 64          # networks kept of a device in one look (as sbcount keeps)
 PLACE_GAP = 180          # looks further apart than this aren't in a row
 PEERS = {"wg": "wireguard", "awg": "amneziawg", "awg2": "amneziawg"}          # where the state of each is -> the VPN (awg2: its stronger disguise)
 M_STARTED = "39f53479d3a045ac8e11786248231fbf"
@@ -321,6 +322,7 @@ class Places:
         except (AttributeError, KeyError, TypeError, ValueError, IndexError):
             self.s = self.sound({})
         self.relayed = set(l.split("\t")[0] for l in read(RELAYED).splitlines())      # they all have the other server's address
+        self.here = {n: {(x[1], x[2]) for x in v if x[0] == now} for n, v in self.s["seen"].items()}          # what this look has
 
     def sound(self, s):
         """What's kept, without what is over. Raises when it isn't what save() writes."""
@@ -345,9 +347,10 @@ class Places:
     def sight(self, name, net, stays):
         if net == "-" or net == "::" or net.startswith("127.") or name in self.relayed:
             return
-        row = [self.now, net, int(stays), 0, 0]
-        if row not in self.s["seen"].setdefault(name, []):
-            self.s["seen"][name].append(row)
+        got = self.here.setdefault(name, set())
+        if (net, int(stays)) not in got and len(got) < PLACE_MOST:          # (no end of them would make every look slow)
+            got.add((net, int(stays)))
+            self.s["seen"].setdefault(name, []).append([self.now, net, int(stays), 0, 0])
 
     def grew(self, vpn, name, addr, received, key=""):
         """How much the server has received from a device over a VPN that stays connected while it's paused."""
@@ -386,7 +389,12 @@ class Places:
         s["shown"] = {n: v for n, v in s["shown"].items() if any(x[0] for x in v)}
         since, who = s["looks"][-PLACE_IN_USE:][0], people()
         sums = {p: [0, 0] for p in who.values()}
+        # a device that's paused has no internet, though WireGuard stays connected and its data grows: it isn't one in use.
+        # The person's own pause for places is the exception: those count, or it would end while all are still connected
+        off = {f[0] for f in paused_rows() if not (f[1:2] == ["places"] and f[3:4] and f[3])}
         for n, p in who.items():
+            if n in off:
+                continue
             recent = [x for x in s["seen"].get(n, []) if x[0] >= since]
             if recent:
                 c, _, f = self.number(n)
@@ -985,16 +993,20 @@ def joined(ss):
         flush()
     return sorted(out)
 
+def paused_rows():
+    """paused.tsv's rows: name, reason, since yyyy-mm-dd, and the person when the pause is theirs."""
+    rows = (l.split("\t") for l in read(os.environ.get("VPN_REPORT_PAUSED", "/var/lib/vpn-sync/usage/paused.tsv")).splitlines())
+    return [f for f in rows if f[0]]
+
+
 def paused_now():
-    """device -> when it was paused (epoch; 0 if that can't be told), from paused.tsv: name, reason, since yyyy-mm-dd."""
+    """device -> when it was paused (epoch; 0 if that can't be told)."""
     out = {}
-    for line in read(os.environ.get("VPN_REPORT_PAUSED", "/var/lib/vpn-sync/usage/paused.tsv")).splitlines():
-        f = line.split("\t")
-        if f[0]:
-            try:
-                out[f[0]] = int(time.mktime(time.strptime(f[2], "%Y-%m-%d"))) - 86400
-            except (IndexError, ValueError, OverflowError):
-                out[f[0]] = 0
+    for f in paused_rows():
+        try:
+            out[f[0]] = int(time.mktime(time.strptime(f[2], "%Y-%m-%d"))) - 86400
+        except (IndexError, ValueError, OverflowError):
+            out[f[0]] = 0
     return out
 
 

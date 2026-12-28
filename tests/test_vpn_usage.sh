@@ -377,10 +377,24 @@ look "2026-03-05 12:00" "$three 3"; at "2026-03-01 12:00"; ok "a clock that was 
 # at once when the limit allows it
 again; $U places phone 1 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; $U places phone 2 --action pause >/dev/null; ok "a higher limit that's still too low" "$(paused phone)" places
 $U places phone 3 --action pause >/dev/null; ok "raised to the count: back at once" "$(paused phone)" ""
-$U places phone 2 --action pause >/dev/null; ok "and a lower one takes effect at once" "$(paused phone),$(held phone)" places,3/2/2; $U places phone 2 >/dev/null; ok "only telling: back" "$(paused phone)" ""
+$U places phone 2 --action pause >/dev/null; ok "and a lower one takes effect at once, the first of the day again" "$(paused phone),$(held phone)" places,3/2/1; $U places phone 2 >/dev/null; ok "only telling: back" "$(paused phone)" ""
 $U places phone 2 --action pause >/dev/null; $U places phone none >/dev/null; ok "no limit: back" "$(paused phone)" ""
 again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; look "2026-03-02 12:05" "DEV phone 4 a,b,c,d 4"; $U places phone 3 --action pause >/dev/null; ok "in use from more since: raised to what it was isn't enough" "$(paused phone),$(held phone)" places,4/3/1
 # resumed by hand
+# the count of the day's pauses starts again when the owner sets, changes or removes the limit, and only then
+for change in "4 --action pause" "none" "2 --action alert" "2 --action pause"; do
+	again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; look "2026-03-02 13:00" "DEV phone 1 - 1"
+	$U places phone $change >/dev/null; $U places phone 2 --action pause >/dev/null; look "2026-03-02 13:05" "$three 3"; ok "changed to $change and back: the first again" "$(held phone)" 3/2/1
+	look "2026-03-02 14:05" "DEV phone 1 - 1"; ok "  for an hour, not until midnight" "$(paused phone)" ""
+done
+look "2026-03-02 14:10" "$three 3"; ok "then, with nothing changed, the second" "$(held phone)" 3/2/2; look "2026-03-02 15:30" "DEV phone 1 - 1"; ok "  until midnight" "$(paused phone)" places
+$U places phone 3 --action pause >/dev/null; ok "raised over a running second one: back" "$(paused phone)$(held phone)" ""
+again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; look "2026-03-02 13:00" "DEV phone 1 - 1"; look "2026-03-02 13:05" "$three 3"; $U places phone 1 --action pause >/dev/null; look "2026-03-02 13:10" "$three 3"
+ok "a running pause goes on as it was, counted as the first" "$(paused phone),$(held phone)" places,3/1/1
+again; $U places tv 2 --action pause >/dev/null; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3" "DEV tv 3 a,b,c 3"; look "2026-03-02 13:00" "DEV phone 1 - 1" "DEV tv 1 - 1"; $U places phone 3 --action pause >/dev/null; $U places phone 2 --action pause >/dev/null
+look "2026-03-02 13:05" "$three 3" "DEV tv 3 a,b,c 3"; ok "only for the one that was changed" "$(held phone),$(held tv)" 3/2/1,3/2/2
+again; $U person phone Ann >/dev/null; $U person-places Ann 2 --action pause >/dev/null; look "2026-03-02 12:00" "PERSON Ann 3 3"; look "2026-03-02 13:00" "PERSON Ann 1 1"; $U person-places Ann 3 --action pause >/dev/null; $U person-places Ann 2 --action pause >/dev/null
+look "2026-03-02 13:05" "PERSON Ann 3 3"; ok "a person's too" "$(held @Ann)" 3/2/1; look "2026-03-02 14:05" "PERSON Ann 1 1"; look "2026-03-02 14:10" "PERSON Ann 3 3"; ok "  and the next is the second" "$(held @Ann)" 3/2/2
 again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; ok "resumed by hand" "$($U resume phone),$(paused phone)" "resumed phone,"
 ok "allowed until midnight" "$(cat $D/allow.tsv)" "phone	places	$(TZ=UTC /bin/date -d '2026-03-03 00:00' +%s)"; ok "said" "$(grep -c 'phone resumed by hand; not paused for its places again today' /t/log)" 1
 look "2026-03-02 23:59" "$three 3"; ok "left alone for the day" "$(paused phone),$(cut -f1,4 $D/places-over.tsv)" ",phone	pause"

@@ -1203,6 +1203,33 @@ class Report(unittest.TestCase):
         for k in range(13, 22): look(k, "phone")
         self.assertEqual(self.person(), (1, 1))
 
+    def test_places_a_persons_device_thats_paused_already_isnt_counted(self):
+        """It has no internet, though WireGuard stays connected and its data keeps growing. The person's own pause for
+        places is different: those count on, or it would be lifted while they are all still connected."""
+        self.put("usage/people.tsv", "phone\tAnn\ntv\tAnn\n")
+        self.begin()
+        k = 0
+        for paused, want in (("", 2), ("tv\thours\t2026-01-20\n", 1), ("tv\tmanual\t2026-01-20\n", 1), ("tv\tdaily\t2026-01-20\tAnn\n", 1),
+                             ("tv\texpired\t2026-01-20\n", 1), ("tv\tplaces\t2026-01-20\n", 1), ("tv\tplaces\t2026-01-20\tAnn\n", 2),
+                             ("tv\tplaces\t2026-01-20\tAnn\nphone\tplaces\t2026-01-20\tAnn\n", 2)):
+            self.put("paused", paused)
+            for _ in range(10):
+                for n in ("phone", "tv"):
+                    self.rx[n] = self.rx.get(n, 1) + 10
+                    self.handshakes[n] = (T0 + k * 60 - 5, self.HOME + ":4000")
+                self.collect(T0 + k * 60); k += 1
+            self.assertEqual(self.person(), (want, want), paused)
+
+    def test_places_a_device_seen_from_thousands_of_networks_keeps_64(self):
+        t = T0
+        ips = {"%d.%d.%d.9" % (11 + i // 2500, i // 50 % 50, i % 50): t - 3 for i in range(3000)}
+        began = time.time()
+        self.on_reality(0, ips)
+        self.assertLess(time.time() - began, 20)
+        self.assertEqual(len(json.loads(self.read("report", "places.json"))["seen"]["phone"]), 64)
+        self.on_reality(1, {a: t + 57 for a in ips})          # (64 of each look)
+        self.assertEqual(len(json.loads(self.read("report", "places.json"))["seen"]["phone"]), 128)
+
     def test_places_a_person_whose_device_is_in_two_places(self):
         self.put("usage/people.tsv", "phone\tAnn\ntv\tAnn\n")
         self.begin()
