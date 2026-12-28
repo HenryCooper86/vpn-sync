@@ -65,7 +65,6 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     implementation(project(":shared"))
-    implementation(libs.wireguard.tunnel)
     implementation(libs.androidx.activity.compose)
     // (ActivityBridge, which asks Android's questions, is made for a FragmentActivity)
     implementation(libs.androidx.biometric)

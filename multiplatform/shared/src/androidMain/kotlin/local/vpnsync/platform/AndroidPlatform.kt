@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 import local.vpnsync.tr
 
 /**
- * Android. One for the app's process (MainActivity makes it once and keeps it across activities): the folders and
+ * Android. One for the app's process (the phone app's Phone.kt and the TV's Tv make it once, and it stays across activities): the folders and
  * files are the app's private storage, the secrets are in [KeystoreSecrets], and what needs an activity (file
  * pickers, the unlock prompt) goes through [bridge].
  */

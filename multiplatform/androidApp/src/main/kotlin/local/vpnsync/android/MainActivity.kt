@@ -14,7 +14,6 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
-import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
 import local.vpnsync.store.Store
 import local.vpnsync.ui.App
@@ -28,25 +27,23 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val platform = platform()
+        val platform = Phone.platform(this)
         Strings.systemIsChinese = platform.systemIsChinese
         local.vpnsync.platform.AppInfo.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         platform.bridge.attach(this)
 
         // nothing is drawn until the words are there (a few milliseconds, once for the process)
-        val ready = mutableStateOf(stringsLoaded)
-        if (!stringsLoaded) lifecycleScope.launch {
-            Strings.load()
-            stringsLoaded = true
-            ready.value = true
-        }
+        val ready = mutableStateOf(Phone.worded)
+        if (!ready.value) lifecycleScope.launch { Phone.words(this@MainActivity); ready.value = true }
         // the made-up demo servers, for pictures and tests: debug builds, `--ez demo true`
         AppStore.vpnOn = { vpnOn() }
+        AppStore.thisDevice = Phone.device(this)
         val store = AppStore.get(demo = debuggable && intent.getBooleanExtra("demo", false))
         // (and its language, for the pictures: `--es language Chinese`; the demo's settings are its own)
         if (store.demo) intent.getStringExtra("language")?.let { l -> Strings.Language.entries.firstOrNull { it.name == l }?.let { store.language = it } }
         setContent { if (ready.value) App(AppStore.get()) }       // (read here: a swap to the sample's store redraws)
         watchNetwork()
+        if (!store.demo) Phone.resume(this)
 
         if (savedInstanceState == null) {
             receive(intent)
@@ -61,7 +58,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         AppStore.get().becameActive()
         hideFromRecents()
-        platform().clearExpiredClip()
+        Phone.platform(this).clearExpiredClip()
     }
 
     override fun onPause() {
@@ -76,7 +73,7 @@ class MainActivity : FragmentActivity() {
      */
     private fun hideFromRecents() {
         val s = AppStore.get()
-        val hide = s.lockEnabled && s.servers.isNotEmpty() && !s.demo && platform().canLock
+        val hide = s.lockEnabled && s.servers.isNotEmpty() && !s.demo && Phone.platform(this).canLock
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
         else if (hide) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -85,7 +82,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (isChangingConfigurations) return                // (it turns or changes theme)
-        if (!platform().bridge.waiting) { AppStore.get().wentToBackground(); return }
+        if (!Phone.platform(this).bridge.waiting) { AppStore.get().wentToBackground(); return }
         // The app's own picker, save screen or unlock prompt is in front: the connections close now (or with the end of a
         // change that runs, as in the background: Store.changing), and if the person hasn't come back in a minute (they
         // went Home from the picker), it's in the background as any time.
@@ -142,7 +139,7 @@ class MainActivity : FragmentActivity() {
         } ?: return
         // (the QR code of VPN Sync on a TV)
         if (uri.scheme.equals("vpnsync", ignoreCase = true)) { if (intent.action == Intent.ACTION_VIEW) Platforms.incomingLink.value = uri.toString(); return }
-        val platform = platform()
+        val platform = Phone.platform(this)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 Platforms.incoming.value = platform.read(uri)
@@ -154,14 +151,8 @@ class MainActivity : FragmentActivity() {
 
     private val debuggable: Boolean get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
-    /** One platform for the process, made by the first activity. */
-    private fun platform(): AndroidPlatform =
-        (if (Platforms.isSet) Platforms.current as? AndroidPlatform else null)
-            ?: AndroidPlatform(applicationContext).also { Platforms.current = it }
-
     companion object {
         const val TAG = "VPNSync"
-        private var stringsLoaded = false
     }
 }
 

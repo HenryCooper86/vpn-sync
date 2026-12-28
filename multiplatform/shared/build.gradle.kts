@@ -67,6 +67,8 @@ kotlin {
                 implementation(libs.androidx.biometric)
                 implementation(libs.androidx.core.ktx)
                 implementation(libs.androidx.activity.compose)
+                // (the VPN of the phone and the TV app: link/WireGuardTunnel.kt. The apps leave its command-line tools out of their APKs)
+                implementation(libs.wireguard.tunnel)
             }
         }
         val desktopMain = getByName("desktopMain") {
