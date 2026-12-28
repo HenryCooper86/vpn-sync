@@ -2,9 +2,9 @@
 
 One app for Android phones and tablets, Windows and Linux desktops, built from one Kotlin codebase with Compose
 Multiplatform. It does what the iPhone app does (see [ios-app.md](ios-app.md)): it talks to each server over SSH
-itself and runs the same server tools, so no Mac is needed once a server is set up. On Android and
-Linux it also connects the device it's on, with WireGuard (see [Connecting this phone](#connecting-this-phone) and
-[Connecting this computer](#connecting-this-computer)). Everything else, and on Windows WireGuard too, stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
+itself and runs the same server tools, so no Mac is needed once a server is set up. On Android,
+Linux and Windows it also connects the device it's on, with WireGuard (see [Connecting this phone](#connecting-this-phone) and
+[Connecting this computer](#connecting-this-computer)). Everything else stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
 
 ## Scope
 
@@ -77,7 +77,9 @@ Wi-Fi is untrusted.
 
 ## Connecting this computer
 
-Linux only so far. The card, the sheet and the model are the phone's; the engine is `desktopMain/link/LinuxLink.kt`. It runs one
+### Linux
+
+The card, the sheet and the model are the phone's; the engine is `desktopMain/link/LinuxLink.kt`. It runs one
 helper as root, `vpn-sync-link` (bash, `desktopApp/linux/link/`), through `pkexec` and a polkit action of its own: the person at the
 screen who is an administrator isn't asked, anyone else needs an administrator's password. What the helper is, keeps and refuses is in
 [architecture.md](architecture.md#what-runs-as-root-on-a-linux-computer). The app gives it the profile on its input and
@@ -99,6 +101,26 @@ the internet keeps the connection on a trusted Wi-Fi too.
 
 A copy from the `.tar.gz` carries the helper's files and installs them with one `pkexec` (`LinuxLink.ask`), again when an update
 brings others; what a package installed is never touched.
+
+### Windows
+
+The same card, sheet and model; the engine is `desktopMain/link/WindowsLink.kt`, over `WindowsTunnel.kt`, which runs
+`vpn-sync-tunnel.exe` as the person, or with Windows' permission question (`ShellExecuteEx`, `runas`) to install and remove
+it. The program is [wintunnel/](../wintunnel/README.md), in Go: a service that runs as SYSTEM, and the commands. Its full
+interface is there, and what it keeps and refuses is in
+[architecture.md](architecture.md#what-runs-as-system-on-a-windows-computer). The profile goes in on its input. The app looks at
+`status` at its start and every 5 seconds (`WindowsDevice.look`), and shows a tunnel or a block that is there. The sheet adds one
+row, **Block the internet without the VPN** (`ui/link/WindowsRows.kt`); there is no trusted Wi-Fi and no choice of apps. When the
+app brings a program that differs from the installed one, byte for byte, the next **Connect** installs it, with Windows' question;
+a connection that is up is left alone.
+
+Building the Windows package needs Go (the version in `wintunnel/go.mod`). `wintunnel/build.sh` builds the program for x64 and
+ARM64 into `wintunnel/out/`, and `wintunnel/fetch-dll.sh` puts WireGuard's signed driver and its licence beside each: WireGuardNT
+1.1, checked against a SHA-256 written in the script, and each `wireguard.dll` against the one the program itself compares with
+(`dll.go`). `tests/server/test_pins.sh --upstream` compares the pin with WireGuard's own and says when there is a newer one.
+`desktopApp/build.gradle.kts` puts the files into the app's resources, and no `.msi` or app folder is made on Windows without them.
+The driver isn't in the repository: its own licence allows passing it on only unchanged, beside a program that uses it through its
+published interface, and its licence text goes wherever it does.
 
 ## Getting servers in
 
@@ -301,7 +323,8 @@ servers, ported, with no network: for pictures and for the UI tests.
 - `androidApp/` — the Android application (minSdk 26, Android 8). `local.vpnsync.android`.
 - `tvApp/` — the Android TV application (minSdk 26). `local.vpnsync.tvapp`; see [tv-app.md](tv-app.md).
 - `desktopApp/` — the desktop application and its packages: Windows `.msi` (x64), Linux `.deb`, `.rpm` and a
-  `.tar.gz` of the app folder (x64, arm64).
+  `.tar.gz` of the app folder (x64, arm64). The `.msi` also carries what connects the computer, for x64 and ARM64
+  ([Connecting this computer](#windows)).
 
 ## Tests
 
@@ -311,6 +334,13 @@ servers, ported, with no network: for pictures and for the UI tests.
   against a local `sshd` in a container.
 - The Linux computer's connection: `LinuxLinkTest` with a script standing in for `pkexec` and the helper; the helper itself in
   `tests/server/test_link.sh`, in containers with and without NetworkManager.
+- The Windows computer's connection: `WindowsLinkTest` with a made-up Windows; the program's own tests (`go test` in `wintunnel/`);
+  and, on a real Windows, the `wintunnel` job of `tests.yml`: it installs the service for a standard account, connects to a server on
+  the same machine, tries the block, a second account and removal (`wintunnel/trial/`), then drives the same program from the app's
+  side (`WindowsTunnelTrialTest`). It runs for pull requests that change it, and by itself with
+  `gh workflow run tests.yml --ref <branch> -f wintunnel=true`. The `desktop` job also checks that the `.msi` carries the program,
+  the driver and its licence, byte for byte as built (`.github/msi-tunnel.sh`). None of this has run on a real PC, on Windows 10 or
+  11, or on ARM.
 - A UI test on the desktop in demo mode that opens every screen.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
