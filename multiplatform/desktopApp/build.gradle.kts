@@ -24,6 +24,30 @@ dependencies {
 // The part that connects a Linux computer (linux/link), carried in the app for the copy from the .tar.gz to install.
 tasks.named<ProcessResources>("processResources") { from("linux/link") { into("linux-link") } }
 
+// What connects a Windows computer (wintunnel/): the service's program, WireGuard's driver and its licence, for Intel and
+// for ARM, as wintunnel/build.sh leaves them. They go into the app's resources, so into the .msi, and no Windows package is
+// made without them.
+if (hostOs == "windows") {
+    val built = rootProject.file("../wintunnel/out")
+    val files = listOf("amd64", "arm64").flatMap { a -> listOf("vpn-sync-tunnel.exe", "wireguard.dll", "wireguard-dll-LICENSE.txt").map { "$a/$it" } }
+    val resources = layout.buildDirectory.dir("windows-resources")
+    val windowsTunnel = tasks.register<Sync>("windowsTunnel") {
+        from(built) { include(files) }
+        into(resources.map { it.dir("windows/tunnel") })
+    }
+    val checkWindowsTunnel = tasks.register("checkWindowsTunnel") {
+        val from = built
+        val needed = files
+        doLast {
+            val missing = needed.filter { !File(from, it).isFile }
+            if (missing.isNotEmpty()) throw GradleException("What connects a Windows computer isn't built (${missing.joinToString()} in $from): run wintunnel/build.sh")
+        }
+    }
+    compose.desktop.application.nativeDistributions.appResourcesRootDir.set(resources)
+    tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(windowsTunnel) }
+    tasks.matching { it.name in setOf("createDistributable", "createReleaseDistributable", "packageMsi", "packageReleaseMsi") }.configureEach { dependsOn(checkWindowsTunnel) }
+}
+
 compose.desktop {
     application {
         mainClass = "local.vpnsync.desktop.MainKt"
