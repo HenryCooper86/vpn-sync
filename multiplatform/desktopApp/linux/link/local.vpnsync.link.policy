@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
-<!-- Who may run vpn-sync-link as root: whoever sits at this computer, without a question, as with NetworkManager's own
-     connections; anyone else (over SSH, or a session that isn't the one on the screen) with an administrator's password. -->
+<!-- Who may run vpn-sync-link as root: with an administrator's password, anyone. What it does holds for everyone who uses this
+     computer, as with NetworkManager's connections for all users. At the screen the password is asked for once in a few minutes;
+     from elsewhere (over SSH, or a session that isn't the one on the screen) each time. An administrator (sudo, wheel) at the
+     screen isn't asked: that is in rules.d/50-local.vpnsync.link.rules. Where polkit is too old to read it (before 0.106, as in
+     Ubuntu 22.04), they are asked too, unless the .deb has said the same in the form that one reads. -->
 <policyconfig>
   <vendor>VPN Sync</vendor>
   <vendor_url>https://github.com/HenryCooper86/vpn-sync</vendor_url>
@@ -14,7 +17,7 @@
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>yes</allow_active>
+      <allow_active>auth_admin_keep</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/vpn-sync-link/vpn-sync-link</annotate>
   </action>

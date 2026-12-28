@@ -6,8 +6,8 @@
 # throwaway key from packaging/release-signing.swift; and UpdateTrial.kt does what pressing Update does, on the
 # installed copy's own jars. It checks that the .deb is replaced through apt-get and the .tar.gz folder swapped, that
 # the new version opens again by itself (under Xvfb), and that a release with no signature yet, or a changed file, is
-# refused with nothing changed. It also checks what connects the computer: the .deb brings the helper, its polkit policy
-# and services; an update keeps them and what they keep (the connection's profile); removing the package leaves nothing;
+# refused with nothing changed. It also checks what connects the computer: the .deb brings the helper, its polkit policy,
+# rule and services; an update keeps them and what they keep (the connection's profile); removing the package leaves nothing;
 # and the .tar.gz's new copy carries the new ones. The app runs as a user, u, as it would; pkexec has no password window in a container, so
 # `sudo -n` (no password for u) stands in for it, and the root script gets pkexec's clean environment (env -i PATH=…).
 #
@@ -160,7 +160,7 @@ run 'id u >/dev/null 2>&1 || useradd -m u; echo "u ALL=(root) NOPASSWD: ALL" > /
 run "DEBIAN_FRONTEND=noninteractive apt-get install -y -q /work/old/VPN-Sync-$old-linux-$arch.deb" > "$work/deb-old.log" 2>&1 || fail "installing the old .deb"
 [ "$(run "dpkg-query -W -f '\${Version}' vpn-sync-app")" = "$old" ] || fail "the old .deb isn't installed"
 ok "the .deb of $old is installed"
-helper="/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link"
+helper="/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/share/polkit-1/rules.d/50-local.vpnsync.link.rules /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link"
 run "test -x /usr/lib/vpn-sync-link/vpn-sync-link && ls $helper > /dev/null" || fail "the .deb didn't bring the helper, its policy and services"
 ok "it brought the part that connects this computer"
 # (as after a connection: the update must leave what it keeps, the removal must not)
