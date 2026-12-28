@@ -17,7 +17,7 @@ VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一�
 
 - **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。把服务器发送给 Android TV 之后，电视也能管理它们。
 - **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
-- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）。
+- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）；Windows 电脑也可以，用的是 WireGuard 的驱动（[见下](#windows-电脑上以-system-运行的部分)）。
 
 ```mermaid
 flowchart LR
@@ -54,6 +54,7 @@ flowchart LR
 | `ios/` | iPhone 和 iPad 应用，自带 SSH 客户端（`ios/VPNSyncPhone/SSH/`，基于 swift-nio-ssh） | SwiftUI |
 | `shared/` | Mac 应用、iPhone 应用和演示共用的 Swift 代码：服务器工具输出的解析器、云服务商 API、加密的导出文件、中英文字符串 | Swift |
 | `multiplatform/` | Android、Windows 和 Linux 应用以及 Android TV 应用，同一套代码（`shared/`、`androidApp/`、`desktopApp/`、`tvApp/`），自带 SSH 客户端（sshj） | Kotlin, Compose Multiplatform |
+| `wintunnel/` | 让 Windows 应用所在电脑连接 VPN 的 Windows 服务，基于 WireGuard 自己的隧道代码和签名驱动 | Go |
 | `homegate/` | 让这台 Mac 充当“访问家里”中家里那一端的程序 | Go |
 | `server/` | 所有要放到服务器上的东西：`install.sh`、`bin/` 里的工具、`lib/` 里的库、`addons/` 里的附加组件、`systemd/` 里的 systemd 单元 | bash, Python |
 | `install-mac.sh`, `install-linux.sh` | 把命令和服务器安装包放到这台电脑上，并构建 Mac 应用 | bash |
@@ -92,6 +93,24 @@ Linux 应用以你的身份运行。要让电脑自己连接 VPN 需要 root，�
 - **阻止**是 nftables 里一张单独的表（`inet vpn_sync_link`）。它只放行隧道、隧道发往服务器的数据包、DHCP 和寻找路由器的流量，从 `up` 到 `down` 一直存在，不管隧道或应用怎样。`nftables.service` 在启动、重新加载或停止时会清空整个防火墙；随后 systemd 会运行辅助程序，片刻之后重新加上阻止（`/run/systemd/system/nftables.service.d/90-vpn-sync-link.conf`，只在阻止生效期间存在）。状态文件在阻止生效之前就写入 `block=yes`，直到它被解除。只有 `nft` 能解除阻止，所以安装包依赖 `nftables`；如果它还是不见了，`down` 和 `remove` 会以 12 结束并说明情况，重启电脑即可解除阻止。
 - **IPv6**：配置里有 `::/0` 时，IPv6 只会走隧道，否则哪里也去不了；即使用 sysctl 关闭了 IPv6 也是如此，因为 NetworkManager 和 systemd-networkd 会为它们设置的网络接口重新打开它。
 - `down` 在没有网络、服务器不可用时也能用，并把路由、规则、防火墙和域名设置恢复原样。
+
+### Windows 电脑上以 SYSTEM 运行的部分
+
+Windows 应用以你的身份运行。要让电脑自己连接 VPN，只有一个程序 `vpn-sync-tunnel.exe`（[wintunnel/](../wintunnel/README.md)）：它既是一个以 SYSTEM（Windows 自身使用的账户，拥有全部权限）运行的 Windows 服务，也是应用用来安装它、告诉它做什么的几个命令。服务名叫 **VPN Sync Tunnel**（`WireGuardTunnel$vpnsync`）。隧道用的是 WireGuard 自己的服务代码和签名驱动 `wireguard.dll`。
+
+| 位置 | 里面是什么 | 谁可以 |
+|---|---|---|
+| `C:\Program Files\VPN Sync Tunnel` | 程序、驱动和它的许可证、连接状态（`status`）、对上一个请求的答复（`result`） | 管理员可写，所有人可读 |
+| 其中的 `…\Data` | 配置、日志、安装它的人是谁 | SYSTEM 和管理员 |
+| `C:\ProgramData\VPN Sync Tunnel` | 投递文件夹：发给服务的请求 | 安装它的人、SYSTEM 和管理员 |
+| 服务本身 | | 安装它的人可以启动和停止；只有管理员能修改 |
+
+- **为什么让它以 SYSTEM 运行是安全的。** `install` 弹出一次 Windows 的权限询问，然后把正在运行的程序和驱动复制到 Program Files，驱动只有校验和与内置的一致才复制。之后只有安装它的人能启动、停止服务，并把配置交给它。它按一份很短的检查过的值列表重新写出配置（`PostUp` 之类会被拒绝），从不运行其中的命令。它只从自己的文件夹加载驱动，且校验和必须一致。在 Windows 询问*之前*就被掉包的程序，无法与正确的程序区分开：只有签名能分辨，而它没有签名。
+- **应用怎样交出配置。** 应用以当前用户身份运行 `connect`，配置通过标准输入传入，从不出现在参数里。这个命令把请求文件放进投递文件夹，并启动服务。投递文件夹在安装时由服务重新创建。服务在没有别人打开该文件时打开它一次，不跟随链接，检查它属于谁、没有第二个名字，读取后删除。改动任何已建立的连接之前，先检查配置，并按电脑下次启动时的读法读回一遍。被拒绝的配置不会影响原有连接。
+- **阻止**是 WireGuard 自己的：当配置的 `AllowedIPs` 里有完整的 `/0` 时，它在 Windows 的过滤器里加上阻止。开启阻止时服务就交给它这样的值，否则交给它两个半段。旁边还有本程序自己的一组规则，它随进程存在而存在：WireGuard 的规则随隧道消失，这一组要等下一条隧道建好才消失。它们只放行这台电脑与自身的通信、隧道、服务自己的程序、DHCP 和寻找路由器。WireGuard 的服务出错结束时，仍在阻止的进程会重新启动服务，最多尝试 45 秒。进程被强行结束时，在 Windows 启动下一个进程之前（大约一秒）没有任何阻止。没有让所有流量都走 VPN 的配置，在开启阻止时会被拒绝。
+- **IPv6 和域名。** 所有 IPv4 都走 VPN 时，所有 IPv6 也走 VPN，反过来也一样。没有阻止时，域名查询仍然只发给配置里的 DNS 服务器。
+- **启动时**，服务随 Windows 一起启动，早于任何人登录；没有可连接的内容时立即结束。开启**这台电脑启动时自动连接**时，它用保存的配置连接；在那之前没有任何阻止。没有阻止时，它先重新查询服务器域名；有阻止或查询不到时，沿用原来的地址。Windows 还没为新网络适配器准备好时，它最多再试三次；出错的服务由 Windows 再次启动。
+- **它怎样移除自己。** `remove` 在 Windows 询问权限后停止并删除服务，卸掉驱动（除非别的 WireGuard 还需要它），删除两个文件夹；正在使用的文件在下次重启时删除，Windows 里停止状态的 `WireGuard` 驱动条目会留下。服务启动时如果没有可连接的内容，而安装它的应用已经不在，它也会移除自己，这时 WireGuard 的驱动会留在 Windows 里。只要还有启动时要连接的内容，它就不做这个检查，一直留着。
 
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
@@ -208,6 +227,7 @@ sequenceDiagram
 
 - **应用会上锁：** Mac 上用触控 ID 或密码，iPhone 上用 Face ID，Android 上用生物识别提示，Windows 上用 Windows Hello。电视在更改前会询问 PIN 码。
 - **自己连接 VPN 的 Linux 电脑**把它的 WireGuard 配置保存在应用存放 SSH 密钥的地方；从**连接**到**断开**（以及设为自动连接期间），还会在 `/var/lib/vpn-sync-link` 里另存一份，仅 root 可读。如果电脑在连接时断电或关机，这份配置连同其中的密钥会留在那里，即使没有设为启动时连接：直到下一次**断开**，或者应用被移除。
+- **自己连接 VPN 的 Windows 电脑**把它的 WireGuard 配置保存在应用存放 SSH 密钥的地方；连接期间（或设为自动连接期间）还会在 `C:\Program Files\VPN Sync Tunnel\Data` 里另存一份，只有 SYSTEM 和管理员能打开。**断开**会删除这份副本。电脑关机时仍在连接、又没有设为启动时连接的副本，在服务下次启动时删除。
 - **电视**把自己的配置，以及发送给它的服务器的 SSH 密钥，保存在应用的私有存储里，由 Android Keystore 加密保护；它不会拿到云密钥。
 - **主机密钥会被固定**，在添加服务器时完成；密钥变化会阻止所有连接，直到你信任新的密钥（**Fetch New Host Key…**）。iPhone 从 Mac 的导出里得到固定好的密钥；Android 和桌面应用在第一次连接时显示指纹并固定它。
 - **iPhone 导出**用口令加密（AES-GCM），口令只显示一次。从 Mac 应用导出时，只有你勾选了才带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认带上已保存的，加 `--no-key` 则不带。
@@ -242,7 +262,8 @@ flowchart LR
 | `mac` | macOS | 再测一遍命令、共享的 Swift、iPhone 应用的逻辑、为 Apple 芯片和 Intel 构建的 Mac 应用、为模拟器构建的 iPhone 应用、用最旧的受支持 Xcode 构建、“访问家里”的 Go 辅助程序，以及发布签名脚本 |
 | `mac-controls (1)`–`(4)` | macOS | 在虚构的服务器上逐个按下 Mac 应用自己的按钮（`tests/app-buttons.txt`）：每个按钮必须恰好运行它那一行写明的命令，菜单也必须一样 |
 | `multiplatform` | Ubuntu | Kotlin 测试、Android 应用、电视应用和桌面应用 |
-| `desktop` | Ubuntu, Windows | 打包、安装并启动桌面应用（`.msi`、`.deb`、`.rpm`、`.tar.gz`） |
+| `desktop` | Ubuntu, Windows | 打包、安装并启动桌面应用（`.msi`、`.deb`、`.rpm`、`.tar.gz`）；`.msi` 带有负责连接的组件，与构建出来的逐字节一致 |
+| `wintunnel` | Windows | 让 Windows 应用所在电脑连接 VPN 的部分，在改动它的拉取请求上以及勾选了它时运行：构建、为普通账户安装、连接同一台机器上的服务器、阻止、第二个账户、移除；然后由应用这一侧驱动同一个程序 |
 | `real` | Ubuntu | 每周或按需运行：在 Debian、Ubuntu、AlmaLinux、Rocky、Fedora 和 CentOS Stream 上真实安装，真实的 Reality、AmneziaWG、AdGuard 和证书 |
 
 **版本**在 `app/Info.plist`（Mac 应用；安卓、电视和桌面应用也从这里取版本）、iPhone 项目的 `MARKETING_VERSION`、`vpn-sync` 的 `VPN_SYNC_VERSION` 行（命令）和 `server/lib/VERSION`（服务器工具，也在 `shared/ServerTools.swift` 和 `ServerTools.kt` 里）。`tests/test_version.py` 让它们保持一致：Mac 应用和命令的版本相同，服务器工具与 `ServerTools.swift` 一致，应用与服务器工具的主版本号和次版本号相同、并且不比它旧，`CHANGELOG.md` 里每个版本都有一节。
