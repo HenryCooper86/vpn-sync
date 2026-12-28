@@ -1,12 +1,17 @@
 package local.vpnsync.android
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
@@ -37,11 +42,17 @@ class MainActivity : FragmentActivity() {
         if (!ready.value) lifecycleScope.launch { Phone.words(this@MainActivity); ready.value = true }
         // the made-up demo servers, for pictures and tests: debug builds, `--ez demo true`
         AppStore.vpnOn = { vpnOn() }
-        AppStore.thisDevice = Phone.device(this)
+        val device = Phone.device(this)
+        AppStore.thisDevice = device
         val store = AppStore.get(demo = debuggable && intent.getBooleanExtra("demo", false))
         // (and its language, for the pictures: `--es language Chinese`; the demo's settings are its own)
         if (store.demo) intent.getStringExtra("language")?.let { l -> Strings.Language.entries.firstOrNull { it.name == l }?.let { store.language = it } }
-        setContent { if (ready.value) App(AppStore.get()) }       // (read here: a swap to the sample's store redraws)
+        setContent {
+            if (ready.value) App(AppStore.get())       // (read here: a swap to the sample's store redraws)
+            // (once it's to be connected, which is after Android's own question about the VPN; not in front of the lock)
+            val first = device.on && !AppStore.get().locked
+            LaunchedEffect(first) { if (first) askForNotifications() }
+        }
         watchNetwork()
         if (!store.demo) Phone.resume(this)
 
@@ -151,8 +162,19 @@ class MainActivity : FragmentActivity() {
 
     private val debuggable: Boolean get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
+    /** Asked once, at the first connection. Without it Android shows no notification while connected; everything else is the same. */
+    private suspend fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val platform = Phone.platform(this)
+        if (platform.prefs.bool(ASKED) == true) return
+        platform.prefs.setBool(ASKED, true)
+        platform.bridge.result(ActivityResultContracts.RequestPermission().createIntent(this, Manifest.permission.POST_NOTIFICATIONS))
+        LinkService.sayAgain()      // (what it said before, Android kept from the person)
+    }
+
     companion object {
         const val TAG = "VPNSync"
+        private const val ASKED = "this.askedNotifications"
     }
 }
 

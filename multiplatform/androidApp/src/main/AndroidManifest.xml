@@ -8,10 +8,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- (Connect when this phone starts) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- (while it's connected the app stays: LinkService. The VPN itself is WireGuard's own
+    <!-- (while it's connected the app stays, and says so in a notification: LinkService. The VPN itself is WireGuard's own
          service, which its library brings along; Android asks the person before it may be the VPN) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Nothing is backed up, and the keys and settings don't move to another phone: like the iPhone's Keychain
          items they are this device's only (data_extraction_rules.xml: Android 12 and later move app data
@@ -91,6 +92,19 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- VPN Sync among the quick settings, where the person puts it. -->
+        <service
+            android:name=".LinkTile"
+            android:exported="true"
+            android:icon="@drawable/ic_connection"
+            android:label="VPN Sync"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
 
         <!-- The share sheet's files: only the cache's share folder (res/xml/file_paths.xml). -->
         <provider

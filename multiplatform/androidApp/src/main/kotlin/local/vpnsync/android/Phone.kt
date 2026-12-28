@@ -2,9 +2,12 @@ package local.vpnsync.android
 
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import local.vpnsync.Strings
 import local.vpnsync.link.ThisDevice
 import local.vpnsync.link.WireGuardTunnel
@@ -13,9 +16,10 @@ import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
 
 /**
- * What the process has one of, made on the main thread by whatever is first: the activity, the phone's start or the
- * service. The activity comes and goes and the app lock covers it; the phone's own connection stays, and comes back,
- * without either. The buttons on the card are under the lock like the rest of the app.
+ * What the process has one of, made on the main thread by whatever is first: the activity, the phone's start, the service
+ * or the tile. The activity comes and goes and the app lock covers it; the phone's own connection stays, and comes back,
+ * without either. The buttons on the card are under the lock like the rest of the app; the notification and the tile are
+ * the phone's, under its own lock ([LinkService], [LinkTile]).
  */
 object Phone {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -50,5 +54,15 @@ object Phone {
         Strings.language = Strings.Language.entries.firstOrNull { it.name == p.prefs.string("language") } ?: Strings.language
         Strings.load()
         worded = true
+    }
+
+    /**
+     * The model's state is Compose's, and what changes in it is only told to those who watch it (snapshotFlow) when somebody
+     * sends it out. A screen does that; after the phone's start there's none.
+     */
+    init {
+        val changed = Channel<Unit>(Channel.CONFLATED)
+        scope.launch { for (x in changed) Snapshot.sendApplyNotifications() }
+        Snapshot.registerGlobalWriteObserver { changed.trySend(Unit) }
     }
 }

@@ -1,7 +1,9 @@
-// What is decided about the connection while no screen of the app is open. The phone's own code (androidApp) only asks here.
+// What is decided and said about the connection while no screen of the app is open: after the device started, and on
+// Android's notification and quick-settings tile. The phone's own code (androidApp) only asks here.
 package local.vpnsync.link
 
 import local.vpnsync.platform.Prefs
+import local.vpnsync.tr
 
 /**
  * Whether the device itself has started since this was last asked, by Android's [count] of its starts, kept under [key].
@@ -13,4 +15,35 @@ fun startedSince(prefs: Prefs, key: String, count: Int): Boolean {
     val now = count.toString()
     if (before != now) prefs.setString(key, now)
     return before != null && before != now
+}
+
+/** What pressing the tile does. */
+enum class TilePress { Connect, Disconnect, /** There's something to do in the app first: to set it up, or Android's question, which only a screen can ask. */ Open }
+
+/** [allowed] is only asked when connecting comes next: asking Android takes the VPN from another app that has it. */
+fun ThisDevice.tilePress(allowed: () -> Boolean): TilePress = when {
+    on -> TilePress.Disconnect
+    chosen == null || !allowed() -> TilePress.Open
+    else -> TilePress.Connect
+}
+
+/** The small line under the tile's name. */
+fun ThisDevice.tileLine(): String = when (link) {
+    LinkState.Connected -> chosen?.server ?: tr("Connected")
+    LinkState.Connecting -> tr("Connecting…")
+    LinkState.NoAnswer -> tr("No Answer")
+    LinkState.Off -> if (chosen == null) tr("Set Up…") else tr("Not connected")
+}
+
+data class LinkNotice(val title: String, val text: String?)
+
+/** What a phone's notification says while it's to be connected; null when it isn't. */
+fun ThisDevice.phoneNotice(): LinkNotice? {
+    val server = chosen?.server ?: return null
+    return when (link) {
+        LinkState.Off -> null
+        LinkState.Connecting -> LinkNotice(tr("Connecting…"), tr("Asking %@…", server))
+        LinkState.Connected -> LinkNotice(tr("Connected through %@", server), null)
+        LinkState.NoAnswer -> LinkNotice(tr("No Answer"), tr("%@ isn't answering. Until it does, or you disconnect, this phone has no internet.", server))
+    }
 }

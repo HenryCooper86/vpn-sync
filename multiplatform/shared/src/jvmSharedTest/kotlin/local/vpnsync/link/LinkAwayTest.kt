@@ -1,28 +1,36 @@
 package local.vpnsync.link
 
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import local.vpnsync.Strings
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
 
-/** What is decided while the app isn't open: after the phone started, and when it was ended. */
+/** What is decided and said while the app isn't open: after the phone started, on its notification and its tile. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LinkAwayTest {
+    @AfterTest fun reset() { Strings.language = Strings.Language.System }
+
     /** One process of the app: another one with the same [prefs] is the app after it was ended. */
     private class Fx(val scope: TestScope, setUp: Boolean = true, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {
         init {
+            Strings.language = Strings.Language.English
             if (setUp) { prefs.setString("this.profiles", "[\"Lab/phone\"]"); secrets.set("this.Lab", profile(TOKYO)) }
         }
         val now = { scope.testScheduler.currentTime + 1_800_000_000_000L }
         val engine = FakeEngine(now); val alive = mutableListOf<Boolean>()
         val d = ThisDevice(prefs, secrets, engine, scope.backgroundScope, now, { alive += it })
+        var looked = 0
+        fun press() = d.tilePress { looked++; engine.allowed() }
         fun again() = Fx(scope, setUp = false, prefs, secrets)
         /** As Android's word that it started, with its [count] of starts, has the app do. */
         fun boot(count: Int) = d.connectAgain(startedSince(prefs, "this.boot", count))
@@ -64,8 +72,33 @@ class LinkAwayTest {
     @Test fun anotherVpnTakesOver() = runTest {
         val a = Fx(this); a.d.connectAtStart(true); a.boot(4); a.d.connect(); runCurrent()
         a.engine.up = null; advanceTimeBy(1_100)          // (Android ended our tunnel)
-        assertEquals(LinkNote.TakenOver, a.d.note); assertEquals(listOf(true, false), a.alive)
+        assertEquals(LinkNote.TakenOver, a.d.note); assertEquals(listOf(true, false), a.alive); assertNull(a.d.phoneNotice())
         // and it doesn't take the VPN back, not after the next start either
         val b = a.again(); b.boot(5); runCurrent(); assertFalse(b.d.on)
+    }
+
+    @Test fun theTile() = runTest {
+        val none = Fx(this, setUp = false)
+        assertEquals(TilePress.Open, none.press()); assertEquals(0, none.looked); assertEquals("Set Up…", none.d.tileLine())
+        val a = Fx(this)
+        a.engine.may = false; assertEquals(TilePress.Open, a.press())
+        a.engine.may = true; assertEquals(TilePress.Connect, a.press()); assertEquals("Not connected", a.d.tileLine())
+        a.engine.slow = 500; a.d.connect(); runCurrent()
+        assertEquals("Connecting…", a.d.tileLine()); assertEquals(TilePress.Disconnect, a.press())
+        advanceTimeBy(600); assertEquals("Lab", a.d.tileLine())
+        // off whatever else is the matter
+        a.engine.may = false; a.looked = 0; assertEquals(TilePress.Disconnect, a.press()); assertEquals(0, a.looked)
+    }
+
+    @Test fun theNotification() = runTest {
+        val a = Fx(this)
+        assertNull(a.d.phoneNotice())
+        a.engine.answers = false; a.d.connect(); runCurrent()
+        assertEquals(LinkNotice("Connecting…", "Asking Lab…"), a.d.phoneNotice())
+        advanceTimeBy(LinkModel.PATIENCE_MS + 1_000)
+        assertEquals("No Answer", a.d.phoneNotice()!!.title); assertTrue(a.d.phoneNotice()!!.text!!.startsWith("Lab isn't answering.")); assertEquals("No Answer", a.d.tileLine())
+        a.engine.answers = true; advanceTimeBy(1_100)
+        assertEquals(LinkNotice("Connected through Lab", null), a.d.phoneNotice())
+        a.d.disconnect(); assertNull(a.d.phoneNotice())
     }
 }
