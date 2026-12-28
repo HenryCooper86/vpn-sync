@@ -71,6 +71,7 @@ func serve() int {
 	log.Printf("Starting (%s)", [...]string{"asked", "with the computer", "after it ended by itself"}[w])
 
 	free := s.alone()
+	s.sweep()
 	any := s.drain(false)
 	if _, err := os.Lstat(s.k.next()); err == nil && w == crashed {
 		w = asked
@@ -217,6 +218,20 @@ func (s *service) drain(up bool) (any bool) {
 		s.k.answer(r.id, err)
 	}
 	return any
+}
+
+// sweep deletes requests that were never finished, of a command that was ended by force: there is a private key in them. (A link
+// goes itself, not what it leads to.)
+func (s *service) sweep() {
+	all, _ := os.ReadDir(s.p.drop)
+	for _, f := range all {
+		if !strings.HasPrefix(f.Name(), "request.") {
+			continue
+		}
+		if i, err := f.Info(); err == nil && time.Since(i.ModTime()) > 5*time.Minute {
+			os.Remove(filepath.Join(s.p.drop, f.Name()))
+		}
+	}
 }
 
 // watch: requests that come while it's up.

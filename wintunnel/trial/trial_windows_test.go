@@ -479,9 +479,18 @@ func Test(t *testing.T) {
 	is(t, "vpnsync-a may not: install", outcome(a.as(t, "", exe, "install")), "2,vpn-sync-tunnel: install has to be run as an administrator")
 	is(t, "vpnsync-a may not: remove", outcome(a.as(t, "", exe, "remove")), "2,vpn-sync-tunnel: remove has to be run as an administrator")
 	is(t, "vpnsync-a may: put a file in it, and delete it", last(a.as(t, "", "cmd.exe", "/c", `echo x> "`+drop+`\mine" && del "`+drop+`\mine" && echo done`)), "0,done")
+	for name, age := range map[string]time.Duration{"old": time.Hour, "new": 0} { // (a copy keeps the time)
+		f := `C:\trial-app\` + name
+		os.WriteFile(f, []byte("x"), 0o644)
+		os.Chtimes(f, time.Now().Add(-age), time.Now().Add(-age))
+		is(t, "vpnsync-a left half a request: "+name, last(a.as(t, "", "cmd.exe", "/c", `copy /b "`+f+`" "`+drop+`\request.`+name+`" >nul && echo done`)), "0,done")
+	}
 	is(t, "vpnsync-a may: start the service, which has nothing to do", last(a.as(t, "", "cmd.exe", "/c", `sc.exe start `+service+` >nul && echo done`)), "0,done")
 	time.Sleep(2 * time.Second)
 	is(t, "  and ended", a.says(t, "state"), "state=off")
+	halves, _ := filepath.Glob(drop + `\request.*`)
+	is(t, "  and deleted the old half of a request, not the new", halves, []string{drop + `\request.new`})
+	os.Remove(drop + `\request.new`)
 
 	// ---- without the block
 	up := func(name, profile string, flags ...string) bool {

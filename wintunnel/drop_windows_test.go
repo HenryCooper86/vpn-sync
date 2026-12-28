@@ -205,9 +205,13 @@ func TestNewDrop(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ab;;;" + me(t).String() + ")(A;OIIO;0x13019f;;;" + me(t).String() + ")"
-		if sd.String() != want {
-			t.Errorf("who may what in it: %s, expected %s", sd, want)
+		// (by way of Windows, which has short names for some accounts)
+		want, err := windows.SecurityDescriptorFromString("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ab;;;" + me(t).String() + ")(A;OIIO;0x13019f;;;" + me(t).String() + ")")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Replace(sd.String(), "D:PAI(", "D:P(", 1); got != want.String() {
+			t.Errorf("who may what in it: %s, expected %s", got, want)
 		}
 		if err := os.RemoveAll(drop); err != nil {
 			t.Fatal(err)
