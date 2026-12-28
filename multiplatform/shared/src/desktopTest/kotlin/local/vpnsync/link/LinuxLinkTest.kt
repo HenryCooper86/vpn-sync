@@ -1,5 +1,13 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 package local.vpnsync.link
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runComposeUiTest
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.Executors
@@ -20,8 +28,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import local.vpnsync.Strings
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
+import local.vpnsync.ui.link.LinuxAwayRow
 import org.junit.Assume
 
 /**
@@ -38,6 +48,7 @@ class LinuxLinkTest {
     private var bundle = mapOf(
         "vpn-sync-link" to "#!/bin/bash\n# one\necho 'a  b'\n", "local.vpnsync.link.policy" to "<policy/>\n",
         "vpn-sync-link.service" to "[Service]\n", "vpn-sync-link-block.service" to "[Unit]\n",
+        "90-vpn-sync-link" to "#!/bin/sh\n# a network\n",
     )
     private var clock = 1_800_000_000_000L
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
@@ -53,10 +64,10 @@ class LinuxLinkTest {
             if [ "${'$'}1" = /bin/sh ]; then
               cat > "${'$'}d/script"
               [ -z "${'$'}code" ] || exit ${'$'}code
-              sed "s,/usr/,${'$'}d/root/usr/,g; s,/etc/systemd,${'$'}d/root/etc/systemd,g" "${'$'}d/script" | /bin/sh
+              sed "s,/usr/,${'$'}d/root/usr/,g; s,/etc/systemd,${'$'}d/root/etc/systemd,g; s,/etc/NetworkManager,${'$'}d/root/etc/NetworkManager,g" "${'$'}d/script" | /bin/sh
               exit ${'$'}?
             fi
-            [ "${'$'}2" != up ] || cat > "${'$'}d/stdin"
+            case ${'$'}2 in up|trust) cat > "${'$'}d/stdin" ;; esac
             if [ -f "${'$'}d/code-${'$'}2" ]; then echo "vpn-sync-link: ${'$'}(cat "${'$'}d/message" 2>/dev/null)" >&2; exit ${'$'}(cat "${'$'}d/code-${'$'}2"); fi
             net="${'$'}d/root/sys/class/net/vpnsync" run="${'$'}d/root/run/vpn-sync-link"
             case ${'$'}2 in
@@ -64,6 +75,7 @@ class LinuxLinkTest {
                 block=no; case "${'$'}*" in *--block*) block=yes ;; esac
                 printf 'backend=nm\nblock=%s\nstart=no\npeer=%s\nsince=1000\n' ${'$'}block "${'$'}(sed -n 's/^PublicKey = //p' "${'$'}d/stdin")" > "${'$'}run/status" ;;
             down|remove) rm -rf "${'$'}net" "${'$'}run" ;;
+            here) cat "${'$'}d/here" 2>/dev/null || exit 13 ;;
             esac
             """.trimIndent() + "\n",
         )
@@ -71,11 +83,11 @@ class LinuxLinkTest {
 
     @AfterTest fun clean() { scope.cancel(); main.close(); dir.deleteRecursively() }
 
-    private fun engine() = LinuxLink(prefs, paths, listOf("/bin/sh", script.path), { bundle[it]?.toByteArray() }, { clock }, Dispatchers.IO)
+    private fun engine() = LinuxLink(prefs, paths, listOf("/bin/sh", script.path), listOf("/bin/sh", script.path), { bundle[it]?.toByteArray() }, { clock }, Dispatchers.IO)
 
     private fun installed() { paths.folder.mkdirs(); paths.helper.writeText("a package's\n") }
     private fun answer(command: String, code: Int, message: String = "") { File(dir, "code-$command").writeText("$code"); File(dir, "message").writeText(message) }
-    private fun calls(): List<String> = File(dir, "args").let { f -> if (f.exists()) f.readLines().map { it.removePrefix("${paths.helper.path} ") } else emptyList() }
+    private fun calls(): List<String> = File(dir, "args").let { f -> if (f.exists()) f.readLines().filter { it != "${paths.helper.path} here" }.map { it.removePrefix("${paths.helper.path} ") } else emptyList() }
     private fun forgetCalls() { File(dir, "args").delete() }
     private fun tunnelGone() { paths.tunnel.deleteRecursively() }
 
@@ -135,7 +147,7 @@ class LinuxLinkTest {
 
     @Test fun noPkexecIsSaid() = test {
         installed()
-        val e = LinuxLink(prefs, paths, listOf("$dir/no-such-program"), { null }, { clock }, Dispatchers.IO)
+        val e = LinuxLink(prefs, paths, listOf("$dir/no-such-program"), emptyList(), { null }, { clock }, Dispatchers.IO)
         assertTrue("pkexec" in assertFailsWith<LinkFailed> { e.up("x", LinkOptions()) }.sentence!!)
     }
 
@@ -188,7 +200,7 @@ class LinuxLinkTest {
     @Test fun aTunnelThatGoesByItselfKeepsWhatStartsWithTheComputer() = test {
         val linux = device()
         connected(linux)
-        paths.tunnel.deleteRecursively(); File(root, "run").deleteRecursively()
+        tunnelGone()          // (its status stays: nobody took it down)
         until { linux.device.link == LinkState.Off }
         assertEquals(LinkNote.TakenOver, linux.device.note)
         assertEquals(emptyList(), calls())
@@ -302,9 +314,9 @@ class LinuxLinkTest {
         File(dir, "code").delete()
         assertTrue(e.ask())
         assertEquals("/bin/sh -s", calls().last())
-        for ((file, at) in listOf("vpn-sync-link" to paths.helper, "local.vpnsync.link.policy" to paths.policy, "vpn-sync-link.service" to File(paths.units, "vpn-sync-link.service")))
+        for ((file, at) in listOf("vpn-sync-link" to paths.helper, "local.vpnsync.link.policy" to paths.policy, "vpn-sync-link.service" to File(paths.units, "vpn-sync-link.service"), "90-vpn-sync-link" to paths.dispatcher))
             assertContentEquals(bundle[file]!!.toByteArray(), at.readBytes(), file)
-        assertTrue(paths.helper.canExecute()); assertTrue(paths.fromArchive.exists()); assertTrue(e.allowed()); assertNull(e.installNote())
+        assertTrue(paths.helper.canExecute()); assertTrue(paths.dispatcher.canExecute()); assertTrue(paths.fromArchive.exists()); assertTrue(e.allowed()); assertNull(e.installNote())
 
         bundle = bundle + ("vpn-sync-link" to "#!/bin/bash\n# two\n")
         assertFalse(e.allowed())
@@ -346,6 +358,137 @@ class LinuxLinkTest {
         // (the real files, as desktopApp carries them: a last line with its end, or the install would differ from them)
         val folder = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "desktopApp/linux/link") }.first { it.isDirectory }
         for (name in bundle.keys) assertTrue(File(folder, name).readText().endsWith("\n"), name)
+    }
+
+    // MARK: Wi-Fi that is trusted
+
+    private fun hex(name: String) = name.encodeToByteArray().joinToString("") { "%02x".format(it) }
+    /** What the helper says about the network: [net] as in its own words. */
+    private fun network(net: String, vpn: Boolean = false, atWork: Boolean = true) {
+        paths.networkManager.mkdirs()
+        File(dir, "here").writeText("NET\t$net\nVPN\t${if (vpn) "yes" else "no"}\nAWAY\t${if (atWork) "yes" else "no"}\n")
+    }
+    private fun stdin() = File(dir, "stdin").readText()
+
+    /** The helper decides for itself, with the app closed: as the apps' own decision, case by case. */
+    @Test fun theHelperDecidesAsTheAppsDo() {
+        Assume.assumeFalse(windows)
+        val folder = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "desktopApp/linux/link") }.first { it.isDirectory }
+        val decide = File(folder, "vpn-sync-link").readText().substringAfter("\ndecide() {").substringBefore("\n}\n").let { "decide() {$it\n}\n" }
+        val names = listOf(hex("home"), hex("My \"5G\"\n\$(x)"), "ff00")
+        val nets = names.map { Net.Wifi(it) } + listOf(Net.Wifi(null), Net.Wifi(hex("Home")), Net.Wifi(hex("hom")), Net.Wifi(hex("home") + "00"), Net.Wifi(hex("*")), Net.Other, Net.None)
+        val script = StringBuilder(decide)
+        val expected = mutableListOf<String>()
+        for (list in listOf(names, emptyList())) for (net in nets) for (block in listOf(true, false)) for (other in listOf(true, false)) {
+            val word = when (net) { is Net.Wifi -> "wifi:" + net.name.orEmpty(); Net.Other -> "other"; Net.None -> "" }
+            fun yes(b: Boolean) = if (b) "yes" else "no"
+            script.append("decide '$word' '${list.joinToString("\n")}' ${yes(block)} ${yes(other)}\n")
+            expected += awayDecision(net, list, block, other).name.lowercase()
+        }
+        val p = ProcessBuilder("bash", "-c", script.toString()).start()
+        assertEquals(expected, p.inputStream.bufferedReader().readLines())
+        assertEquals(setOf("connect", "disconnect", "nothing"), expected.toSet())
+    }
+
+    @Test fun trustedNamesGoInAsHexWithTheProfile() = test {
+        val linux = device(); installed(); network("other")
+        linux.away.enable(true)
+        until { linux.device.link == LinkState.Connected }          // (a cable: not a Wi-Fi that is trusted)
+        assertEquals(listOf("trust on", "up"), calls()); assertTrue(linux.away.enabled)
+        forgetCalls(); val odd = hex("a\n'\$(b)")
+        network("wifi:$odd"); linux.away.trust(odd)
+        until { linux.device.link == LinkState.Off && calls().size == 2 }
+        assertEquals(listOf("trust on", "down"), calls())
+        assertEquals("$odd\n" + conf("203.0.113.1", TOKYO_KEY), stdin())
+        // no longer: this network isn't trusted then
+        forgetCalls(); linux.away.forget(odd)
+        until { linux.device.link == LinkState.Connected }
+        assertEquals(listOf("trust on", "up"), calls())
+        forgetCalls(); linux.away.enable(false)
+        until { !linux.away.enabled }
+        assertEquals(listOf("trust off"), calls()); assertEquals(LinkState.Connected, linux.device.link)
+    }
+
+    @Test fun withTheBlockItStaysConnectedWhereItIsTrusted() = test {
+        val linux = device(); linux.block(true); connected(linux); network("wifi:" + hex("home"))
+        linux.away.enable(true); until { linux.away.enabled }
+        linux.away.trust(hex("home")); until { linux.away.names.isNotEmpty() }; delay(300)
+        assertEquals(listOf("trust on --block", "trust on --block"), calls()); assertEquals(LinkState.Connected, linux.device.link)
+    }
+
+    @Test fun whatTheHelperTookDownIsNotAnotherVpnApp() = test {
+        val linux = device(); connected(linux)
+        paths.tunnel.deleteRecursively(); paths.status.delete()          // (as `network` on a trusted Wi-Fi, or `down` in a terminal)
+        until { linux.device.link == LinkState.Off }
+        assertNull(linux.device.note); assertEquals(emptyList(), calls(), "and nothing is run for it")
+    }
+
+    @Test fun whatTheHelperConnectsWithIsWhatWasChosenLast() = test {
+        val linux = device(); installed(); network("wifi:" + hex("home"), vpn = true)
+        linux.away.enable(true); until { linux.away.enabled }
+        delay(300); assertEquals(LinkState.Off, linux.device.link, "another VPN isn't pushed out")
+        assertEquals(listOf("trust on"), calls()); forgetCalls()
+        linux.device.choose(linux.device.entry("Paris")!!)
+        until { calls().size == 1 }; assertEquals("trust on", calls().single()); assertEquals(conf("203.0.113.2", PARIS_KEY), stdin())
+        linux.block(true); until { calls().size == 2 }; assertEquals("trust on --block", calls().last())
+        linux.device.connectAtStart(true); until { calls().size == 3 }; assertEquals("trust on --block --start", calls().last())
+        // while it's connected `up` has told it
+        linux.device.connect(); until { linux.device.link == LinkState.Connected }; delay(300)
+        assertEquals(listOf("up --block --start"), calls().drop(3))
+        linux.device.stopUsing(); until { !linux.away.enabled }
+        assertEquals("trust off", calls().last { it != "remove" })
+    }
+
+    @Test fun whenItCannotBeSwitchedOnItStaysOffAndSaysWhy() = test {
+        val linux = device(); installed(); network("other")
+        answer("trust", 14, "nothing can be written to /var/lib/vpn-sync-link")
+        linux.away.enable(true); until { linux.away.problem != null }
+        assertFalse(linux.away.enabled); assertFalse("up" in calls())
+        answer("trust", 126); linux.away.enable(true); until { linux.away.problem == null && calls().size == 2 }; delay(200)
+        assertFalse(linux.away.enabled); assertNull(linux.away.problem)
+    }
+
+    @Test fun atTheAppsStartTheNetworkDecidesAndNotTheApp() = test {
+        installed(); network("wifi:" + hex("home"))
+        for (k in listOf("this.on", "this.atStart", "this.away")) prefs.setBool(k, true)
+        val linux = device(); linux.resume(); delay(300)
+        assertEquals(LinkState.Off, linux.device.link); assertEquals(emptyList(), calls())
+    }
+
+    @Test fun theRow() {
+        Assume.assumeFalse(windows)
+        Strings.language = Strings.Language.English
+        try {
+            installed()
+            val linux = device()
+            runComposeUiTest {
+                setContent { Column { LinuxAwayRow(linux) } }
+                waitForIdle(); onNodeWithText("Connect away from Wi-Fi you trust").assertDoesNotExist()          // (no NetworkManager)
+            }
+            network("wifi:" + hex("Café \"5G\"") , atWork = true)
+            val with = device()
+            runComposeUiTest {
+                setContent { Column { LinuxAwayRow(with) } }
+                fun says(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+                says("Connect away from Wi-Fi you trust")
+                onNodeWithText("Android calls a Wi-Fi's name a location.", substring = true).assertDoesNotExist()
+                onNode(isToggleable()).performClick()
+                says("No Wi-Fi is trusted yet, so VPN Sync connects on all of them.")
+                says("VPN Sync does this while it's closed too. On a cable or mobile data it connects: they aren't a Wi-Fi you trust.")
+                says("Trust “Café \"5G\"”")
+                waitUntil("connected", 10_000) { with.device.link == LinkState.Connected }
+                onNodeWithText("Trust “Café \"5G\"”").performClick()
+                says("Café \"5G\""); says("On a Wi-Fi you trust.")
+                onNodeWithContentDescription("Stop trusting Café \"5G\"").performClick()
+                says("No Wi-Fi is trusted yet, so VPN Sync connects on all of them.")
+                waitUntil("connected", 10_000) { with.device.link == LinkState.Connected }
+            }
+        } finally { Strings.language = Strings.Language.System }
+    }
+
+    @Test fun aNameIsShownAsText() {
+        assertEquals("Café", LinuxAway.title(hex("Café")))
+        assertEquals("a\uFFFDb\uFFFD\uFFFD", LinuxAway.title(hex("a\nb\u202E") + "ff"))
     }
 
     private companion object {

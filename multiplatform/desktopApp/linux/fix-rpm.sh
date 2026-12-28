@@ -20,17 +20,20 @@ mkdir -p "$tmp/root" "$tmp/top" "$tmp/out"
 (cd "$tmp/root" && rpm2cpio "$rpm" | cpio -idm --quiet)
 
 link=$(cd "$(dirname "$0")" && pwd)/link
-(umask 022; mkdir -p "$tmp/root/usr/lib/vpn-sync-link" "$tmp/root/usr/share/polkit-1/actions" "$tmp/root/usr/lib/systemd/system")
+(umask 022; mkdir -p "$tmp/root/usr/lib/vpn-sync-link" "$tmp/root/usr/share/polkit-1/actions" "$tmp/root/usr/lib/systemd/system" "$tmp/root/usr/lib/NetworkManager/dispatcher.d")
 install -m 755 "$link/vpn-sync-link" "$tmp/root/usr/lib/vpn-sync-link/"
+install -m 755 "$link/90-vpn-sync-link" "$tmp/root/usr/lib/NetworkManager/dispatcher.d/"
 install -m 644 "$link/local.vpnsync.link.policy" "$tmp/root/usr/share/polkit-1/actions/"
 install -m 644 "$link/vpn-sync-link.service" "$link/vpn-sync-link-block.service" "$tmp/root/usr/lib/systemd/system/"
 added=(/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy
-    /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service)
+    /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service
+    /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link)
 
 # (rpm's scripts get the number of copies left: 0 when the package goes, 1 or more when it's upgraded)
 post='# (the app had installed it itself, from the .tar.gz: it'\''s the package'\''s now)
 if [ -e /usr/lib/vpn-sync-link/from-archive ]; then
-    rm -f /usr/lib/vpn-sync-link/from-archive /etc/systemd/system/vpn-sync-link.service /etc/systemd/system/vpn-sync-link-block.service
+    rm -f /usr/lib/vpn-sync-link/from-archive /etc/systemd/system/vpn-sync-link.service /etc/systemd/system/vpn-sync-link-block.service \
+        /etc/NetworkManager/dispatcher.d/90-vpn-sync-link
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload || :
         for u in vpn-sync-link.service vpn-sync-link-block.service; do

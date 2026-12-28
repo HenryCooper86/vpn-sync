@@ -1,4 +1,5 @@
-// Connect away from Wi-Fi you trust: the switch, and while it's on the names that are trusted. Android's alone.
+// Connect away from Wi-Fi you trust: the switch, and while it's on the names that are trusted. Android's; a Linux computer's is in
+// LinuxRows.kt, with the same list.
 package local.vpnsync.ui.link
 
 import androidx.compose.foundation.layout.Arrangement
@@ -58,11 +59,7 @@ fun AwayRow(away: Away, access: AwayAccess) {
         if (!away.enabled) return@Column
         val net = away.net
         val note = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-        for (name in away.names) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f), fontSize = 15.sp)
-            IconAction("trash", tr("Stop trusting %@", name)) { away.forget(name) }
-        }
-        if (away.names.isEmpty()) Text(tr("No Wi-Fi is trusted yet, so VPN Sync connects on all of them."), note, fontSize = 13.sp, lineHeight = 17.sp, color = small)
+        TrustedNames(away.names, { it }) { away.forget(it) }
         val problem = away.warning() ?: when {
             !access.granted() -> tr("VPN Sync may not see the precise location any more, so it connects on every Wi-Fi.")
             !access.locationOn() -> tr("Location is off in Android's settings, so no Wi-Fi can be recognised: VPN Sync connects on all of them.")
@@ -71,8 +68,25 @@ fun AwayRow(away: Away, access: AwayAccess) {
         }
         if (problem != null) Text(problem, note, fontSize = 13.sp, lineHeight = 17.sp, color = palette.warning)
         val here = (net as? Net.Wifi)?.name
-        if (here != null && here !in away.names) Column(note.testTag("this-trust")) { SmallButton(tr("Trust “%@”", here)) { away.trust(here) } }
+        if (here != null && here !in away.names) TrustThis(here) { away.trust(here) }
         Text(why, note, fontSize = 13.sp, lineHeight = 17.sp, color = small)
         Text(tr("After this phone restarts, it connects on every network until you open VPN Sync once."), note, fontSize = 13.sp, lineHeight = 17.sp, color = small)
     }
 }
+
+/** The Wi-Fi that is trusted, by [title], each with a way to stop; or that there is none. */
+@Composable
+internal fun TrustedNames(names: List<String>, title: (String) -> String, forget: (String) -> Unit) {
+    for (name in names) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title(name), Modifier.weight(1f), fontSize = 15.sp)
+        IconAction("trash", tr("Stop trusting %@", title(name))) { forget(name) }
+    }
+    if (names.isEmpty()) Text(
+        tr("No Wi-Fi is trusted yet, so VPN Sync connects on all of them."), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+internal fun TrustThis(title: String, trust: () -> Unit) =
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("this-trust")) { SmallButton(tr("Trust “%@”", title)) { trust() } }

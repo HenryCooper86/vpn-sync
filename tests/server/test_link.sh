@@ -4,7 +4,10 @@
 # For real: the kernel's WireGuard, NetworkManager with systemd-resolved on Ubuntu 24.04 ("nm"), wg-quick with openresolv on
 # Debian 12 ("plain"), nftables, polkit. A computer, its WireGuard server with a page that is only in the tunnel, and a page and
 # a name server outside, on a network of their own with IPv4 and IPv6. A look at every packet that leaves the computer says
-# whether the block holds; a restart of the container is a restart of the computer. Only the distributions' packages are
+# whether the block holds; a restart of the container is a restart of the computer. A container has no Wi-Fi, and this kernel may
+# have none to make up either: a stand-in for nmcli says that the cable is one and what it's called, in the form the real one
+# (1.46) answers in, as seen once with a made-up NetworkManager service behind it (see wifi()). What is tried here is all but
+# NetworkManager's own answer on a real Wi-Fi. Only the distributions' packages are
 # downloaded, once: the images vpnsync-link-img-* stay when KEEP=1 (with the containers), and are made when they're missing.
 # Everything is called vpnsync-link-* and removed again.
 set -uo pipefail
@@ -75,6 +78,7 @@ start_pc() { # start_pc nm|plain
 	c 'useradd -m u; useradd -m other
 		src=/repo/multiplatform/desktopApp/linux/link; install -D -m 755 -t /usr/lib/vpn-sync-link $src/vpn-sync-link
 		install -m 644 -t /etc/systemd/system $src/*.service; mkdir -p /usr/share/polkit-1/actions; install -m 644 -t /usr/share/polkit-1/actions $src/*.policy
+		install -D -m 755 -t '"$([[ $1 == nm ]] && echo /etc || echo /usr/lib)"'/NetworkManager/dispatcher.d $src/90-vpn-sync-link          # (as the app from the .tar.gz; as a package)
 		# before anything of the network: away with what Docker put there for names, and with block=yes nothing may leave from then on
 		cat > /etc/systemd/system/try-pre.service <<X
 [Unit]
@@ -331,10 +335,101 @@ start=no"
 	c "$L start on" > "$tmp/o" 2>&1; ok "  nothing to start with" "$?,$(said)" "14,nothing is connected"
 	c 'systemctl disable --now try-early' >/dev/null 2>&1
 }
+hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+# wifi NAME-IN-HEX: from now on the cable is a Wi-Fi of that name ('': one whose name isn't known); wifi: it's a cable again
+wifi() {
+	if [[ $# -eq 0 ]]; then c 'rm -f /etc/try-wifi'; return; fi
+	c "printf '%s' '$1' | tr a-f A-F > /etc/try-wifi
+		[ -e /usr/bin/nmcli.real ] || { mv /usr/bin/nmcli /usr/bin/nmcli.real; cat > /usr/bin/nmcli; chmod 755 /usr/bin/nmcli; }" <<'X'
+#!/bin/sh
+w=/etc/try-wifi
+[ -e $w ] || exec /usr/bin/nmcli.real "$@"
+case "$*" in
+'-t -f DEVICE,TYPE device') /usr/bin/nmcli.real "$@" | sed 's/^eth0:.*/eth0:wifi/' ;;
+'-t -f ACTIVE,DEVICE,SSID-HEX device wifi list --rescan no') printf 'no:eth0:%s\nyes:wlan9:%s\nyes:eth0:%s\nno:eth0:636166C3A9\n' 6F74686572 6F74686572 "$(cat $w)" ;;
+*) exec /usr/bin/nmcli.real "$@" ;;
+esac
+X
+}
+HOME_=$(hex home)
+trust() { local o=(); while [[ ${1:-} == --* ]]; do o+=("$1"); shift; done; { [[ $# -eq 0 ]] || printf '%s\n' "$@"; profile server.example:51820; } | docker exec -i $T-pc $L trust on ${o[@]+"${o[@]}"} > "$tmp/o" 2>&1; }          # trust [OPTIONS…] NAMES-IN-HEX…
+network() { c "$L network" > "$tmp/o" 2>&1; }
+how() { c '[ -e /sys/class/net/vpnsync ] && echo up || echo down'; }          # the tunnel
+again() { c 'nmcli connection down cable; nmcli connection up cable' >/dev/null 2>&1; }          # the network goes and comes, for NetworkManager too
+until_how() { for _ in $(seq 60); do [[ "$(how)" == "$1" ]] && break; sleep 0.5; done; sleep 1; how; }
+here() { c "runuser -u u -- $L here" 2>&1 | tr '\t\n' '= '; }
+no_wifi() {               # without NetworkManager
+	c "$L here" > "$tmp/o" 2>&1; ok "no NetworkManager: said to the app" "$?,$(said)" "13,NetworkManager isn't here"
+	trust "$HOME_"; network; ok "  and nothing connects by itself" "$?,$(how)" 0,down
+	profile | up; ok "  Connect and Disconnect as ever" "$?,$(page 10.66.0.1),$(c "$L down")" 0,inside,DOWN
+	c "$L trust off" >/dev/null; ok "  trust off: nothing left" "$(same)" same
+}
+trusted() {
+	local n names=() odd
+	ok "which network it is, asked by anyone: a cable" "$(here)" "NET=other VPN=no AWAY=no "
+	c 'nmcli -t -f ACTIVE,DEVICE,SSID-HEX device wifi list --rescan no'; ok "  the real nmcli knows what it's asked about a Wi-Fi" "$?" 0
+	wifi "$HOME_"; ok "  a Wi-Fi" "$(here)" "NET=wifi:$HOME_ VPN=no AWAY=no "
+	wifi ''; ok "  one whose name isn't known" "$(here)" "NET=wifi: VPN=no AWAY=no "
+	# names as nobody should have them, and one of every byte there is but NUL, 32 at a time
+	for odd in $'a\nb' $'\nhome' '$(touch /owned)' '`touch /owned`' "'; touch /owned; '" '"$(touch /owned)"' '-e' '--block' '*' '[a-z]*' '../../etc' 'a b  c' '%s%n' '\x68' $'\r' 'café' '家' '[Interface]'; do names+=("$(hex "$odd")"); done
+	for n in 0 1 2 3 4 5 6 7; do names+=("$(for ((i = n * 32; i < n * 32 + 32; i++)); do printf %02x $i; done)"); done
+	trust "${names[@]}"; ok "names with anything in them are kept as they are" "$?,$(said),$(c "cat $D/trusted; stat -c %a $D/trusted")" "0,TRUST	on,$(printf '%s\n' "${names[@]}")
+600"
+	odd=0; for n in "${names[@]}"; do profile | up; wifi "$n"; network; [[ "$?,$(how)" == 0,down ]] && odd=$((odd + 1)) || echo "not known again: $n"; done
+	ok "  each is known again, and disconnects" "$odd" ${#names[@]}
+	odd=0; for n in "$HOME_" "$(hex HOME)" "$(hex a)" "$(hex b)" "${names[0]}20" "$(hex 'abc')" '' "$(hex h)"; do
+		wifi "$n"; network; [[ "$?,$(how)" == 0,up ]] && odd=$((odd + 1)) || echo "not away: $n"; c "$L down" >/dev/null; done
+	ok "  no other is taken for one of them: it connects" "$odd" 8
+	ok "  none of them ran anything" "$(c 'ls /owned /root/owned 2>/dev/null')" ""
+	for odd in 'My Home' '$(touch /owned)' "${HOME_}0" "$(printf %066d 0)" "wifi:$HOME_"; do trust "$odd"; ok "  not in hex, or too long: refused" "$?" 10; done
+	trust $(for n in $(seq 257); do printf '%04x ' "$n"; done); ok "  257 of them: refused" "$?,$(said)" "10,too many Wi-Fi names"
+	ok "  and what was there still is" "$(c "wc -l < $D/trusted")" ${#names[@]}
+
+	c "$L trust off" >/dev/null; wifi; ok "trust off: nothing left" "$(same)" same
+	trust "$HOME_"; network; ok "on a cable: connected, with what the app gave it" "$?,$(page inside.example),$(here)" "0,inside,NET=other VPN=no AWAY=yes "
+	wifi "$HOME_"; network; ok "on the trusted Wi-Fi: disconnected" "$?,$(how),$(page outside.example),$(c 'ls /run/vpn-sync-link/status' 2>&1 | grep -c 'No such')" 0,down,outside,1
+	profile server.example:51820 | up; network; ok "  Connect there stands" "$?,$(page inside.example)" 0,inside
+	wifi "$(hex cafe)"; network; ok "  on another Wi-Fi it stays connected" "$?,$(page inside.example)" 0,inside
+	c "$L down" >/dev/null; network; ok "  Disconnect there stands" "$?,$(how)" 0,down
+	c 'ip link set eth0 down'; network; ok "  without a network nothing happens" "$?,$(how),$(here)" "0,down,NET= VPN=no AWAY=yes "
+	c 'ip link set eth0 up; nmcli connection up cable' >/dev/null; sleep 1; network; ok "  and back on the same one it still stands" "$?,$(how)" 0,down
+	wifi ''; network; ok "  until the network is another" "$?,$(page inside.example)" 0,inside
+
+	# the block isn't lifted because a trusted Wi-Fi came
+	profile server.example:51820 | up --block; wifi "$HOME_"; look_from_now; network
+	ok "with the block, on the trusted Wi-Fi: still connected, and blocked" "$?,$(page inside.example),$(try_out)" 0,inside,
+	c "ip link delete vpnsync; rm -f /run/vpn-sync-link/work/acted"; network; ok "  the tunnel gone there: it's put up again" "$?,$(page inside.example)" 0,inside
+	ok "  no packet left outside the VPN" "$(look)" ""; docker rm -f $T-look >/dev/null 2>&1
+	c "$L down" >/dev/null; network; ok "  Disconnect lifts it, and stands" "$?,$(how),$(page outside.example)" 0,down,outside
+
+	# a cable beside the trusted Wi-Fi, with the first route out; and another VPN
+	trust "$HOME_"; c 'ip link add cab0 type veth peer name cab1; ip addr add 172.31.6.1/24 dev cab0; ip link set cab0 up; ip link set cab1 up; ip route add default via 172.31.6.2 metric 10'
+	ok "a cable beside the trusted Wi-Fi, used first: that is the network" "$(here)" "NET=other VPN=no AWAY=yes "
+	c 'ip route delete default via 172.31.6.2; ip route add default via 172.31.6.2 metric 30000'; ok "  used after it: the Wi-Fi is" "$(here)" "NET=wifi:$HOME_ VPN=no AWAY=yes "
+	c 'ip link delete cab0; ip link add wgx type wireguard; ip addr add 10.9.9.2/32 dev wgx; ip link set wgx up; ip route add 0.0.0.0/1 dev wgx; rm -f /run/vpn-sync-link/work/acted'
+	wifi "$(hex cafe)"; network; ok "another VPN is up: it isn't pushed out" "$?,$(how),$(here)" "0,down,NET=wifi:$(hex cafe) VPN=yes AWAY=yes "
+	c 'ip link delete wgx'
+
+	# NetworkManager says it by itself
+	wifi "$HOME_"; again; sleep 2; trust "$HOME_"
+	wifi "$(hex cafe)"; again; ok "NetworkManager tells it of another network: connected" "$(until_how up),$(page inside.example)" up,inside || c 'journalctl -b --no-pager | tail -n 30'
+	wifi "$HOME_"; again; ok "  of the trusted one: disconnected" "$(until_how down),$(page outside.example)" down,outside
+	docker pause $T-out >/dev/null; wifi "$(hex hotel)"; again; sleep 9; ok "  a name that can't be looked up there: not yet" "$(how)" down
+	docker unpause $T-out >/dev/null; ok "  and as soon as it can" "$(until_how up)" up
+	c "env 'DHCP4_DOMAIN_NAME=\$(touch /owned)' 'BASH_FUNC_timeout%%=() { touch /owned; }' BASH_ENV=/tmp/x ENV=/tmp/x 'CONNECTION_ID=; touch /owned' PATH=/tmp:/usr/bin:/bin /etc/NetworkManager/dispatcher.d/90-vpn-sync-link '\$(touch /owned)' up"
+	sleep 2; ok "  what comes with that is no command" "$?,$(c 'ls /owned')" 0,
+
+	# with the computer's start
+	c "$L down" >/dev/null; wifi "$(hex train)"; restart_pc; ok "after a restart, on a Wi-Fi that isn't trusted: connected, nobody signed in" "$(until_up),$(here)" "inside,NET=wifi:$(hex train) VPN=no AWAY=yes "
+	profile server.example:51820 | up --start; wifi "$HOME_"; restart_pc; sleep 6; ok "  on the trusted one: not, though it's to connect at the start" "$(how),$(page outside.example)" down,outside
+	profile server.example:51820 | up --start --block; restart_pc; ok "  with the block: connected there too" "$(until_up),$(page 172.30.88.3)" inside,
+	c "$L trust off; $L down" >/dev/null; again; sleep 3; ok "trust off, and disconnected: nothing left, and nothing connects any more" "$(how),$(same)" down,same
+	wifi
+}
 removed() {
-	local left=$'/usr/lib/vpn-sync-link\n/usr/lib/vpn-sync-link/vpn-sync-link\n/usr/share/polkit-1/actions/local.vpnsync.link.policy\n'
+	local left=$'/usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link\n/usr/lib/vpn-sync-link\n/usr/lib/vpn-sync-link/vpn-sync-link\n/usr/share/polkit-1/actions/local.vpnsync.link.policy\n'
 	# (the app installs it itself from the .tar.gz, and says so: then `remove` takes it away too)
-	if [[ $1 == nm ]]; then c 'touch /usr/lib/vpn-sync-link/from-archive'; left=''; fi
+	if [[ $1 == nm ]]; then trust "$HOME_"; c 'touch /usr/lib/vpn-sync-link/from-archive'; left=''; fi
 	profile | up --block --start
 	c "$L remove" > "$tmp/o" 2>&1; ok "remove" "$?,$(said)" 0,REMOVED || cat "$tmp/o"
 	ok "  nothing is left: files, services, the block, the tunnel, its connection" "$(c 'find / -xdev \( -path /proc -o -path /sys -o -path /repo \) -prune -o \( -name "*vpn-sync*" -o -name "*vpnsync*" \) -print | sort; find /run /tmp -name "*vpn*sync*"; systemctl list-unit-files --no-legend "vpn-sync*"
@@ -366,6 +461,7 @@ for kind in "$@"; do
 	containers
 	[[ $kind != nm ]] || who_may
 	start_up
+	if [[ $kind == nm ]]; then trusted; else no_wifi; fi
 	removed $backend
 done
 echo; [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

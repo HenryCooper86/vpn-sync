@@ -21989,6 +21989,16 @@
         }
       }
     },
+    "This computer no longer does this by itself. Switch it off and on again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑不再自动执行此操作。请关闭后重新打开。"
+          }
+        }
+      }
+    },
     "This computer's system has no WireGuard.": {
       "localizations": {
         "zh-Hans": {
@@ -22005,6 +22015,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个 VPN Sync 副本不带负责连接的组件。请用 .deb、.rpm 或 .tar.gz 安装 VPN Sync。"
+          }
+        }
+      }
+    },
+    "This Wi-Fi's name isn't known, so it isn't trusted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法得知此 Wi-Fi 的名称，因此不视为受信任。"
           }
         }
       }
@@ -26532,6 +26552,16 @@
         }
       }
     },
+    "VPN Sync does this while it's closed too. On a cable or mobile data it connects: they aren't a Wi-Fi you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 关闭时也会这样做。使用网线或移动数据时会连接，因为它们不是你信任的 Wi-Fi。"
+          }
+        }
+      }
+    },
     "VPN Sync Website": {
       "localizations": {
         "zh-Hans": {
@@ -27192,6 +27222,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 中哪台服务器最快"
+          }
+        }
+      }
+    },
+    "While “Block the internet without the VPN” is on, it stays connected on a Wi-Fi you trust too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“未连接 VPN 时阻止上网”打开时，在你信任的 Wi-Fi 上也会保持连接。"
           }
         }
       }

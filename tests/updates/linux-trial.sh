@@ -160,7 +160,7 @@ run 'id u >/dev/null 2>&1 || useradd -m u; echo "u ALL=(root) NOPASSWD: ALL" > /
 run "DEBIAN_FRONTEND=noninteractive apt-get install -y -q /work/old/VPN-Sync-$old-linux-$arch.deb" > "$work/deb-old.log" 2>&1 || fail "installing the old .deb"
 [ "$(run "dpkg-query -W -f '\${Version}' vpn-sync-app")" = "$old" ] || fail "the old .deb isn't installed"
 ok "the .deb of $old is installed"
-helper="/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service"
+helper="/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link"
 run "test -x /usr/lib/vpn-sync-link/vpn-sync-link && ls $helper > /dev/null" || fail "the .deb didn't bring the helper, its policy and services"
 ok "it brought the part that connects this computer"
 # (as after a connection: the update must leave what it keeps, the removal must not)

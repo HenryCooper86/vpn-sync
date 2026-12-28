@@ -1,7 +1,7 @@
 #!/bin/bash -p
 # Puts this computer's WireGuard tunnel up and down, for the VPN Sync app. It is the only part of the app that runs as root:
-# the app runs it with pkexec (local.vpnsync.link.policy says who may), and vpn-sync-link.service runs it when the computer
-# starts. What it's given comes from a program anyone could have written, so a profile isn't passed on: it's read against a
+# the app runs it with pkexec (local.vpnsync.link.policy says who may), vpn-sync-link.service runs it when the computer
+# starts, and NetworkManager (90-vpn-sync-link) when the network is another. What it's given comes from a program anyone could have written, so a profile isn't passed on: it's read against a
 # short list of keys, each value is checked, and a new profile is written from what was read. Anything else is refused.
 #
 #   vpn-sync-link up [--block] [--start]     the profile (a WireGuard .conf) on stdin. In place of what is up. --block: nothing
@@ -9,9 +9,17 @@
 #   vpn-sync-link down                       everything as it was before `up`. Works without a network, and when nothing is up
 #   vpn-sync-link start on|off               changes --start of what is up, without connecting again
 #   vpn-sync-link boot [block]               what the services run: `block` before there's a network, then the tunnel
+#   vpn-sync-link trust on [--block] [--start]
+#                                            Connect away from Wi-Fi you trust. On stdin the trusted names, a line each, every byte
+#                                            as two hex digits; then the profile to connect with (kept for later when nothing is up)
+#   vpn-sync-link trust off                  no longer
+#   vpn-sync-link network                    the network may be another: connects or disconnects, once on each (`trust` says where)
+#   vpn-sync-link here                       which network this is, for the app; the only one that needs no root and changes nothing:
+#                                            NET<tab>wifi:<name in hex>, wifi: (its name isn't known), other or nothing;
+#                                            VPN<tab>yes|no, another VPN has the way out; AWAY<tab>yes|no, `network` is at work
 #   vpn-sync-link remove                     `down`, and everything it keeps, and its services (and itself, installed by the app)
 #
-# The last line on stdout is UP<tab>nm|wg-quick, DOWN, START<tab>on|off or REMOVED. When it can't, one plain line on stderr, and
+# The last line on stdout is UP<tab>nm|wg-quick, DOWN, START<tab>on|off, TRUST<tab>on|off or REMOVED. When it can't, one plain line on stderr, and
 #   2  not how it's called       11 a server's name wasn't found (try again)     14 it didn't come up, or down
 #   10 the profile is refused    12 this computer can't block                    15 another run of it takes too long
 #                                13 something is missing (WireGuard, wg-quick, resolvconf)
@@ -20,7 +28,8 @@
 # What it keeps, for root only, in /var/lib/vpn-sync-link:
 #   profile    the profile it wrote, names and all        options    block=yes|no and start=yes|no, a line each
 #   found      name<tab>address, as last looked up        trusted    Wi-Fi names, a line each, every byte as two hex digits: a
-#              name can have any byte in it, also a line's end, and so it is only ever compared (nothing writes it yet)
+#              name can have any byte in it, also a line's end, and so it is only ever compared. There while `trust` is on: then
+#              `down` leaves the profile and the options, for the next network
 # For everyone, /run/vpn-sync-link/status, there from `up` to `down`: backend=nm|wg-quick (empty: only the block so far),
 # block=yes|no, start=yes|no, peer=<the server's public key>, since=<seconds since 1970>. The tunnel is up when
 # /sys/class/net/vpnsync is there; its numbers are in /sys/class/net/vpnsync/statistics.
@@ -38,6 +47,7 @@ STATE=/var/lib/vpn-sync-link RUN=/run/vpn-sync-link
 NMFILE=/run/NetworkManager/system-connections/vpn-sync-link.nmconnection
 # (Ubuntu's AppArmor profile lets wg-quick read nowhere else)
 WGFILE=/etc/wireguard/$IF.conf MADE='# Made by VPN Sync, which also removes it'
+DISPATCH=/etc/NetworkManager/dispatcher.d/90-vpn-sync-link          # (where the app puts it; a package has it in /usr/lib)
 UNITS=(vpn-sync-link-block.service vpn-sync-link.service)
 MAX_BYTES=65536 MAX_LINE=4096 MAX_PEERS=8 MAX_LIST=256
 
@@ -45,7 +55,7 @@ say() { printf 'vpn-sync-link: %s\n' "$*" >&2; }
 die() { local code=$1; shift; say "$*"; exit "$code"; }
 have() { command -v "$1" > /dev/null 2>&1; }
 # (no program may hang, or keep the lock when it leaves something running)
-run() { local s=$1; shift; timeout -k 2 "$s" "$@" 9>&- < /dev/null; }
+run() { local s=$1; shift; timeout -k 2 "$s" "$@" 8>&- 9>&- < /dev/null; }
 quiet() { run "$@" > /dev/null 2>&1; }
 
 # MARK: reading a profile
@@ -351,8 +361,10 @@ write_status() {          # write_status BACKEND; for everyone, and without anyt
 	printf 'backend=%s\nblock=%s\nstart=%s\npeer=%s\nsince=%s\n' "$1" "$BLOCK" "$START" "${PUBLIC[0]:-}" "$(date +%s)" > "$RUN/work/status" \
 		&& chmod 644 "$RUN/work/status" && mv -f "$RUN/work/status" "$RUN/status"
 }
+away() { [[ -f $STATE/trusted ]]; }
 forget() {
-	rm -f "$STATE/profile" "$STATE/options" "$STATE/found" "$RUN/status"
+	rm -f "$RUN/status"
+	away || rm -f "$STATE/profile" "$STATE/options" "$STATE/found"
 	quiet 10 find "$RUN/work" -name 'in.*' -mmin +5 -delete          # (from one that was ended; a newer one may be waiting its turn)
 }
 
@@ -361,6 +373,76 @@ starts() {                # starts on|off: the services, when they aren't that w
 	have systemctl || { [[ $1 == off ]]; return; }
 	for u in "${UNITS[@]}"; do [[ -n $(find /etc/systemd/system -name "$u" -path '*.wants/*' 2> /dev/null) ]] && on=yes; done
 	if [[ $1 == on ]]; then quiet 30 systemctl enable "${UNITS[@]}"; elif [[ $on == yes ]]; then quiet 30 systemctl disable "${UNITS[@]}"; fi
+}
+
+# MARK: Wi-Fi that is trusted
+
+# NET: the network that what leaves this computer goes by, under any VPN: wifi:<its name in hex> (wifi: when it isn't known),
+# other (a cable, mobile data), or nothing. Of several at once it's the one with the first route out: a trusted Wi-Fi beside a cable,
+# or one that NetworkManager found to have no internet, isn't it. OTHER: whether another VPN has the way out.
+NET='' OTHER=no
+find_net() {
+	local f d t a list
+	NET='' OTHER=no
+	list=$'\n'$(run 10 nmcli -t -f DEVICE,TYPE device 2> /dev/null)$'\n'
+	kind() { t=''; [[ $list != *$'\n'"$1:"* ]] || { t=${list#*$'\n'"$1:"}; t=${t%%$'\n'*}; }; }
+	vpn() { [[ $t == tun || $t == wireguard || $t == ip-tunnel || $t == vpn ]]; }
+	for f in -4 -6; do
+		while read -r d; do
+			kind "$d"
+			if [[ $d == "$IF" ]] || vpn; then continue; fi
+			NET=other
+			if [[ $t == wifi ]]; then
+				NET=wifi:
+				# (in hex from NetworkManager itself: the name is never in a shell's words)
+				while IFS=: read -r a t f; do
+					if [[ $a == yes && $t == "$d" && ${f,,} =~ ^([0-9a-f]{2}){1,32}$ ]]; then NET+=${f,,}; break; fi
+				done < <(run 10 nmcli -t -f ACTIVE,DEVICE,SSID-HEX device wifi list --rescan no 2> /dev/null)
+			fi
+			break 2
+		done < <(ip -o $f route show default 2> /dev/null | sed -n '/ linkdown/d; s/^default .*dev \([^ ]*\).*/\1/p')
+	done
+	if ! is_there; then
+		for a in 1.1.1.1 2606:4700:4700::1111; do
+			d=$(ip -o route get "$a" 2> /dev/null | sed -n 's/^[^ ].* dev \([^ ]*\).*/\1/p')
+			[[ -n $d ]] || continue
+			kind "$d"; if vpn; then OTHER=yes; fi
+			break
+		done
+	fi
+}
+
+# What to do on a network: connect, disconnect or nothing. A Wi-Fi whose name isn't known isn't a trusted one; what blocks the
+# internet without the VPN stays on a trusted one too; another VPN isn't pushed out. (The apps' own is awayDecision in
+# …/link/Away.kt; LinuxLinkTest compares the two.)
+decide() {                # decide NET NAMES BLOCK OTHER
+	if [[ -z $1 ]]; then echo nothing
+	elif [[ $1 == wifi:?* && $'\n'$2$'\n' == *$'\n'"${1#wifi:}"$'\n'* ]]; then if [[ $3 == yes ]]; then echo nothing; else echo disconnect; fi
+	elif [[ $4 == yes ]]; then echo nothing
+	else echo connect; fi
+}
+
+# It acts once on each network: who presses Connect or Disconnect there has the last word until the network is another.
+acted() { if [[ -n $NET ]]; then printf '%s\n' "$NET" > "$RUN/work/acted"; fi; }
+pressed() { if away && nm_runs; then find_net; acted; fi; }
+at_work() { (umask 022; : > "$RUN/away"); }          # (the app sees by it that this is done here, also after a restart)
+
+look() {
+	local last='' what
+	away && [[ -f $STATE/profile ]] && nm_runs || return 0
+	at_work
+	find_net
+	[[ ! -f $RUN/work/acted ]] || IFS= read -r last < "$RUN/work/acted"
+	[[ -n $NET && $NET != "$last" ]] || return 0
+	read_options
+	what=$(decide "$NET" "$(cat "$STATE/trusted")" "$BLOCK" "$OTHER")
+	# (blocked, but the tunnel is gone: on a trusted Wi-Fi too there would be no internet)
+	if [[ $what == nothing && $BLOCK == yes && -f $RUN/status ]] && ! is_there; then what=connect; fi
+	case $what in
+	connect) is_there || (read_profile "$STATE/profile"; connect network) || return ;;
+	disconnect) [[ ! -f $RUN/status ]] && ! is_there || take_down || return 14 ;;
+	esac
+	acted
 }
 
 # MARK: the commands
@@ -390,7 +472,7 @@ replace() {               # replace HOW BACKEND PROFILE: the tunnel in place of 
 	"$1" && tunnel_came && write_status "$2"
 }
 
-# What `up` and `boot` share, from a profile that was read. $1: up or boot
+# What `up`, `boot` and `network` share, from a profile that was read. $1: which of them
 connect() {
 	local how was=no backend kept
 	if nm_runs; then backend="nm" how=nm_up; else
@@ -416,14 +498,14 @@ connect() {
 		SAID=$(grep -v '^\[#\]' <(printf '%s\n' "$SAID") | tr '\n' ' ' | tr -cd ' -~'); SAID=${SAID% }          # (without wg-quick's list of what it does)
 		tunnel_down
 		# (a block that was there before stays, until `down`. At the start it's what the person asked for, and it's tried again)
-		if [[ $1 == up ]]; then
+		if [[ $1 != boot ]]; then
 			forget; starts off
 			if [[ $was == yes ]]; then BLOCK=yes START=no; write_status ''; else block_off; fi
 		fi
 		die 14 "the tunnel didn't come up${SAID:+ (${SAID:0:300})}"
 	fi
 	[[ $BLOCK == yes ]] || block_off || say "the block from before couldn't be taken away"
-	if [[ $1 == up ]]; then
+	if [[ $1 != boot ]]; then
 		if [[ $START == yes ]]; then starts on || say "it can't be set to connect when this computer starts"; else starts off; fi
 	fi
 	printf 'UP\t%s\n' $backend
@@ -438,16 +520,66 @@ up() {
 	read_profile "$IN"
 	lock
 	connect up
+	pressed
 }
 
-down() {
+take_down() {
 	local bad=0
-	lock
 	tunnel_down || bad=1
 	starts off
 	forget
 	block_off || bad=1
-	((bad == 0)) || die 14 "something of the tunnel or the block is still there"
+	return $bad
+}
+down() {
+	lock
+	take_down || die 14 "something of the tunnel or the block is still there"
+	pressed
+}
+
+trust() {
+	local how=$1 l names='' n=0 kept=''
+	shift
+	if [[ $how == off ]]; then
+		(($# == 0)) || usage
+		lock
+		rm -f "$STATE/trusted" "$RUN/away" "$RUN/work/acted"
+		[[ -f $RUN/status ]] || is_there || forget
+		return
+	fi
+	while (($# > 0)); do case $1 in --block) BLOCK=yes ;; --start) START=yes ;; *) usage ;; esac; shift; done
+	IN=$(mktemp "$RUN/work/in.XXXXXX") || die 14 "its folders can't be written to"
+	trap 'rm -f "$IN" "$IN.profile"' EXIT
+	timeout 20 head -c $((2 * MAX_BYTES)) > "$IN" || refuse "it didn't come"
+	while IFS= read -r l && [[ $l =~ ^([0-9a-f]{2}){1,32}$ ]]; do
+		names+=$l$'\n'; n=$((n + 1))
+		((n <= MAX_LIST)) || die 10 "too many Wi-Fi names"
+	done < "$IN"
+	tail -n +$((n + 1)) "$IN" > "$IN.profile"
+	# (what comes after the names is a profile, or it's refused)
+	if [[ -s $IN.profile ]]; then read_profile "$IN.profile"; kept=$(write_profile ''); fi
+	lock
+	printf '%s' "$names" > "$STATE/trusted.new" && mv -f "$STATE/trusted.new" "$STATE/trusted" || die 14 "nothing can be written to $STATE"
+	if [[ -n $kept && ! -f $RUN/status ]] && ! is_there; then
+		printf '%s\n' "$kept" > "$STATE/profile.new" && mv -f "$STATE/profile.new" "$STATE/profile" && write_options || die 14 "nothing can be written to $STATE"
+	fi
+	rm -f "$RUN/work/acted"
+	at_work
+}
+
+network() {
+	local tries=0 code
+	while :; do
+		lock; look; code=$?
+		away || [[ -f $STATE/profile || -f $RUN/status ]] || { rmdir "$STATE" 2> /dev/null && rm -rf -- "$RUN"; }          # (`remove` was faster)
+		exec 9>&-
+		[[ $code == 11 || $code == 14 ]] || return $code
+		# A name that isn't found yet (a hotel's page to agree to first), or a network that is only just coming: again and again.
+		# One waits for that and is enough: it acts on whatever network there is by then
+		((tries > 0)) || { exec 8> "$RUN/again" && flock -n 8 || return $code; }
+		tries=$((tries + 1)); sleep $((tries < 6 ? 10 : 30)) 8>&-
+		away || return 0
+	done
 }
 
 start() {
@@ -463,6 +595,8 @@ boot() {
 	lock
 	read_options
 	if [[ ! -f $STATE/profile || $START != yes ]]; then is_there || forget; return 0; fi
+	# (which network it is decides then, and NetworkManager says when there is one. With the block it connects on any)
+	if away && [[ $BLOCK == no ]] && nm_runs; then look; return; fi
 	if [[ ${1:-} == block ]]; then
 		[[ $BLOCK == no ]] || { block_on && write_status ''; } || die 12 "this computer can't block the internet without the VPN"
 		return 0
@@ -478,6 +612,7 @@ remove() {
 	# (what a package brought is the package's to remove; what the app installed itself, from the .tar.gz, goes too)
 	local u; for u in "${UNITS[@]}"; do rm -f "/etc/systemd/system/$u"; done
 	if [[ -e /usr/lib/vpn-sync-link/from-archive ]]; then
+		rm -f "$DISPATCH"; have nmcli || rmdir "${DISPATCH%/*}" "${DISPATCH%/*/*}" 2> /dev/null          # (made for it)
 		rm -f /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/lib/vpn-sync-link/from-archive /usr/lib/vpn-sync-link/vpn-sync-link
 		rmdir /usr/lib/vpn-sync-link 2> /dev/null
 	fi
@@ -485,7 +620,7 @@ remove() {
 	echo REMOVED
 }
 
-usage() { die 2 "up [--block] [--start] | down | start on|off | boot [block] | remove"; }
+usage() { die 2 "up [--block] [--start] | down | start on|off | boot [block] | trust on [--block] [--start] | trust off | network | here | remove"; }
 
 c=${1:-}; [[ $# -eq 0 ]] || shift
 case $c:$#:${1:-} in
@@ -493,6 +628,10 @@ up:*) prepare; up "$@" ;;
 down:0:) prepare; down; echo DOWN ;;
 start:1:on|start:1:off) prepare; start "$1" ;;
 boot:0:|boot:1:block) prepare; boot "$@" ;;
+trust:*:on|trust:*:off) prepare; trust "$@"; printf 'TRUST\t%s\n' "$1" ;;
+network:0:) if away; then prepare; network; fi ;;
+here:0:) nm_runs || die 13 "NetworkManager isn't here"
+	find_net; printf 'NET\t%s\nVPN\t%s\nAWAY\t%s\n' "$NET" "$OTHER" "$([[ -e $RUN/away ]] && echo yes || echo no)" ;;
 remove:0:) prepare; remove ;;
 *) usage ;;
 esac

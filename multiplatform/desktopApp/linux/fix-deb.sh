@@ -3,7 +3,8 @@
 # `set -e`: on a system without a menu folder (/etc/xdg/menus: servers, WSL, minimal installs) they fail, and so
 # does the install, leaving the package half set up (and then its removal fails the same way). The menu entry is
 # a nicety: here those commands may fail without stopping the rest.
-# And it puts in what connects this computer (link/: the helper that runs as root, who may run it, its two services),
+# And it puts in what connects this computer (link/: the helper that runs as root, who may run it, its two services, what
+# NetworkManager tells it),
 # recommends what that needs, and has the removal of the package take down the connection and forget it (an upgrade
 # leaves it). Rewrites the .deb in place (packageDeb's doLast).
 #   fix-deb.sh <file.deb>
@@ -23,8 +24,9 @@ done
 [ $changed = 1 ] || { echo "fix-deb: no menu commands found in the scripts; jpackage's scripts changed?" >&2; exit 1; }
 
 link=$(cd "$(dirname "$0")" && pwd)/link
-(umask 022; mkdir -p "$tmp/p/usr/lib/vpn-sync-link" "$tmp/p/usr/share/polkit-1/actions" "$tmp/p/usr/lib/systemd/system")
+(umask 022; mkdir -p "$tmp/p/usr/lib/vpn-sync-link" "$tmp/p/usr/share/polkit-1/actions" "$tmp/p/usr/lib/systemd/system" "$tmp/p/usr/lib/NetworkManager/dispatcher.d")
 install -m 755 "$link/vpn-sync-link" "$tmp/p/usr/lib/vpn-sync-link/"
+install -m 755 "$link/90-vpn-sync-link" "$tmp/p/usr/lib/NetworkManager/dispatcher.d/"
 install -m 644 "$link/local.vpnsync.link.policy" "$tmp/p/usr/share/polkit-1/actions/"
 install -m 644 "$link/vpn-sync-link.service" "$link/vpn-sync-link-block.service" "$tmp/p/usr/lib/systemd/system/"
 
@@ -46,7 +48,8 @@ add postinst <<'S'
 if [ "$1" = configure ]; then
     # (the app had installed it itself, from the .tar.gz: it's the package's now)
     if [ -e /usr/lib/vpn-sync-link/from-archive ]; then
-        rm -f /usr/lib/vpn-sync-link/from-archive /etc/systemd/system/vpn-sync-link.service /etc/systemd/system/vpn-sync-link-block.service
+        rm -f /usr/lib/vpn-sync-link/from-archive /etc/systemd/system/vpn-sync-link.service /etc/systemd/system/vpn-sync-link-block.service \
+            /etc/NetworkManager/dispatcher.d/90-vpn-sync-link
         if [ -d /run/systemd/system ]; then
             systemctl daemon-reload || true
             for u in vpn-sync-link.service vpn-sync-link-block.service; do

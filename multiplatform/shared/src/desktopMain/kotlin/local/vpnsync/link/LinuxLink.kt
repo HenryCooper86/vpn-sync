@@ -19,12 +19,25 @@ class LinuxPaths(root: File = File("/")) {
     val fromArchive = File(folder, "from-archive")
     val policy = File(root, "usr/share/polkit-1/actions/local.vpnsync.link.policy")
     val units = File(root, "etc/systemd/system")
+    /** What NetworkManager runs when the network is another (a package has it in /usr/lib/NetworkManager). */
+    val dispatcher = File(root, "etc/NetworkManager/dispatcher.d/90-vpn-sync-link")
+    val networkManager = File(root, "run/NetworkManager")
     val tunnel = File(root, "sys/class/net/vpnsync")
     val status = File(root, "run/vpn-sync-link/status")
 }
 
 /** What /run/vpn-sync-link/status says, there from `up` to `down`. */
 data class HelperStatus(val block: Boolean, val peer: String, val since: Long?)
+
+/** Which network this computer is on, as the helper sees it. */
+data class Here(
+    /** A Wi-Fi's name in hex, as it's kept and compared: it can have any byte in it. */
+    val net: Net,
+    /** Another VPN has the way out. */
+    val anotherVpn: Boolean,
+    /** The helper connects and disconnects by itself when the network is another. */
+    val atWork: Boolean,
+)
 
 /**
  * This computer's tunnel on Linux: the helper `vpn-sync-link` (desktopApp/linux/link), run with pkexec, does what needs
@@ -36,6 +49,8 @@ class LinuxLink(
     val paths: LinuxPaths = LinuxPaths(),
     /** What runs a command as root; the tests put a script of their own here. */
     private val pkexec: List<String> = listOf("pkexec"),
+    /** What runs the helper as the person themself, for what needs no root: nothing, or the tests' script. */
+    private val plain: List<String> = emptyList(),
     /** The helper's files as this copy of the app carries them, to install and compare with. */
     private val bundled: (String) -> ByteArray? = { LinuxLink::class.java.getResourceAsStream("/linux-link/$it")?.use { s -> s.readBytes() } },
     private val now: () -> Long = System::currentTimeMillis,
@@ -85,11 +100,12 @@ class LinuxLink(
             if (!text.endsWith("\n") || "\n$END\n" in text) return null
             out.append("cat > \"\$d/$name\" <<'$END'\n").append(text).append("$END\n")
         }
-        out.append("mkdir -p /usr/lib/vpn-sync-link /usr/share/polkit-1/actions /etc/systemd/system\n")
+        out.append("mkdir -p /usr/lib/vpn-sync-link /usr/share/polkit-1/actions /etc/systemd/system /etc/NetworkManager/dispatcher.d\n")
         out.append(": > /usr/lib/vpn-sync-link/from-archive\n")
         out.append("install -m 755 \"\$d/vpn-sync-link\" /usr/lib/vpn-sync-link/vpn-sync-link\n")
         out.append("install -m 644 \"\$d/local.vpnsync.link.policy\" /usr/share/polkit-1/actions/\n")
         out.append("install -m 644 \"\$d/vpn-sync-link.service\" \"\$d/vpn-sync-link-block.service\" /etc/systemd/system/\n")
+        out.append("install -m 755 \"\$d/90-vpn-sync-link\" /etc/NetworkManager/dispatcher.d/90-vpn-sync-link\n")
         out.append("! command -v systemctl > /dev/null || systemctl daemon-reload || true\n")
         return out.toString()
     }
@@ -102,7 +118,8 @@ class LinuxLink(
         held = true          // (from here on there may be something to take down, also if the app ends meanwhile)
         val r = run(args, profile)
         seen()
-        if (r.code == 0) return
+        if (r.code == 0) { given = Given(profile, options); return }
+        if (given == null) given = Given("", options)          // (it may have this one now, or the one from before)
         if (r.code == DISMISSED) { held = was; throw LinkFailed(LinkFailed.Why.Dismissed) }
         if (!isUp() && status() == null) held = false
         if (r.code == NAME_NOT_FOUND) throw LinkFailed(LinkFailed.Why.NoName)
@@ -121,6 +138,9 @@ class LinuxLink(
         throw LinkFailed(LinkFailed.Why.Other, sentence = tr("It couldn't be disconnected. (%@)", r.said.ifEmpty { "${r.code}" }))
     }
 
+    /** (The helper takes the status away with the tunnel; one that went by itself leaves it.) */
+    override fun ended(): Boolean = (!isUp() && status() == null).also { if (it) held = false }
+
     /** The tunnel went by itself (the computer is shutting down or asleep): connecting at the start stays set. */
     override suspend fun lost() {}
 
@@ -134,6 +154,48 @@ class LinuxLink(
         if (r.code == DISMISSED) throw LinkFailed(LinkFailed.Why.Dismissed)
         if (r.code != 0) throw LinkFailed(LinkFailed.Why.Other, sentence = sentence(r))
     }
+
+    // MARK: Wi-Fi that is trusted
+
+    private data class Given(val profile: String, val options: LinkOptions)
+    /** What the helper has to connect with by itself, as far as this run of the app knows: null when it did nothing yet. */
+    private var given: Given? = null
+    /** Whether the helper was given something else than [profile] to connect with. */
+    fun outdated(profile: String, options: LinkOptions): Boolean = given != Given(profile, options)
+
+    /**
+     * The helper connects on every network but the Wi-Fi of these [names] (in hex), with [profile] when nothing is up, and
+     * disconnects on those; also with the app closed. Nothing is connected by this itself. Throws [LinkFailed].
+     */
+    suspend fun trust(names: List<String>, profile: String, options: LinkOptions) {
+        val args = buildList { add(paths.helper.path); add("trust"); add("on"); if (options.block) add("--block"); if (options.atStart) add("--start") }
+        asked(run(args, names.joinToString("") { "$it\n" } + profile))
+        given = Given(profile, options)
+    }
+
+    suspend fun trustNothing() = asked(run(listOf(paths.helper.path, "trust", "off")))
+
+    private fun asked(r: Ran) {
+        if (r.code == DISMISSED) throw LinkFailed(LinkFailed.Why.Dismissed)
+        if (r.code != 0) throw LinkFailed(LinkFailed.Why.Other, sentence = sentence(r))
+    }
+
+    /** Which network this is, asked without root; null when it can't be known, as without NetworkManager. */
+    suspend fun here(): Here? = withContext(io) {
+        val p = try { ProcessBuilder(plain + paths.helper.path + "here").redirectError(ProcessBuilder.Redirect.DISCARD).start() } catch (_: IOException) { return@withContext null }
+        val said = try { p.outputStream.close(); p.inputStream.bufferedReader().readText() } catch (_: IOException) { "" }
+        if (!p.waitFor(30, TimeUnit.SECONDS)) { p.destroy(); return@withContext null }
+        if (p.exitValue() != 0) return@withContext null
+        val v = said.lines().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        val net = v["NET"] ?: return@withContext null
+        Here(
+            when { net.startsWith("wifi:") -> Net.Wifi(net.removePrefix("wifi:").ifEmpty { null }); net.isEmpty() -> Net.None; else -> Net.Other },
+            anotherVpn = v["VPN"] == "yes", atWork = v["AWAY"] == "yes",
+        )
+    }
+
+    /** Whether NetworkManager may be here: without it nobody tells the helper that the network is another. */
+    fun networkManager(): Boolean = paths.networkManager.isDirectory
 
     /** Stop Using the VPN on This Computer, on a copy from the .tar.gz: what was installed from here goes again. */
     suspend fun removeInstalled() {
@@ -231,6 +293,7 @@ class LinuxLink(
             "local.vpnsync.link.policy" to { p -> p.policy },
             "vpn-sync-link.service" to { p -> File(p.units, "vpn-sync-link.service") },
             "vpn-sync-link-block.service" to { p -> File(p.units, "vpn-sync-link-block.service") },
+            "90-vpn-sync-link" to { p -> p.dispatcher },
         )
     }
 }
