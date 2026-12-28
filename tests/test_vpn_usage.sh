@@ -284,7 +284,8 @@ only() { $U report | grep -E '^(PLACES|PPLACES|INUSE)	' | paste -sd'|'; }
 wg 0 0; status 0 0 $'END\n'; fresh; ok "no limit on places" "$($U places phone),$(only)" "places at once for phone: no limit,"
 $U places phone 2 >/dev/null; ok "alerts unless said" "$(only)" "PLACES	phone	2	alert"
 ok "with a pause" "$($U places phone 3 --action pause),$(only)" "places at once for phone: at most 3, pauses,PLACES	phone	3	pause"
-$U places phone 20 >/dev/null; ok "set again without saying: it alerts" "$(only)" "PLACES	phone	20	alert"
+ok "another number without saying: it goes on pausing" "$($U places phone 20),$(only)" "places at once for phone: at most 20, pauses,PLACES	phone	20	pause"
+$U places phone 20 --action alert >/dev/null; $U places phone 19 >/dev/null; ok "  or telling" "$(only)" "PLACES	phone	19	alert"; $U places phone 20 --action pause >/dev/null; $U places phone none >/dev/null; $U places phone 20 >/dev/null; ok "  and one that was removed is new: it alerts" "$(only)" "PLACES	phone	20	alert"
 for bad in 0 21 -1 02 1.5 x "" " " "2 3" --clear; do ok "refuses '$bad' places" "$(rc $U places phone "$bad"),$(only)" "64,PLACES	phone	20	alert"; done
 ok "and words it doesn't know" "$(rc $U places phone 2 --action stop),$(rc $U places phone 2 --action),$(rc $U places phone 2 pause),$(rc $U places phone 2 --action pause x),$(rc $U places phone none x)" 64,64,64,64,64
 ok "nor devices that aren't here" "$(rc $U places nobody 2),$(rc $U places 'a b' 2),$(rc $U places)" 66,64,64
@@ -296,7 +297,8 @@ sed -i "s/^AT.*/AT	$(($(date +%s) - 181))/" $R; ok "a count from over 3 minutes 
 rm $R; ok "nor does none" "$(only),$(exits)" ",report 0, show 0"
 $U person phone Ann >/dev/null; $U person-places Ann 4 --action pause >/dev/null; ok "a person's devices" "$(only)" "PPLACES	Ann	4	pause"
 ok "in the table too" "$($U show | grep -c '^Ann: .*; at most 4 devices at once (pauses); phone$')" 1
-$U person-places Ann 5 >/dev/null; ok "alerts unless said" "$(only)" "PPLACES	Ann	5	alert"
+$U person-places Ann 5 >/dev/null; ok "another number: it goes on pausing" "$(only)" "PPLACES	Ann	5	pause"; $U person-places Ann 5 --action alert >/dev/null; ok "until it's said" "$(only)" "PPLACES	Ann	5	alert"
+$U person-places Ann none >/dev/null; $U person-places Ann 5 >/dev/null; ok "a new one alerts" "$(only)" "PPLACES	Ann	5	alert"
 ok "what it can't take" "$(rc $U person-places Bob 2),$(rc $U person-places Ann 21),$(rc $U person-places Ann),$(rc $U person-places Ann none --action pause)" 66,64,64,64
 $U person-places Ann none >/dev/null; ok "none" "$(only)" ""
 $U places phone 2 >/dev/null; $U person-places Ann 2 >/dev/null; $U forget phone >/dev/null; ok "forget drops both" "$(only)$(cat $D/places.tsv $D/pplaces.tsv)" ""
@@ -377,7 +379,7 @@ look "2026-03-05 12:00" "$three 3"; at "2026-03-01 12:00"; ok "a clock that was 
 # at once when the limit allows it
 again; $U places phone 1 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; $U places phone 2 --action pause >/dev/null; ok "a higher limit that's still too low" "$(paused phone)" places
 $U places phone 3 --action pause >/dev/null; ok "raised to the count: back at once" "$(paused phone)" ""
-$U places phone 2 --action pause >/dev/null; ok "and a lower one takes effect at once, the first of the day again" "$(paused phone),$(held phone)" places,3/2/1; $U places phone 2 >/dev/null; ok "only telling: back" "$(paused phone)" ""
+$U places phone 2 --action pause >/dev/null; ok "and a lower one takes effect at once, the first of the day again" "$(paused phone),$(held phone)" places,3/2/1; $U places phone 1 >/dev/null; ok "another number that's too low, nothing said of the action: still paused" "$(paused phone)" places; $U places phone 2 --action alert >/dev/null; ok "only telling: back" "$(paused phone)" ""
 $U places phone 2 --action pause >/dev/null; $U places phone none >/dev/null; ok "no limit: back" "$(paused phone)" ""
 again; $U places phone 2 --action pause >/dev/null; look "2026-03-02 12:00" "$three 3"; look "2026-03-02 12:05" "DEV phone 4 a,b,c,d 4"; $U places phone 3 --action pause >/dev/null; ok "in use from more since: raised to what it was isn't enough" "$(paused phone),$(held phone)" places,4/3/1
 # resumed by hand

@@ -80,7 +80,7 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 | Android TV | 设备页面 → **管理此设备…** → **同时使用的地方** | **管理此服务器…** → **人员** → 该人员 → **同时使用的设备…** |
 | 命令 | `vpn-sync places <server> <device> [N \| none] [--action alert\|pause]` | `vpn-sync person <server> places <person> N \| none [--action alert\|pause]` |
 
-`vpn-sync places <server> <device>` 不带数字时，会说出现在的设置，以及它正在几个地方使用。
+`vpn-sync places <server> <device>` 不带数字时，会说出现在的设置，以及它正在几个地方使用。不写 `--action` 时，只改数字，超出时的处理方式保持原样；新设的上限只提醒你。
 
 超出上限时，可以只提醒你（**只提醒我**，默认），或者暂停（**暂停它**；对人员是**暂停这些设备**，会暂停此人的全部设备）：
 

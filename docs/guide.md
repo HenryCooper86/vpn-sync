@@ -178,7 +178,8 @@ Where to set it:
 | Android TV | the device's page → **Manage This Device…** → **Places at once** | **Manage This Server…** → **People** → the person → **Devices at Once…** |
 | Command | `vpn-sync places <server> <device> [N \| none] [--action alert\|pause]` | `vpn-sync person <server> places <person> N \| none [--action alert\|pause]` |
 
-`vpn-sync places <server> <device>` without a number says what is set and how many places it's in use from now.
+`vpn-sync places <server> <device>` without a number says what is set and how many places it's in use from now. Without
+`--action`, another number leaves what happens as it was; a new limit only tells you.
 
 When there are more, it either only tells you (**Only tell me**, the default) or pauses (**Pause it**, or for a person
 **Pause their devices**, which pauses all of them):

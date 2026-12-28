@@ -300,14 +300,15 @@
 #                                         (1 is Monday; 22:00-06:00 runs past midnight)
 #   vpn-sync places <server> <device> [N | none] [--action alert|pause]
 #                                         from how many places at the same time it may be in use, 1 to 20 (a place
-#                                         is a network): alert unless said; no N: what is set, and how many now
+#                                         is a network). --action left out: as it was, or alert for a new limit; no N:
+#                                         what is set, and how many now
 #   vpn-sync person <server> [list]       who has which devices, and their data together
 #   vpn-sync person <server> set <device> <person | none>
 #   vpn-sync person <server> limit <person> [--daily SIZE] [--monthly SIZE] [--action alert|pause] | --clear
 #   vpn-sync person <server> expire <person> <yyyy-mm-dd | 30d | never>
 #   vpn-sync person <server> pause|resume <person>          all of their devices
 #   vpn-sync person <server> places <person> N | none [--action alert|pause]
-#                                         how many of their devices may be in use at the same time
+#                                         how many of their devices may be in use at the same time; --action as above
 #
 # The last 24 hours (recorded on the server every minute, kept 7 days):
 #   vpn-sync report <server> [device] [--hours N]
@@ -11225,7 +11226,7 @@ menu_device() {
 	E "Internet hours…" "when it has internet" 'hours "$SRV" "$DEV"; arg HOURS "When it has internet, like 1-5 07:00-22:00;6-7 08:00-23:30 (1 is Monday), or always"'
 	E "Speed cap…" "its top speed on OpenVPN and WireGuard" 'cap "$SRV" "$DEV"; opt --down MBIT "The most it downloads, in Mbit/s. 0: no cap. Empty: as it is"; opt --up MBIT "The most it uploads, in Mbit/s. 0: no cap. Empty: as it is"'
 	E "Remove its speed cap" "" 'cap "$SRV" "$DEV" --clear'
-	E "Places at once…" "from how many places it may be in use at the same time" 'places "$SRV" "$DEV"; arg N "At most how many places, 1 to 20? none: no limit"; optpick --action "When there are more:" alert pause'
+	E "Places at once…" "from how many places it may be in use at the same time" 'places "$SRV" "$DEV"; arg N "At most how many places, 1 to 20?"; lit --action; pick "When there are more:" alert pause'
 	E "Remove its limit of places" "" 'places "$SRV" "$DEV" none'
 	E "The last 24 hours" "connects, drops and why" 'report "$SRV" "$DEV"; opt --hours N "How many hours back, up to 168? Empty: 24"'
 	E "Its trends" "this month against the last one, the busiest day, each month, and where this one is heading" 'trends "$SRV" "$DEV"'
@@ -11273,7 +11274,7 @@ menu_people() {
 	E "A last day for a person…" "" 'person "$SRV" expire; arg PERSON "The person"; arg DAY "Their last day with internet: a date like 2027-01-31, 30d, or never"'
 	E "Pause a person…" "all of their devices" 'person "$SRV" pause; arg PERSON "The person"'
 	E "Resume a person…" "" 'person "$SRV" resume; arg PERSON "The person"'
-	E "Devices at once for a person…" "how many of their devices may be in use at the same time" 'person "$SRV" places; arg PERSON "The person"; arg N "At most how many devices, 1 to 20? none: no limit"; optpick --action "When there are more:" alert pause'
+	E "Devices at once for a person…" "how many of their devices may be in use at the same time" 'person "$SRV" places; arg PERSON "The person"; arg N "At most how many devices, 1 to 20?"; lit --action; pick "When there are more:" alert pause'
 	E "Remove their limit of devices at once…" "" 'person "$SRV" places; arg PERSON "The person"; lit none'
 }
 
@@ -11710,12 +11711,12 @@ tui_zh() {
 	'Remove its speed cap') REPLY='移除它的限速' ;;
 	'Places at once…') REPLY='同时使用的地点数…' ;;
 	'from how many places it may be in use at the same time') REPLY='最多可以同时在几个地方使用' ;;
-	'At most how many places, 1 to 20? none: no limit') REPLY='最多几个地点，1 到 20？none：不限' ;;
+	'At most how many places, 1 to 20?') REPLY='最多几个地点，1 到 20？' ;;
 	'When there are more:') REPLY='超过时：' ;;
 	'Remove its limit of places') REPLY='移除它的地点数限制' ;;
 	'Devices at once for a person…') REPLY='某人同时使用的设备数…' ;;
 	'how many of their devices may be in use at the same time') REPLY='这个人最多可以有几台设备同时在使用' ;;
-	'At most how many devices, 1 to 20? none: no limit') REPLY='最多几台设备，1 到 20？none：不限' ;;
+	'At most how many devices, 1 to 20?') REPLY='最多几台设备，1 到 20？' ;;
 	'Remove their limit of devices at once…') REPLY='移除某人同时使用设备数的限制…' ;;
 	'The last 24 hours') REPLY='最近 24 小时' ;;
 	'connects, drops and why') REPLY='连接、掉线及原因' ;;

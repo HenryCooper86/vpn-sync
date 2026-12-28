@@ -24,12 +24,13 @@
 #                                     its top speed on WireGuard and OpenVPN (0.1 to 10000, 0: none;
 #                                     an option left out keeps its value). Not on Reality or add-ons
 #   vpn-usage places <name> <1..20> [--action alert|pause] | none
-#                                     from how many places at the same time it may be in use (alert unless said): a place
-#                                     is a network, so people behind one router are one. vpn-report counts them, which
-#                                     takes 10 to 40 minutes to be sure. Without a number: what is set, and how many now.
-#                                     A pause for it lasts an hour at the earliest, the second of a day until midnight, and
-#                                     while the device is still connected from too many places. Resumed by hand: not again
-#                                     that day. Setting or removing the limit starts the day's count of pauses again
+#                                     from how many places at the same time it may be in use (--action left out: as it was;
+#                                     alert for a new limit): a place is a network, so people behind one router are one.
+#                                     vpn-report counts them, which takes 10 to 40 minutes to be sure. Without a number:
+#                                     what is set, and how many now. A pause for it lasts an hour at the earliest, the
+#                                     second of a day until midnight, and while the device is still connected from
+#                                     too many places. Resumed by hand: not again that day. Setting or removing the limit
+#                                     starts the day's count of pauses again
 #   vpn-usage label <name> <text> | --clear      what people call the device
 #   vpn-usage pause <name> [--until-next-month]
 #                                     block the device's traffic (nothing is revoked); --until-next-month:
@@ -45,7 +46,8 @@
 #                                     of them, and the earlier of a device's and its person's last day
 #                                     counts (--tz as above)
 #   vpn-usage person-places <person> <1..20> [--action alert|pause] | none
-#                                     how many of their devices may be in use at the same time (one in two places is two)
+#                                     how many of their devices may be in use at the same time (one in two places is two;
+#                                     --action as for places)
 #   vpn-usage person-pause <person>   pause all their devices
 #   vpn-usage person-resume <person>  unblock those that were paused with them, as resume does
 #   vpn-usage forget <name>           drop everything kept for a removed device; a person without
@@ -1094,9 +1096,10 @@ parse_limit() {
 	done
 	(( daily > 0 || monthly > 0 )) || { echo "give --daily and/or --monthly (or --clear)" >&2; exit 64; }
 }
-# parse_places N|none [--action alert|pause]: sets max ("" for none) and action
+# parse_places CURRENT N|none [--action alert|pause]: sets max ("" for none) and action, which stays the CURRENT one unless
+# it's said ("": there's no limit yet, and a new one only alerts)
 parse_places() {
-	max="${1:-}" action=alert
+	action="${1:-alert}" max="${2:-}"; shift
 	if [[ "$max" == none && $# -eq 1 ]]; then max=""; return 0; fi
 	[[ "$max" =~ ^([1-9]|1[0-9]|20)$ ]] || { echo "give a number from 1 to 20, or none" >&2; exit 64; }
 	[[ $# -gt 1 ]] || return 0
@@ -1451,7 +1454,7 @@ case "$cmd" in
 			else echo "places at once for $name: no limit$now"; fi
 			exit 0
 		fi
-		parse_places "$@"
+		parse_places "$(get "$PLACES" "$name" 3)" "$@"
 		if [[ -z "$max" ]]; then
 			[[ -z "$(get "$PLACES" "$name")" ]] || log_event "$name may be in use from any number of places now"
 			set_line "$PLACES" "$name" ""; what="no limit"
@@ -1463,7 +1466,7 @@ case "$cmd" in
 		;;
 	person-places)
 		need_person "${1:-}"; shift
-		parse_places "$@"
+		parse_places "$(get "$PPLACES" "$person" 3)" "$@"
 		if [[ -z "$max" ]]; then
 			set_line "$PPLACES" "$person" ""; what="no limit"
 		else

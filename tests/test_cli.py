@@ -4396,6 +4396,7 @@ class Devices(Calls):
         # with no number: what the server says, and nothing else
         self.ssh([["vpn-usage places tv$", 0, "places at once for tv: at most 2, pauses; in use from 3 places now (198.51.100.0/24,192.0.2.0/24)\n"]])
         rc, out = self.run_cli("places", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("in use from 3 places now (198.51.100.0/24,192.0.2.0/24)\n"), out)
+        # (a number alone goes as it is: vpn-usage keeps what the limit did)
         for args, want in ((("2",), ["2"]), (("3", "--action", "pause"), ["3", "--action", "pause"]), (("none",), ["none"])):
             self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("person", "tokyo", "places", NASTY, *args); self.assertEqual(rc, 0, out)
             self.assertEqual(self.words(self.cmds("vpn-usage person-places")[0], "vpn-usage"), ["person-places", NASTY] + want)
@@ -5845,6 +5846,20 @@ class Menus(CLI_):
             self.assertIn("$ vpn-sync ports set tokyo wireguard 51821 --no-snapshot\n", t.expect("any key goes back"))
         finally: t.close()
 
+    def test_a_limit_of_places_always_says_what_happens(self):
+        """What happens when there are more is asked and sent each time, and removing the limit is an entry of its own."""
+        self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.9")
+        os.makedirs(self.home + "/Desktop/tokyo-203.0.113.9/WireGuard"); self.put(self.home + "/Desktop/tokyo-203.0.113.9/WireGuard/phone.conf", "")
+        self.ssh([["vpn-usage", 0, "OK\n"], ["vpn-status", 0, "SNAPSHOT\t1\nPORT\topenvpn\ttcp\t443\nEND\n"]])
+        t = Term(self)
+        try:
+            t.expect("q quit"); t.keys("enter"); t.expect("q quit"); t.keys("/", "d", "e", "v", "i", "enter", "enter"); t.expect("q quit"); t.keys("enter"); t.expect("q quit")
+            t.keys("/", "p", "l", "a", "c", "e", "s", " ", "a", "t", "enter", "enter"); self.assertIn(" At most how many places, 1 to 20?\n", t.expect("esc leave it"))
+            t.keys("3", "enter"); pick = t.expect("esc leave it"); self.assertIn("  ▸ alert \n", pick); self.assertIn("    pause\n", pick); self.assertNotIn("(as it is)", pick)
+            t.keys("down", "enter"); self.assertIn("$ vpn-sync places tokyo phone 3 --action pause\n", t.expect("any key goes back"))
+            self.assertIn("vpn-usage places phone 3 --action pause", " ".join(self.log("ssh")))
+        finally: t.close()
+
     def test_history_has_what_was_typed_and_no_more(self):
         """A command that runs others inside itself is one line of the history: the one that was typed."""
         self.server("tokyo", region="ap-northeast-1")
@@ -5965,6 +5980,9 @@ class Taken(CLI_):
                 lines.add(tuple(words))
             for words in sorted(lines): self.taken(list(words), where); ran += 1
         self.assertEqual(self.refused, [], "\n" + "\n".join(self.refused)); self.assertGreater(ran, 180)
+        plan = [l.split("\t")[1] for l in out.splitlines()]
+        for cmd in ("vpn-sync places SERVER DEVICE <N> --action alert|pause", "vpn-sync places SERVER DEVICE none", "vpn-sync person SERVER places <PERSON> <N> --action alert|pause", "vpn-sync person SERVER places <PERSON> none"):
+            self.assertIn(cmd, plan)
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
