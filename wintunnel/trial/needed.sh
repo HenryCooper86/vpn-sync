@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 rc=0
+shopt -u patsub_replacement 2> /dev/null || true # (or & in what is put in its place would be what was there)
 without() { # what is taken out, the test that has to notice, the file, what is there, what is put in its place
 	cp ./*.go go.mod go.sum wireguard-dll-LICENSE.txt "$tmp/"
 	local text; text=$(< "$3")
