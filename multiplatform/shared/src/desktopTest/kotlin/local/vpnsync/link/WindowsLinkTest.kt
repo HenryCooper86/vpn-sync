@@ -436,6 +436,17 @@ class WindowsLinkTest {
         assertEquals(emptyList(), sys.calls.toList())
     }
 
+    /** The app was closed during a switch that failed: the switch doesn't promise a block that isn't there. */
+    @Test fun aTunnelThatDoesNotBlockSwitchesTheSwitchOff() = test {
+        prefs.setBool("this.block", true)
+        sys.installed = true; sys.state = "on"; sys.peer = PARIS_KEY
+        val windows = device()
+        windows.resume()
+        until { windows.device.link == LinkState.Connected }
+        assertFalse(windows.block)
+        assertEquals(emptyList(), sys.calls.toList())
+    }
+
     @Test fun whatIsThereWithoutAProfileHasADisconnect() = test {
         sys.installed = true; sys.state = "on"; sys.block = "yes"; sys.peer = "somebody"
         val windows = WindowsDevice(prefs, secrets, engine(), scope, { clock }, Dispatchers.IO)

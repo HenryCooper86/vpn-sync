@@ -90,8 +90,9 @@ class WindowsDevice(
         if (device.on || !device.atRest) return
         if (of == null) { device.leftOver = status.blocks; return }
         device.leftOver = null
-        // (what blocks now is put up again with it, also if the settings were lost)
-        if (status.blocks) keepBlock(true)
+        // (the switch says what is so: what blocks now is put up again with it, also if the settings were lost)
+        if (status.state == "on" && status.block != "pending") keepBlock(status.blocks)
+        else if (status.blocks) keepBlock(true)
         device.adopt(of, status.since)
     }
 
