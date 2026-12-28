@@ -2,8 +2,9 @@
 # The certificate Hysteria2 and TUIC are known by, for real: a server with systemd and the newest sing-box, and
 # as the apps Clash Meta (mihomo) with the profile a subscription would hand it, and Hysteria's own program with
 # the link as it is. Each gets through to a web server only the server reaches; when the server shows another
-# certificate, neither goes on, though an app that skips the check would. And Clash Meta and sing-box through Reality,
-# with the newest Xray.
+# certificate, neither goes on, though an app that skips the check would. And Clash Meta, sing-box and Xray through
+# Reality, with the newest Xray. Xray as an app (v2rayNG and others are built on it) holds Hysteria2's server to the
+# link's certificate the same way, and no longer starts when told only to skip the check.
 #   tests/server/test_certs.sh     (needs docker, GitHub and www.microsoft.com)
 # Everything it makes is called vpnsync-certs-* and removed again.
 set -uo pipefail
@@ -101,5 +102,37 @@ print(json.dumps({"inbounds": [{"type": "mixed", "listen": "127.0.0.1", "listen_
 P
 docker cp -q "$tmp/sb.json" $T-cli:/sb.json; docker exec -d $T-cli sh -c 'sing-box run -c /sb.json > /sb.log 2>&1'; sleep 3
 ok "Reality: sing-box gets through" "$(got 1084)" 100
+# ---- Xray as the app, the server's own newest one: the link as v2rayNG reads it (pinSHA256 is pinnedPeerCertSha256,
+# and nothing about skipping the check). It has no TUIC.
+docker cp -q "$T-srv:$(s 'readlink -f "$(command -v xray)"')" "$tmp/xray" && docker cp -q "$tmp/xray" $T-cli:/usr/local/bin/xray
+# xconf LINK [insecure]: Xray's configuration for the link (its SOCKS on 1085); insecure: one that only says to skip the check
+xconf() {
+	python3 - "$@" > "$tmp/x.json" <<'P'
+import json, sys, urllib.parse as u
+l = u.urlsplit(sys.argv[1].split()[0]); q = dict(u.parse_qsl(l.query))
+if l.scheme == "hysteria2":
+    tls = {"serverName": q["sni"], "alpn": ["h3"]}
+    if sys.argv[2:] == ["insecure"]: tls["allowInsecure"] = True
+    else: tls["pinnedPeerCertSha256"] = q["pinSHA256"]
+    out = {"protocol": "hysteria", "settings": {"address": l.hostname, "port": l.port, "version": 2},
+        "streamSettings": {"network": "hysteria", "security": "tls", "tlsSettings": tls,
+            "hysteriaSettings": {"version": 2, "auth": u.unquote(l.username)},
+            "finalmask": {"udp": [{"type": "salamander", "settings": {"password": q["obfs-password"]}}]}}}
+else:
+    out = {"protocol": "vless", "settings": {"address": l.hostname, "port": l.port, "id": l.username, "encryption": "none", "flow": q.get("flow", "")},
+        "streamSettings": {"network": q["type"], "security": "reality", "realitySettings": {"serverName": q["sni"], "fingerprint": q["fp"], "publicKey": q["pbk"], "shortId": q["sid"]}}}
+print(json.dumps({"inbounds": [{"listen": "127.0.0.1", "port": 1085, "protocol": "socks"}], "outbounds": [out]}))
+P
+	docker cp -q "$tmp/x.json" $T-cli:/x.json
+}
+xray() { c 'pkill -x xray; sleep 0.5; true' >/dev/null 2>&1; xconf "$1"; docker exec -d $T-cli sh -c 'xray run -c /x.json > /x.log 2>&1'; sleep 3; }
+xray "$(link reality)"; ok "Reality: Xray gets through" "$(got 1085)" 100
+l=$(link hysteria2)
+xray "$l"; ok "hysteria2: Xray gets through with the link's certificate" "$(got 1085)" 100
+other hysteria2
+xray "$l"; ok "hysteria2: Xray not to a server with another certificate" "$(got 1085 6)" 0
+back hysteria2
+xconf "$l" insecure; r=$(c 'xray run -test -c /x.json 2>&1'); st=$?
+ok "hysteria2: Xray refuses to start when told only to skip the check" "$([[ $st -ne 0 ]] && grep -o -m1 allowInsecure <<< "$r" | head -1)" allowInsecure
 clash reality older; echo "     (as profiles were up to 1.18.0: $(got 1082 6) of 100 bytes)"          # (not a check: a later Clash Meta or Xray may do without)
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
