@@ -112,6 +112,28 @@ class UsageModelTest : ModelTest() {
         check("Chinese names are one character each", ServerText.clean("客".repeat(40)) != null, true)
     }
 
+    @Test fun places() {
+        val t = "USAGEAT\t1\t2026-11-30\nPERSON\ta\tAnn\nPLACES\ta\t2\tpause\nPLACES\tb\t20\talert\nPPLACES\tAnn\t3\talert\nINUSE\ta\t3\t81.2.69.0,2001:db8:1::\nINUSE\tc\t1\t81.2.69.0\nPAUSED\ta\tplaces\t2026-11-30\nPAUSED\tb\tplaces\t2026-11-30\tAnn\n"
+        val u = UsageState.parse(t)!!
+        check("the limits", listOf(u.places["a"], u.places["b"], u.personPlaces["Ann"]), listOf(PlacesLimit(2, true), PlacesLimit(20), PlacesLimit(3)))
+        check("in use", u.inUse, mapOf("a" to InUse(3, listOf("81.2.69.0", "2001:db8:1::"))))
+        check("in words", listOf(u.places["a"]!!.summary, u.personPlaces["Ann"]!!.summary, u.inUse["a"]!!.label), listOf("At most 2, pauses", "At most 3, tells you", "In use from 3 places"))
+        check("the pause", listOf(u.paused["a"]!!.label, u.paused["b"]!!.label), listOf("Paused: in use from too many places. Back by itself later.", "Paused with Ann's devices: too many in use at once. Turn the VPN off on one."))
+        val p = SnapshotParser()
+        p.feed("SNAPSHOT\t1")
+        for (line in t.split("\n").filter { it.isNotEmpty() }) p.feed(line)
+        check("in the live stream", p.feed("END")?.usage?.inUse?.get("a")?.count, 3)
+        val before = UsageState(day = "2026-11-30")
+        val after = before.copy(paused = mapOf("a" to PauseInfo("places", "2026-11-30")))
+        check("paused, then back", listOf(UsageEvent.changes(before, after).map { it.text }, UsageEvent.changes(after, before).map { it.text + "/" + it.detail }),
+            listOf(listOf("was paused: in use from too many places"), listOf("has internet again/")))
+        val r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tplaces\t3\nISSUE\tphone\tinfo\tpaused\tplaces\nEND\n")!!
+        check("the report", r.devices.first().issues.map { it.text }, listOf("In use from up to 3 places at once.", "It was paused for being in use from too many places."))
+        check("its advice", r.devices.first().issues.first().advice, "If you didn't share it, replace its keys. Otherwise give each device its own profile.")
+        val demo = UsageState.parse(DemoData.usage("Tokyo").joinToString("\n"))!!
+        check("the demo", listOf(demo.inUse["pixel-8"]?.count, demo.places["pixel-8"]?.max, demo.personPlaces["Alex"]?.max), listOf(3, 3, 2))
+    }
+
     @Test fun people() {
         // limitAttention counts personLimits and ignores hours
         val ua = UsageState(day = "2026-11-30", person = mapOf("d1" to "Pat"), usage = mapOf("d1" to DeviceUsage(90, 0, 90, 0)),

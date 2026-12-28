@@ -52,6 +52,7 @@ link-2
 list
 list-checks
 lock
+map-pin
 memory-stick
 monitor
 monitor-smartphone

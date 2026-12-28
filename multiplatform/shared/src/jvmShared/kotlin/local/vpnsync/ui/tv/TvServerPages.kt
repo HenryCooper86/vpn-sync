@@ -274,12 +274,13 @@ private fun One(s: TvServers, page: TvServers.Page.One, live: ServerLive) {
                         val n = d.name
                         val r = live.rates[n]?.takeIf { live.isOnline(n) }
                         val pause = live.usage?.paused?.get(n)
+                        val inUse = live.usage?.inUse?.get(n)
                         Item(s, page, "tv-device-$n", live.vpns.isEmpty() && d == devices.firstOrNull(), { s.open(TvServers.Page.Device(name, n)) }) { focused ->
                             DeviceAvatar(live.kind(n), live.isOnline(n), size = 38.dp, name = n)
                             Column(Modifier.weight(1f)) {
                                 Text(live.title(n), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(pause?.label ?: seen(live, n), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = if (pause != null && !focused) palette.warning else LocalContentColor.current.copy(alpha = 0.7f))
+                                Text(pause?.label ?: inUse?.label ?: seen(live, n), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = if ((pause != null || inUse != null) && !focused) palette.warning else LocalContentColor.current.copy(alpha = 0.7f))
                             }
                             if (r != null) Text("↓ ${formatRate(r.down)}", fontSize = 15.sp, maxLines = 1, color = LocalContentColor.current.copy(alpha = 0.8f))
                             TvEnd("chevron-right", focused)
@@ -372,6 +373,7 @@ private fun Device(s: TvServers, page: TvServers.Page.Device, live: ServerLive) 
             TvGroup(tr("Data"), Modifier.weight(1f)) {
                 Fact(tr("Today"), formatBytes(u.today))
                 Fact(tr("This month"), formatBytes(u.month))
+                live.usage?.places?.get(n)?.let { Fact(tr("Places at once"), it.summary) }
                 limit?.let { l ->
                     Fact(tr("Limit"), l.summary)
                     l.tightest(u)?.let { t ->
@@ -386,6 +388,10 @@ private fun Device(s: TvServers, page: TvServers.Page.Device, live: ServerLive) 
                 val on = live.connections(n)
                 for (c in on) Fact(c.vpn, tr("From %@", c.from))
                 if (on.isEmpty()) Fact(seen(live, n), "")
+                live.usage?.inUse?.get(n)?.let { inUse ->
+                    Text(inUse.label, Modifier.padding(horizontal = 20.dp, vertical = 11.dp).testTag("tv-device-places"), fontSize = 18.sp, color = palette.warning)
+                    for (network in inUse.networks) Text(network, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), fontSize = 16.sp, color = palette.secondary)
+                }
             }
         }
     }

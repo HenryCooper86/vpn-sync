@@ -78,6 +78,7 @@ class DevicesBehaviourTest {
         val (sheets, _) = sheetOf(d, "pixel-8")
         ui {
             setContent { VPNSyncTheme(false) { CompositionLocalProvider(LocalStore provides d.store, LocalNav provides Nav()) { SheetHost(sheets) {} } } }
+            onNodeWithText("Pause Internet").performScrollTo()     // below the places it's in use from
             mainClock.autoAdvance = false      // the busy bar never stops moving
             onNodeWithText("Pause Internet").performClick()
             d.advance(3_000)
