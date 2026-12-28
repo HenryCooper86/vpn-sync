@@ -2,8 +2,9 @@
 # Tests for what connects the Linux app's computer (multiplatform/desktopApp/linux/link/), in throwaway containers with systemd:
 #   tests/server/test_link.sh [nm] [plain]          (needs docker; both when none is said)
 # For real: the kernel's WireGuard, NetworkManager with systemd-resolved on Ubuntu 24.04 ("nm"), wg-quick with openresolv on
-# Debian 12 ("plain"), polkit. A computer, its WireGuard server with a page that is only in the tunnel, and a page and
-# a name server outside, on a network of their own with IPv4 and IPv6. A restart of the container is a restart of the computer. Only the distributions' packages are
+# Debian 12 ("plain"), nftables, polkit. A computer, its WireGuard server with a page that is only in the tunnel, and a page and
+# a name server outside, on a network of their own with IPv4 and IPv6. A look at every packet that leaves the computer says
+# whether the block holds; a restart of the container is a restart of the computer. Only the distributions' packages are
 # downloaded, once: the images vpnsync-link-img-* stay when KEEP=1 (with the containers), and are made when they're missing.
 # Everything is called vpnsync-link-* and removed again.
 set -uo pipefail
@@ -73,12 +74,12 @@ start_pc() { # start_pc nm|plain
 		--tmpfs /run --tmpfs /tmp -v "$PWD:/repo:ro" $T-img-"$1" >/dev/null
 	c 'useradd -m u; useradd -m other
 		src=/repo/multiplatform/desktopApp/linux/link; install -D -m 755 -t /usr/lib/vpn-sync-link $src/vpn-sync-link
-		mkdir -p /usr/share/polkit-1/actions; install -m 644 -t /usr/share/polkit-1/actions $src/*.policy
-		# before anything of the network: away with what Docker put there for names
+		install -m 644 -t /etc/systemd/system $src/*.service; mkdir -p /usr/share/polkit-1/actions; install -m 644 -t /usr/share/polkit-1/actions $src/*.policy
+		# before anything of the network: away with what Docker put there for names, and with block=yes nothing may leave from then on
 		cat > /etc/systemd/system/try-pre.service <<X
 [Unit]
 DefaultDependencies=no
-Before=network-pre.target systemd-resolved.service
+Before=network-pre.target systemd-resolved.service vpn-sync-link-block.service nftables.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
@@ -86,9 +87,20 @@ ExecStart=/bin/bash /root/pre
 [Install]
 WantedBy=sysinit.target
 X
+		cat > /etc/systemd/system/try-early.service <<X
+[Unit]
+DefaultDependencies=no
+After=network-pre.target
+Wants=network-pre.target
+[Service]
+ExecStart=/bin/bash -c "while :; do curl -s -m 1 http://172.30.88.3/ && echo; sleep 0.1; done"
+StandardOutput=file:/var/log/early
+[Install]
+WantedBy=sysinit.target
+X
 		systemctl mask getty@tty1.service console-getty.service 2>/dev/null
 		# (a screen without virtual terminals, wherever this runs: the session below is then the one on it)
-		echo "mount -t tmpfs none /sys/class/tty; umount /etc/resolv.conf; nft delete table ip nat; true" > /root/pre'
+		echo "mount -t tmpfs none /sys/class/tty; umount /etc/resolv.conf; nft delete table ip nat; rm -f /var/log/early; true" > /root/pre'
 	if [[ $1 == nm ]]; then
 		# (Ubuntu leaves cables to netplan; on a desktop NetworkManager has them)
 		c 'mkdir -p /etc/NetworkManager/conf.d; printf "[device-eth0]\nmatch-device=interface-name:eth0\nmanaged=1\n" > /etc/NetworkManager/conf.d/10-globally-managed-devices.conf
@@ -111,6 +123,27 @@ state() { c 'for f in -4 -6; do ip $f rule; ip $f route show table all | sed "s/
 	find /etc/wireguard /run/NetworkManager/system-connections /etc/systemd/system/multi-user.target.wants ! -type d | sort; find /var/lib/vpn-sync-link /run/vpn-sync-link -type f ! -name lock' 2>/dev/null | sed 's/fe80::[0-9a-f:]*/fe80::x/'; }
 same() { state > "$tmp/now"; cmp -s "$tmp/before" "$tmp/now" && echo same || diff "$tmp/before" "$tmp/now"; }
 
+cat > "$tmp/look.py" <<'P'
+# every packet that leaves by eth0 and isn't what the block lets out: the tunnel's own to its server, ARP, finding the router
+import socket, struct
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3)); s.bind(("eth0", 3)); print("ready", flush=True)
+while True:
+    p, a = s.recvfrom(65535)
+    if a[2] != 4: continue          # (4: it goes out)
+    kind, ip = struct.unpack("!H", p[12:14])[0], p[14:]
+    if kind == 0x0806: continue
+    if kind == 0x0800:
+        h = (ip[0] & 15) * 4
+        if ip[9] == 17 and ip[16:20] == bytes([172, 30, 88, 2]) and ip[h + 2:h + 4] == struct.pack("!H", 51820): continue
+        print("left: protocol", ip[9], "to", socket.inet_ntoa(ip[16:20]), flush=True)
+    elif kind == 0x86dd:
+        n, d = ip[6], ip[40:]
+        if n == 0: n, d = d[0], d[(d[1] + 1) * 8:]
+        if n == 58 and d[0] in (131, 132, 133, 134, 135, 136, 143): continue
+        print("left: protocol", n, "to", socket.inet_ntop(socket.AF_INET6, ip[24:40]), flush=True)
+    else: print("left: kind", hex(kind), flush=True)
+P
+
 # ---- the cases
 hostile() { # hostile NAME WHY < profile: refused for that, and nothing changed
 	up; ok "$1: refused" "$?,$(cat "$tmp/o")" "10,vpn-sync-link: this profile can't be used: $2"
@@ -125,7 +158,7 @@ connects() {
 	page 10.66.0.1 >/dev/null
 	c 'runuser -u u -- cat /sys/class/net/vpnsync/statistics/rx_bytes /sys/class/net/vpnsync/statistics/tx_bytes' > "$tmp/n2"
 	ok "  its numbers go up, and anyone can read them" "$(paste "$tmp/n1" "$tmp/n2" | awk '$1 > 0 && $2 > $1 {n++} END {print n}')" 2
-	ok "  and what else the app asks" "$(c 'runuser -u u -- cat /run/vpn-sync-link/status' | sed 's/^since=[0-9]*$/since/' | tr '\n' ' ')" "backend=$1 peer=$PUB since "
+	ok "  and what else the app asks" "$(c 'runuser -u u -- cat /run/vpn-sync-link/status' | sed 's/^since=[0-9]*$/since/' | tr '\n' ' ')" "backend=$1 block=no start=no peer=$PUB since "
 	ok "  the key is in no file that anyone but root can read" "$(c "grep -rlF '$PRIV' /etc /run /var /tmp 2>/dev/null | xargs stat -c '%U %a' | sort -u; runuser -u u -- ls $D 2>&1 | grep -c denied; stat -c %a $D /run/vpn-sync-link/work | sort -u")" "root 600
 1
 700"
@@ -196,13 +229,13 @@ halfway() {
 	local t n=0
 	for t in 0.005 0.01 0.02 0.03 0.04 0.05 0.06 0.08 0.1 0.15; do
 		profile > "$tmp/p"; docker cp -q "$tmp/p" $T-pc:/root/p
-		c "timeout -s KILL $t $L up < /root/p; $L down; rm -f /root/p /run/vpn-sync-link/work/*" >/dev/null 2>&1
+		c "timeout -s KILL $t $L up --block --start < /root/p; $L down; rm -f /root/p /run/vpn-sync-link/work/*" >/dev/null 2>&1
 		[[ "$(same)" == same ]] && n=$((n + 1)) || same
 	done
 	ok "killed in the middle of up, at ten moments: down leaves nothing" "$n" 10
 	# two at once
 	profile > "$tmp/p"; docker cp -q "$tmp/p" $T-pc:/root/p
-	c "$L up < /root/p & a=\$!; $L up < /root/p & b=\$!; wait \$a; x=\$?; wait \$b; echo \$x,\$?" > "$tmp/o" 2>/dev/null
+	c "$L up < /root/p & a=\$!; $L up --block < /root/p & b=\$!; wait \$a; x=\$?; wait \$b; echo \$x,\$?" > "$tmp/o" 2>/dev/null
 	ok "two at once: one after the other, and it works" "$(tail -n 1 "$tmp/o"),$(page 10.66.0.1),$(c 'ip rule show table 4979 | wc -l; ls /sys/class/net | grep -c vpnsync' | tr '\n' ,)" "0,0,inside,1,1,"
 	c "$L up < /root/p & $L down & wait" >/dev/null 2>&1
 	c "$L down; rm /root/p" >/dev/null 2>&1; ok "up and down at once, then down: nothing left" "$(same)" same
@@ -213,21 +246,95 @@ halfway() {
 }
 
 missing() {               # what this computer hasn't got
+	c 'mv /usr/sbin/nft /usr/sbin/nft.away'
+	profile | up --block; ok "the block without nft: refused, not left out" "$?,$(said)" "12,this computer can't block the internet without the VPN: nft is missing, or doesn't work"
+	c 'mv /usr/sbin/nft.away /usr/sbin/nft'
+	ok "  and nothing is left of it" "$(same)" same
 	c 'sysctl -qw net.ipv6.conf.default.disable_ipv6=1'
 	profile | up; ok "IPv6 switched off: up with IPv4" "$?,$(page inside.example)" 0,inside || cat "$tmp/o"
 	c "$L down; sysctl -qw net.ipv6.conf.default.disable_ipv6=0" >/dev/null; ok "  and down" "$(same)" same
 	[[ $1 == wg-quick ]] || return
 	c 'mv /usr/sbin/sysctl /usr/sbin/sysctl.away'          # (wg-quick calls it last, and takes back what it did)
-	profile | up; ok "wg-quick fails on the way" "$?,$(said | cut -c1-24)" "14,the tunnel didn't come u"
-	c 'mv /usr/sbin/sysctl.away /usr/sbin/sysctl'; ok "  nothing is left" "$(same),$(page outside.example)" same,outside
+	profile | up --block; ok "wg-quick fails on the way" "$?,$(said | cut -c1-24)" "14,the tunnel didn't come u"
+	c 'mv /usr/sbin/sysctl.away /usr/sbin/sysctl'; ok "  nothing is left, the block neither" "$(same),$(page outside.example)" same,outside
 	c "printf '[Interface]\n' > /etc/wireguard/vpnsync.conf"
 	profile | up; ok "somebody else's /etc/wireguard/vpnsync.conf stays" "$?,$(c 'cat /etc/wireguard/vpnsync.conf; rm /etc/wireguard/vpnsync.conf')" "14,[Interface]"
 }
 
+look() { docker exec -i $T-look true 2>/dev/null; docker logs $T-look 2>&1 | grep -v ready | sort | uniq -c; }
+look_from_now() {
+	docker rm -f $T-look >/dev/null 2>&1
+	docker run -d --name $T-look --network container:$T-pc --cap-add NET_RAW -v "$tmp/look.py:/look.py:ro" $T-img-plain python3 -u /look.py >/dev/null
+	for _ in $(seq 50); do docker logs $T-look 2>&1 | grep -q ready && break; sleep 0.1; done
+}
+# everything a program could try to get out with, past the VPN
+try_out() {
+	c 'curl -s -m 2 http://172.30.88.3/; curl -s -m 2 "http://[2001:db8:88::3]/"; curl -s -m 2 http://172.30.88.2/
+		for a in 172.30.88.3/53 172.30.88.2/9 8.8.8.8/53 2001:4860:4860::8888/53; do (echo x > /dev/udp/$a) 2>/dev/null; done
+		curl -s -m 2 --interface eth0 http://198.51.100.7/; curl -s -m 2 --interface eth0 http://8.8.8.8/; runuser -u u -- curl -s -m 2 http://172.30.88.3/'
+}
+block() {
+	look_from_now; try_out >/dev/null; [[ -n "$(look)" ]]; ok "without the block, a look at what leaves shows it" "$?" 0
+	# a connection from before, that goes on being used
+	c 'exec 5<>/dev/tcp/172.30.88.3/80; touch /tmp/open; while [ ! -e /tmp/go ]; do sleep 0.1; done; for i in 1 2 3 4 5; do printf "GET / HTTP/1.0\r\n" >&5; sleep 0.2; done' >/dev/null 2>&1 &
+	for _ in $(seq 50); do c 'test -e /tmp/open' && break; sleep 0.1; done
+	profile server.example:51820 | up --block; ok "up with the block" "$?,$(said),$(page inside.example),$(c 'grep -c block=yes /run/vpn-sync-link/status')" "0,UP	$1,inside,1" || cat "$tmp/o"
+	look_from_now; c 'touch /tmp/go'
+	ok "  the page outside can't be reached, over IPv4 or IPv6, by root or a person" "$(try_out)" ""
+	ok "  and a program hears so at once" "$(c 'a=$(date +%s%N); curl -s -m 5 http://172.30.88.3/; echo $(( ($(date +%s%N) - a) / 1000000 < 500 ))')" 1
+	profile server.example:51820 | up --block; ok "  connected again with it on" "$?,$(page inside.example)" 0,inside
+	c 'ip link delete vpnsync'; [[ $1 == wg-quick ]] || sleep 1
+	ok "the tunnel deleted by something else: still nothing" "$(try_out),$(page 198.51.100.7)" ,
+	profile server.example:51820 | up --block; ok "  up again, by a name that can't be asked for now: its last address" "$?,$(page inside.example)" 0,inside || cat "$tmp/o"
+	s 'ip link set wg0 down'
+	ok "the server stops: still nothing" "$(try_out),$(page 198.51.100.7)" ,
+	profile nowhere.example:51820 | up --block; ok "  another server that isn't found: the block stays" "$?,$(try_out)" 11,
+	wait
+	ok "no packet left this computer in all that time but the tunnel's own" "$(look)" ""
+	c "timeout 20 $L down" > "$tmp/o" 2>&1; ok "down, with the server gone: the page outside is there again" "$?,$(page outside.example),$(same)" 0,outside,same
+	s 'ip link set wg0 up; ip -6 addr replace fd66::1/64 dev wg0 nodad'
+	docker rm -f $T-look >/dev/null 2>&1
+	profile | up --block; profile | up; ok "up without the block takes away the one from before" "$?,$(page 172.30.88.3)" 0,outside
+	c "$L down; rm -f /tmp/go /tmp/open" >/dev/null; ok "  and down" "$(same)" same
+}
+# a container or a virtual machine on this computer: a network of its own behind it, as Docker's and libvirt's
+containers() {
+	c 'ip netns add box; ip link add vbox type veth peer name e0 netns box; ip addr add 172.31.5.1/24 dev vbox; ip link set vbox up
+		ip -n box addr add 172.31.5.2/24 dev e0; ip -n box link set e0 up; ip -n box route add default via 172.31.5.1; sysctl -qw net.ipv4.ip_forward=1
+		nft add table ip box; nft "add chain ip box post { type nat hook postrouting priority 100; }"; nft add rule ip box post ip saddr 172.31.5.0/24 oifname != vbox masquerade'
+	box() { c "ip netns exec box curl -s -m 2 http://$1/"; }
+	profile | up --block
+	ok "a container uses the VPN while it's up" "$(box 198.51.100.7)" inside
+	c 'ip link delete vpnsync'; sleep 1
+	ok "  but the block isn't for it: it gets out ('It doesn't cover containers and virtual machines')" "$(box 172.30.88.3),$(page 172.30.88.3)" outside,
+	c "$L down; ip netns delete box; nft delete table ip box; sysctl -qw net.ipv4.ip_forward=0" >/dev/null
+	for _ in $(seq 20); do c 'test -e /sys/class/net/vbox' || break; sleep 0.1; done
+	ok "  and down" "$(same)" same
+}
+until_up() { for _ in $(seq 60); do [[ "$(page 10.66.0.1)" == inside ]] && break; sleep 0.5; done; page inside.example; }
+start_up() {
+	c 'systemctl enable try-early' >/dev/null 2>&1; state > "$tmp/before"
+	profile server.example:51820 | up --block --start; ok "to connect when this computer starts, with the block" "$?,$(c 'systemctl is-enabled vpn-sync-link vpn-sync-link-block' | tr '\n' ,)" 0,enabled,enabled,
+	restart_pc
+	ok "  after a restart: connected, nobody signed in" "$(until_up)" inside || c 'journalctl -b --no-pager -u "vpn-sync-link*"; cat /run/vpn-sync-link/status'
+	ok "  and from before there was a network, nothing went past it" "$(c 'systemctl is-active try-early; sort -u /var/log/early'),$(page 172.30.88.3)" active,
+	c "$L start off" > "$tmp/o" 2>&1; ok "  not any more: said without connecting again" "$?,$(said),$(page inside.example),$(c 'systemctl is-enabled vpn-sync-link; grep start= /run/vpn-sync-link/status')" "0,START	off,inside,disabled
+start=no"
+	restart_pc; ok "  after a restart: not connected, and no block" "$(page 10.66.0.1),$(page 172.30.88.3)" ,outside
+	c "$L down" >/dev/null
+	profile server.example:51820 | up; c "$L start on" > "$tmp/o" 2>&1; ok "without the block, switched on later" "$?,$(said)" "0,START	on"
+	docker pause $T-out >/dev/null; restart_pc; sleep 3
+	ok "  after a restart, while no name can be looked up: not yet" "$(page 10.66.0.1)" ""
+	docker unpause $T-out >/dev/null; ok "  and as soon as it can" "$(until_up),$(page 172.30.88.3)" inside,outside
+	c "$L down" >/dev/null; ok "disconnected" "$(same)" same
+	restart_pc; ok "  it stays so after a restart" "$(page 10.66.0.1),$(page 172.30.88.3)" ,outside
+	c "$L start on" > "$tmp/o" 2>&1; ok "  nothing to start with" "$?,$(said)" "14,nothing is connected"
+	c 'systemctl disable --now try-early' >/dev/null 2>&1
+}
 removed() {
-	profile | up
+	profile | up --block --start
 	c "$L remove" > "$tmp/o" 2>&1; ok "remove" "$?,$(said)" 0,REMOVED || cat "$tmp/o"
-	ok "  nothing is left: files, the tunnel, its connection" "$(c 'find / -xdev \( -path /proc -o -path /sys -o -path /repo \) -prune -o \( -name "*vpn-sync*" -o -name "*vpnsync*" \) -print | sort; find /run /tmp -name "*vpn*sync*"; systemctl list-unit-files --no-legend "vpn-sync*"
+	ok "  nothing is left: files, services, the block, the tunnel, its connection" "$(c 'find / -xdev \( -path /proc -o -path /sys -o -path /repo \) -prune -o \( -name "*vpn-sync*" -o -name "*vpnsync*" \) -print | sort; find /run /tmp -name "*vpn*sync*"; systemctl list-unit-files --no-legend "vpn-sync*"
 		nft list ruleset; ip rule show table 4979; ls /sys/class/net; command -v nmcli >/dev/null && nmcli -g NAME connection | grep -vx lo')" "/usr/lib/vpn-sync-link
 /usr/lib/vpn-sync-link/vpn-sync-link
 /usr/share/polkit-1/actions/local.vpnsync.link.policy
@@ -255,7 +362,10 @@ for kind in "$@"; do
 	refuses
 	halfway $backend
 	missing $backend
+	block $backend
+	containers
 	[[ $kind != nm ]] || who_may
+	start_up
 	removed $backend
 done
 echo; [[ $fails -eq 0 ]] && echo "all passed" || { echo "$fails failed"; exit 1; }

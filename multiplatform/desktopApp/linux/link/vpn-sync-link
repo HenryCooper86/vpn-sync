@@ -1,24 +1,28 @@
 #!/bin/bash -p
 # Puts this computer's WireGuard tunnel up and down, for the VPN Sync app. It is the only part of the app that runs as root:
-# the app runs it with pkexec (local.vpnsync.link.policy says who may). What it's given comes from a program anyone could have
-# written, so a profile isn't passed on: it's read against a short list of keys, each value is checked, and a new profile is written from what was read. Anything else is refused.
+# the app runs it with pkexec (local.vpnsync.link.policy says who may), and vpn-sync-link.service runs it when the computer
+# starts. What it's given comes from a program anyone could have written, so a profile isn't passed on: it's read against a
+# short list of keys, each value is checked, and a new profile is written from what was read. Anything else is refused.
 #
-#   vpn-sync-link up                         the profile (a WireGuard .conf) on stdin. In place of what is up
+#   vpn-sync-link up [--block] [--start]     the profile (a WireGuard .conf) on stdin. In place of what is up. --block: nothing
+#                                            leaves outside the VPN until `down`. --start: also after the computer starts
 #   vpn-sync-link down                       everything as it was before `up`. Works without a network, and when nothing is up
-#   vpn-sync-link remove                     `down`, and everything it keeps
+#   vpn-sync-link start on|off               changes --start of what is up, without connecting again
+#   vpn-sync-link boot [block]               what the services run: `block` before there's a network, then the tunnel
+#   vpn-sync-link remove                     `down`, and everything it keeps, and its services
 #
-# The last line on stdout is UP<tab>nm|wg-quick, DOWN or REMOVED. When it can't, one plain line on stderr, and
+# The last line on stdout is UP<tab>nm|wg-quick, DOWN, START<tab>on|off or REMOVED. When it can't, one plain line on stderr, and
 #   2  not how it's called       11 a server's name wasn't found (try again)     14 it didn't come up, or down
-#   10 the profile is refused                                                    15 another run of it takes too long
+#   10 the profile is refused    12 this computer can't block                    15 another run of it takes too long
 #                                13 something is missing (WireGuard, wg-quick, resolvconf)
 # (126 and 127 are pkexec's own: the question was dismissed, or the person may not.) After 10 to 13 what was up still is.
 #
 # What it keeps, for root only, in /var/lib/vpn-sync-link:
-#   profile    the profile it wrote, names and all
+#   profile    the profile it wrote, names and all        options    block=yes|no and start=yes|no, a line each
 #   found      name<tab>address, as last looked up        trusted    Wi-Fi names, a line each, every byte as two hex digits: a
 #              name can have any byte in it, also a line's end, and so it is only ever compared (nothing writes it yet)
-# For everyone, /run/vpn-sync-link/status, there from `up` to `down`: backend=nm|wg-quick,
-# peer=<the server's public key>, since=<seconds since 1970>. The tunnel is up when
+# For everyone, /run/vpn-sync-link/status, there from `up` to `down`: backend=nm|wg-quick (empty: only the block so far),
+# block=yes|no, start=yes|no, peer=<the server's public key>, since=<seconds since 1970>. The tunnel is up when
 # /sys/class/net/vpnsync is there; its numbers are in /sys/class/net/vpnsync/statistics.
 set -u
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; LC_ALL=C; export PATH LC_ALL
@@ -34,6 +38,7 @@ STATE=/var/lib/vpn-sync-link RUN=/run/vpn-sync-link
 NMFILE=/run/NetworkManager/system-connections/vpn-sync-link.nmconnection
 # (Ubuntu's AppArmor profile lets wg-quick read nowhere else)
 WGFILE=/etc/wireguard/$IF.conf MADE='# Made by VPN Sync, which also removes it'
+UNITS=(vpn-sync-link-block.service vpn-sync-link.service)
 MAX_BYTES=65536 MAX_LINE=4096 MAX_PEERS=8 MAX_LIST=256
 
 say() { printf 'vpn-sync-link: %s\n' "$*" >&2; }
@@ -176,19 +181,46 @@ write_profile() {         # as WireGuard's own tools read it, from what was chec
 # MARK: names
 
 # A server's name is looked up here, before anything is changed, and the tools below get its address: wg-quick would try for
-# minutes, and with the old tunnel dead nothing could be asked at all.
+# minutes, and with the old tunnel dead or the block on nothing could be asked at all. With the block on already and no
+# answer, the address it had the last time is taken.
 FOUND=''
 look_up() {
-	local i a h
+	local i a h k
 	for i in "${!HOST[@]}"; do
 		h=${HOST[i]}
 		[[ -n $h ]] && ! ip4 "$h" && ! ip6 "$h" || continue
 		a=''
 		while read -r a _; do if host_ip "$a" && { [[ $KIND == 4 ]] || has_ip6; }; then break; fi; a=''; done < <(run 6 getent ahosts "$h" 2> /dev/null)
+		if [[ -z $a ]] && blocked && [[ -f $STATE/found ]]; then
+			while IFS=$'\t' read -r k a; do if [[ $k == "$h" ]] && host_ip "$a"; then break; fi; a=''; done < "$STATE/found"
+		fi
 		[[ -n $a ]] || return 1
 		FOUND+="$h"$'\t'"$a"$'\n'; HOST[i]=$a
 	done
 }
+
+# MARK: the block
+
+blocked() { have nft && quiet 10 nft list table inet vpn_sync_link; }
+# Only what this computer itself sends: what it passes on for containers and virtual machines isn't looked at. Refused, not
+# dropped in silence, so programs say at once that there's no way instead of waiting. DHCP and finding the router stay
+# possible: without them the network itself would go. The tunnel's own packets are known by their mark, which only root can set.
+rules() {
+	printf 'table inet vpn_sync_link {}\ndelete table inet vpn_sync_link\n'          # (in one go with what follows: never without)
+	printf 'table inet vpn_sync_link {\n\tchain output {\n\t\ttype filter hook output priority 0; policy drop;\n'
+	printf '\t\t%s\n' "oifname { \"lo\", \"$IF\" } accept" "meta l4proto udp meta mark $MARK accept" \
+		'meta nfproto ipv4 udp sport 68 udp dport 67 accept' 'meta nfproto ipv6 udp sport 546 udp dport 547 accept' \
+		'ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept' \
+		'ip6 daddr ff02::/16 icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } accept' "$@"
+	printf '\t}\n}\n'
+}
+block_on() {
+	have nft || return 1
+	rules 'meta l4proto tcp reject with tcp reset' 'reject with icmpx type admin-prohibited' | timeout 10 nft -f - > /dev/null 2>&1 9>&- \
+		|| rules | timeout 10 nft -f - > /dev/null 2>&1 9>&- || return 1          # (a kernel that can't refuse can still drop)
+	blocked
+}
+block_off() { ! blocked || quiet 10 nft delete table inet vpn_sync_link; ! blocked; }
 
 # MARK: the tunnel
 
@@ -307,13 +339,28 @@ tunnel_came() {           # whether it's really there: the interface, its addres
 
 # MARK: what is kept
 
+BLOCK=no START=no
+read_options() {
+	local l
+	BLOCK=no START=no
+	[[ -f $STATE/options ]] || return 0
+	while read -r l; do case $l in block=yes) BLOCK=yes ;; start=yes) START=yes ;; esac; done < "$STATE/options"
+}
+write_options() { printf 'block=%s\nstart=%s\n' "$BLOCK" "$START" > "$STATE/options.new" && mv -f "$STATE/options.new" "$STATE/options"; }
 write_status() {          # write_status BACKEND; for everyone, and without anything secret
-	printf 'backend=%s\npeer=%s\nsince=%s\n' "$1" "${PUBLIC[0]:-}" "$(date +%s)" > "$RUN/work/status" \
+	printf 'backend=%s\nblock=%s\nstart=%s\npeer=%s\nsince=%s\n' "$1" "$BLOCK" "$START" "${PUBLIC[0]:-}" "$(date +%s)" > "$RUN/work/status" \
 		&& chmod 644 "$RUN/work/status" && mv -f "$RUN/work/status" "$RUN/status"
 }
 forget() {
-	rm -f "$STATE/profile" "$STATE/found" "$RUN/status"
+	rm -f "$STATE/profile" "$STATE/options" "$STATE/found" "$RUN/status"
 	quiet 10 find "$RUN/work" -name 'in.*' -mmin +5 -delete          # (from one that was ended; a newer one may be waiting its turn)
+}
+
+starts() {                # starts on|off: the services, when they aren't that way already
+	local on=no u
+	have systemctl || { [[ $1 == off ]]; return; }
+	for u in "${UNITS[@]}"; do [[ -n $(find /etc/systemd/system -name "$u" -path '*.wants/*' 2> /dev/null) ]] && on=yes; done
+	if [[ $1 == on ]]; then quiet 30 systemctl enable "${UNITS[@]}"; elif [[ $on == yes ]]; then quiet 30 systemctl disable "${UNITS[@]}"; fi
 }
 
 # MARK: the commands
@@ -338,14 +385,14 @@ lock() {
 
 replace() {               # replace HOW BACKEND PROFILE: the tunnel in place of what is there; SAID when it isn't
 	tunnel_down || { SAID="the tunnel that was there doesn't go"; return 1; }
-	{ printf '%s\n' "$3" > "$STATE/profile.new" && mv -f "$STATE/profile.new" "$STATE/profile" && printf '%s' "$FOUND" > "$STATE/found"; } 2> /dev/null \
+	{ printf '%s\n' "$3" > "$STATE/profile.new" && mv -f "$STATE/profile.new" "$STATE/profile" && printf '%s' "$FOUND" > "$STATE/found" && write_options; } 2> /dev/null \
 		|| { SAID="nothing can be written to $STATE"; return 1; }
 	"$1" && tunnel_came && write_status "$2"
 }
 
-# From a profile that was read
+# What `up` and `boot` share, from a profile that was read. $1: up or boot
 connect() {
-	local how backend kept
+	local how was=no backend kept
 	if nm_runs; then backend="nm" how=nm_up; else
 		backend=wg-quick; how=wg_up
 		have wg-quick || die 13 "neither NetworkManager nor wg-quick is here: install wireguard-tools"
@@ -360,45 +407,88 @@ connect() {
 	kept=$(write_profile '')
 	has_ip6 || without_ip6
 	look_up || die 11 "the server's name wasn't found"
+	if blocked; then was=yes; fi
+	if [[ $BLOCK == yes ]] && ! block_on; then
+		[[ $was == yes ]] || block_off
+		die 12 "this computer can't block the internet without the VPN: nft is missing, or doesn't work"
+	fi
 	if ! replace "$how" $backend "$kept"; then
 		SAID=$(grep -v '^\[#\]' <(printf '%s\n' "$SAID") | tr '\n' ' ' | tr -cd ' -~'); SAID=${SAID% }          # (without wg-quick's list of what it does)
 		tunnel_down
-		forget
+		# (a block that was there before stays, until `down`. At the start it's what the person asked for, and it's tried again)
+		if [[ $1 == up ]]; then
+			forget; starts off
+			if [[ $was == yes ]]; then BLOCK=yes START=no; write_status ''; else block_off; fi
+		fi
 		die 14 "the tunnel didn't come up${SAID:+ (${SAID:0:300})}"
+	fi
+	[[ $BLOCK == yes ]] || block_off || say "the block from before couldn't be taken away"
+	if [[ $1 == up ]]; then
+		if [[ $START == yes ]]; then starts on || say "it can't be set to connect when this computer starts"; else starts off; fi
 	fi
 	printf 'UP\t%s\n' $backend
 }
 
 up() {
+	while (($# > 0)); do case $1 in --block) BLOCK=yes ;; --start) START=yes ;; *) usage ;; esac; shift; done
 	# (read before the lock, so that nobody can hold it by saying nothing)
 	IN=$(mktemp "$RUN/work/in.XXXXXX") || die 14 "its folders can't be written to"
 	trap 'rm -f "$IN"' EXIT
 	timeout 20 head -c $((MAX_BYTES + 1)) > "$IN" || refuse "it didn't come"
 	read_profile "$IN"
 	lock
-	connect
+	connect up
 }
 
 down() {
 	local bad=0
 	lock
 	tunnel_down || bad=1
+	starts off
 	forget
-	((bad == 0)) || die 14 "something of the tunnel is still there"
+	block_off || bad=1
+	((bad == 0)) || die 14 "something of the tunnel or the block is still there"
+}
+
+start() {
+	lock
+	[[ -f $STATE/profile && -f $RUN/status ]] || { [[ $1 == off ]] && { starts off; printf 'START\toff\n'; return; }; die 14 "nothing is connected"; }
+	read_options; START=no; [[ $1 == off ]] || START=yes
+	starts "$1" || die 14 "it can't be set to connect when this computer starts"
+	write_options && sed "s/^start=.*/start=$START/" "$RUN/status" > "$RUN/work/status" && chmod 644 "$RUN/work/status" && mv -f "$RUN/work/status" "$RUN/status" || die 14 "nothing can be written to $STATE"
+	printf 'START\t%s\n' "$1"
+}
+
+boot() {
+	lock
+	read_options
+	if [[ ! -f $STATE/profile || $START != yes ]]; then is_there || forget; return 0; fi
+	if [[ ${1:-} == block ]]; then
+		[[ $BLOCK == no ]] || { block_on && write_status ''; } || die 12 "this computer can't block the internet without the VPN"
+		return 0
+	fi
+	! is_there || return 0          # (somebody was faster)
+	read_profile "$STATE/profile"
+	connect boot
 }
 
 remove() {
 	down
 	rm -rf -- "$STATE" "$RUN"
+	# (what a package brought is the package's to remove)
+	local u; for u in "${UNITS[@]}"; do rm -f "/etc/systemd/system/$u"; done
+	if have systemctl; then quiet 30 systemctl daemon-reload; fi
 	echo REMOVED
 }
 
-usage() { die 2 "up | down | remove"; }
+usage() { die 2 "up [--block] [--start] | down | start on|off | boot [block] | remove"; }
 
 c=${1:-}; [[ $# -eq 0 ]] || shift
 case $c:$#:${1:-} in
-up:0:) prepare; up ;;
+up:*) prepare; up "$@" ;;
 down:0:) prepare; down; echo DOWN ;;
+start:1:on|start:1:off) prepare; start "$1" ;;
+boot:0:|boot:1:block) prepare; boot "$@" ;;
 remove:0:) prepare; remove ;;
 *) usage ;;
 esac

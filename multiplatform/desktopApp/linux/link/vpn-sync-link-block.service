@@ -1,0 +1,20 @@
+# "Block the internet without the VPN" with "Connect when this computer starts": the block is there before any network is.
+# The tunnel comes later (vpn-sync-link.service), since NetworkManager has to run for it. `vpn-sync-link up --start` enables both.
+[Unit]
+Description=VPN Sync: nothing leaves this computer outside the VPN
+ConditionPathExists=/var/lib/vpn-sync-link/profile
+DefaultDependencies=no
+RequiresMountsFor=/var/lib/vpn-sync-link /usr/lib/vpn-sync-link
+# (nftables.service empties everything when it loads its own rules)
+After=local-fs.target systemd-modules-load.service nftables.service
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/vpn-sync-link/vpn-sync-link boot block
+
+[Install]
+WantedBy=multi-user.target
