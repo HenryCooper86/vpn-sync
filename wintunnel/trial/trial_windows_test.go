@@ -748,6 +748,33 @@ func Test(t *testing.T) {
 			down("  disconnect")
 		})
 	}
+	// WireGuard's service ends with an error, made to: its adapter loses IPv4, another gets its address, and it can't have it back.
+	// Windows starts it again, and again it can't, until the address is free.
+	blocked(t, "ended with an error", func() {
+		if !up("connect --block, to be ended with an error", good, "--block") {
+			return
+		}
+		was, stop := pid(), probe()
+		o1, _ := admin("powershell", "-NoProfile", "-Command", "Disable-NetAdapterBinding -Name vpnsync -ComponentID ms_tcpip; netsh interface ipv4 add address 'Loopback Pseudo-Interface 1' 10.66.0.2 255.255.255.255; Enable-NetAdapterBinding -Name vpnsync -ComponentID ms_tcpip")
+		time.Sleep(3 * time.Second)
+		during := a.says(t, "state", "block")
+		o2, _ := admin("netsh", "interface", "ipv4", "delete", "address", "Loopback Pseudo-Interface 1", "10.66.0.2")
+		for range 60 {
+			if a.says(t, "state") == "state=on" && page("http://198.51.100.7/") == "inside" {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		tries, got := stop()
+		log, _ := admin(exe, "log")
+		errors := strings.Count(log, "Unable to configure")
+		t.Logf("     meanwhile: %s; %d errors in the log; %s %s", during, errors, o1, o2)
+		is(t, "  it ended with an error, and is another process", fmt.Sprint(errors > 0, " ", was != pid()), "true true")
+		is(t, fmt.Sprintf("  of %d tries to get out none did", tries), fmt.Sprint(tries > 20, " ", got), "true 0")
+		is(t, "  it's up again by itself", a.says(t, "state", "block")+" "+page("http://198.51.100.7/"), "state=on block=yes inside")
+		down("  disconnect")
+	})
+	is(t, "  the outside is there again", out(), "out")
 	for i := range 3 {
 		within(t, 45, fmt.Sprintf("time %d, without the block", i+1), func() {
 			if up(fmt.Sprintf("connect, time %d", i+1), good) {
@@ -757,7 +784,7 @@ func Test(t *testing.T) {
 		})
 	}
 	log, _ := admin(exe, "log")
-	t.Logf("in the service's log so far: up %d times, ended by itself %d times, tried once more %d times", strings.Count(log, "Startup complete"), strings.Count(log, "Unable to configure"), strings.Count(log, "Windows wasn't ready"))
+	t.Logf("in the service's log so far: adapters' settings made %d times, up %d times, ended by itself %d times, tried once more %d times", strings.Count(log, "Setting device"), strings.Count(log, "Startup complete"), strings.Count(log, "Unable to configure"), strings.Count(log, "Windows wasn't ready"))
 	told()
 
 	// ---- the app is gone

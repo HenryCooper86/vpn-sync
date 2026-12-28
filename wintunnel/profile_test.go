@@ -229,11 +229,11 @@ func TestWays(t *testing.T) {
 				if codeOf(err) != codeBlock || err == nil {
 					t.Errorf("%s with the block: not refused (%v)", ways, err)
 				}
-			case err != nil || join(q.allowed) != want[i] || q.host != "192.0.2.1":
+			case err != nil || join(q.allowed) != want[i] || q.host != "192.0.2.1" || join(q.addresses) != "10.66.0.2/32, fd66::2/128":
 				t.Errorf("%s, block %v: %v, %v", ways, block, q, err)
 			}
 		}
-		if join(p.allowed) == join(halves) || p.host != "server.example" {
+		if join(p.allowed) == join(halves) || p.host != "server.example" || join(p.addresses) != "10.66.0.2/24, fd66::2/64" {
 			t.Errorf("%s: what is kept was changed", ways)
 		}
 	}

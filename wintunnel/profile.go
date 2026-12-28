@@ -336,6 +336,12 @@ func (p *profile) everything() bool {
 func (p *profile) tunnel(block bool, at netip.Addr) (*profile, error) {
 	t := *p
 	t.host = at.String()
+	// (The addresses without the network they are in: what goes through the tunnel AllowedIPs says. WireGuard's service may set
+	// the routes twice, and it ends when one is gone already, as that network's own ones are once the first of them is.)
+	t.addresses = nil
+	for _, a := range p.addresses {
+		t.addresses = append(t.addresses, netip.PrefixFrom(a.Addr(), a.Addr().BitLen()))
+	}
 	switch {
 	case p.everything() && block:
 		t.allowed = []netip.Prefix{all4, all6}
