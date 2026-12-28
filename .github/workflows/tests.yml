@@ -66,6 +66,8 @@ jobs:
       - name: Tests, the Android app, the desktop app
         working-directory: multiplatform
         run: ../.github/gradle.sh :shared:desktopTest :androidApp:assembleDebug :androidApp:assembleRelease :tvApp:assembleDebug :tvApp:assembleRelease :tvApp:lintDebug :desktopApp:createDistributable
+      - name: What the APKs have in them (none of WireGuard's GPL tools)
+        run: .github/apk-libs.sh multiplatform/*App/build/outputs/apk/*/*.apk
 
   # The desktop app as people get it: the Windows .msi and the Linux .deb (and .rpm) built as the release builds
   # them, installed, and opened on the runner's screen (.github/desktop-smoke.sh). The pictures are the artifact.

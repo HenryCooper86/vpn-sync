@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.23.0 (not released yet)
+
+- **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
+  licence (GPL) isn't this project's. Connecting works as before.
+
 ## 1.22.0 (28 December 2026)
 
 - **Everything on the TV**: **Manage This Server…** opens what the other apps do: devices and guest passes, limits, people, traffic

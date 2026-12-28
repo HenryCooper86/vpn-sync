@@ -188,13 +188,14 @@ jobs:
             [ $try = 3 ] || { echo "::warning::the build failed (try $try): again in a minute"; sleep 60; }
           done
           exit 1
-      - name: Their signatures, and onto the release
+      - name: Their signatures, what is in them, and onto the release
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           mkdir release
           cp multiplatform/androidApp/build/outputs/apk/release/androidApp-release.apk "release/VPN-Sync-$version.apk"
           cp multiplatform/tvApp/build/outputs/apk/release/tvApp-release.apk "release/VPN-Sync-$version-android-tv.apk"
           for apk in release/*.apk; do "$tools/apksigner" verify --print-certs "$apk"; done
+          .github/apk-libs.sh release/*.apk
           gh release upload "$TAG" release/*.apk --clobber --repo "$GITHUB_REPOSITORY"
       - name: The key goes
         if: always()
