@@ -18,7 +18,8 @@
 
 Off until it's set up. It tells: a VPN or add-on that failed or works again, a restart, a new IP
 address, memory or disk over 90%, devices (or a person's together) at 80% and 100% of a limit, a device in use from more places at once
-than its limit or a person with more devices in use than theirs (once a day each), paused by the overage guard, expired, or about to, an Xray
+than its limit or a person with more devices in use than theirs (once a day each, and again for a pause that lasts until
+midnight), paused by the overage guard, expired, or about to, an Xray
 or sing-box with a hole that can't wait, subscriptions whose
 certificate isn't renewed, a home that isn't connected any more (and when it is again), a device that stopped using one VPN for another (that VPN may be blocked where it is now), a dynamic DNS name that couldn't be moved to the new IP (and when it could again), and
 a server it watches that didn't answer 3 checks in a row. Nothing about where devices connect from (only from how many places). What can't be
@@ -367,19 +368,25 @@ def home():
 
 
 def places(s, today):
-    """Who is over a limit of places at once (vpn-usage's places-over.tsv; @person: their devices), as (event, values): once
-    a day each, with how long at least it's paused when it is. The first time it looks, what's so already isn't news."""
-    told, first, new = {k: d for k, d in s.get("places", {}).items() if d == today}, "places" not in s, []
+    """Who is over a limit of places at once (vpn-usage's places-over.tsv; @person: their devices), as (event, values), with
+    how long at least it's paused when it is. Once a day each, and once more for a pause that lasts until midnight: that's
+    the second of a day, and news of its own. The first time it looks, what's so already isn't news."""
+    told, nights = ({k: d for k, d in s.get(w, {}).items() if d == today} for w in ("places", "nights"))
+    first, new = "places" not in s, []
     held = {r[0]: r[4] for r in rows("places-held.tsv") if len(r) > 4 and r[2] != "0"}          # (0: that pause is over)
     for r in sorted(rows("places-over.tsv")):
-        if len(r) < 4 or r[0] in told or not (r[1].isdigit() and r[2].isdigit()):
+        if len(r) < 4 or not (r[1].isdigit() and r[2].isdigit()):
+            continue
+        how = "" if r[0] not in held else "hour" if held[r[0]] == "1" else "night"
+        if r[0] in (nights if how == "night" else told):
             continue
         told[r[0]] = today
+        if how == "night":
+            nights[r[0]] = today
         person = r[0].startswith("@")
-        how = "" if r[0] not in held else "hour" if held[r[0]] == "1" else "night"
         if not first:
             new.append((("devices" if person else "places") + how, [r[0][1:] if person else r[0], int(r[1]), int(r[2])]))
-    s["places"] = told
+    s["places"], s["nights"] = told, nights
     return new
 
 
