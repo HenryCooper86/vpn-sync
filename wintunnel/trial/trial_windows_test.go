@@ -236,8 +236,10 @@ func (p *person) says(t *testing.T, keys ...string) string {
 }
 
 // page: what a page says; nothing when it can't be reached
-func page(url string) string {
-	c := http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+func page(url string) string { return pageIn(url, 4*time.Second) }
+
+func pageIn(url string, most time.Duration) string {
+	c := http.Client{Timeout: most, Transport: &http.Transport{DisableKeepAlives: true}}
 	r, err := c.Get(url)
 	if err != nil {
 		return ""
@@ -247,9 +249,12 @@ func page(url string) string {
 	return string(b)
 }
 
-// named: a page by its name, which only the VPN's name server knows; first that server itself is asked.
+// named: a page by its name, which only the VPN's name server knows, as soon as it's up; and that server itself is asked.
 func named(t *testing.T) {
 	t.Helper()
+	at := time.Now()
+	got := pageIn(fmt.Sprintf("http://a%d.example/", at.UnixNano()), 12*time.Second)
+	took := time.Since(at)
 	c, err := net.Dial("udp4", "10.66.0.1:53")
 	said := fmt.Sprint(err)
 	if err == nil {
@@ -261,9 +266,6 @@ func named(t *testing.T) {
 		c.Close()
 	}
 	is(t, "  the VPN's name server, asked directly", said, "true <nil>")
-	at := time.Now()
-	got := page(fmt.Sprintf("http://a%d.example/", at.UnixNano()))
-	took := time.Since(at)
 	if !is(t, fmt.Sprintf("  a page by its name (%.2f s)", took.Seconds()), got, "inside") || took > 2*time.Second {
 		out, _ := admin("powershell", "-NoProfile", "-Command", "Get-DnsClientServerAddress | Format-Table -AutoSize | Out-String -Width 200; Get-NetIPInterface | Format-Table ifIndex,InterfaceAlias,AddressFamily,InterfaceMetric,ConnectionState -AutoSize | Out-String -Width 200; Get-DnsClientNrptPolicy | Out-String; Get-Date -Format o; (Measure-Command { Resolve-DnsName b1.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b2.example -Server 10.66.0.1 -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds; (Measure-Command { Resolve-DnsName b3.example -DnsOnly -ErrorAction SilentlyContinue | Out-Default }).TotalSeconds")
 		t.Log(out)
@@ -537,11 +539,21 @@ func Test(t *testing.T) {
 	os.Remove(drop + `\request.new`)
 
 	// ---- without the block
+	told := func() {
+		out, _ := admin(exe, "log")
+		if len(out) > 9000 {
+			out = out[len(out)-9000:]
+		}
+		t.Log("---- the service's log\n" + out)
+	}
 	up := func(name, profile string, flags ...string) bool {
 		t.Helper()
 		at := time.Now()
 		ok := is(t, name, outcome(a.as(t, profile, append([]string{exe, "connect"}, flags...)...)), "0,UP")
 		t.Logf("     %.1f s", time.Since(at).Seconds())
+		if !ok {
+			told()
+		}
 		return ok
 	}
 	down := func(name string) {
@@ -663,6 +675,7 @@ func Test(t *testing.T) {
 	is(t, "start on, with nothing connected", last(a.as(t, "", exe, "start", "on")), "14,vpn-sync-tunnel: nothing is connected")
 	within(t, 45, "start on and off", func() {
 		up("connect, by the server's name", byName)
+		named(t)
 		is(t, "  start on", outcome(a.as(t, "", exe, "start", "on"))+" "+a.says(t, "state", "start"), "0,START\ton state=on start=yes")
 		is(t, "  start off", outcome(a.as(t, "", exe, "start", "off"))+" "+a.says(t, "state", "start"), "0,START\toff state=on start=no")
 		is(t, "  start on again", outcome(a.as(t, "", exe, "start", "on")), "0,START\ton")
@@ -705,6 +718,20 @@ func Test(t *testing.T) {
 	is(t, "  and it keeps no profile", regexp.MustCompile(`(?m)^(profile|next|vpnsync\.conf)`).MatchString(keptFiles), false)
 	is(t, "  (it was looked at)", strings.Contains(keptFiles, "owner"), true)
 
+	// ---- as often as it takes to see what comes up only now and then
+	for i := range 8 {
+		blocked(t, fmt.Sprintf("time %d", i+1), func() {
+			if up(fmt.Sprintf("connect --block, time %d", i+1), good, "--block") {
+				is(t, "  the page through the tunnel", page("http://198.51.100.7/"), "inside")
+			}
+			if i%2 == 1 {
+				down("  disconnect")
+			}
+		})
+	}
+	log, _ := admin(exe, "log")
+	t.Logf("in the service's log so far, Windows not being ready: %d times", strings.Count(log, "Windows wasn't ready"))
+
 	// ---- the app is gone
 	admin("sc.exe", "start", service)
 	time.Sleep(2 * time.Second)
@@ -739,8 +766,11 @@ func Test(t *testing.T) {
 		is(t, "  no "+f, os.IsNotExist(err), true)
 	}
 	is(t, "  no adapter, no rules", fmt.Sprintf("%v ", adapter())+rules(), "false WireGuard's false, ours false")
-	drv, _ := admin("sc.exe", "query", "WireGuard")
-	see(t, is(t, "  no driver", strings.Contains(drv, "1060"), true), drv)
+	drv, _ := admin("pnputil.exe", "/enum-drivers")
+	is(t, "  no driver among Windows' drivers", fmt.Sprint(strings.Contains(strings.ToLower(drv), "wireguard"), len(drv) > 200), "false true")
+	drv, _ = admin("sc.exe", "query", "WireGuard")
+	is(t, "  none running", strings.Contains(drv, "RUNNING"), false)
+	t.Log("what Windows still has of it:\n" + drv)
 	is(t, "  remove once more", outcome(admin(mine, "remove")), "0,REMOVED")
 }
 

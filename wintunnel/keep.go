@@ -336,6 +336,22 @@ func (k *keeper) begin(w why) *kept {
 	return had
 }
 
+// again makes what it was asked to connect with, and didn't come up, the next thing to connect with, unless there is a newer one.
+func (k *keeper) again(id string) bool {
+	if _, err := os.Lstat(k.next()); err == nil {
+		return false
+	}
+	had := load(k.profile())
+	return had != nil && had.id == id && os.Rename(k.profile(), k.next()) == nil
+}
+
+// undo is again's other way: it isn't tried once more after all.
+func (k *keeper) undo(id string) {
+	if n := load(k.next()); n != nil && n.id == id {
+		os.Rename(k.next(), k.profile())
+	}
+}
+
 // forget: nothing to connect with is left, now or at the computer's next start.
 func (k *keeper) forget() error {
 	err := errors.Join(remove(k.next()), remove(k.profile()), remove(k.conf()))

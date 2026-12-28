@@ -116,7 +116,19 @@ func serve() int {
 	s.over = true
 	came := s.came
 	s.mu.Unlock()
+	if came {
+		notAgain()
+	}
+	if !came && w == asked && s.unready() && s.k.again(had.id) && again() {
+		// (nothing is answered: whoever asked, or Windows, starts the service again, and a block that is held is held on)
+		log.Println("Windows wasn't ready for the new adapter: once more")
+		names.down()
+		free()
+		s.holdOn()
+		return 0
+	}
 	if !came && w == asked {
+		s.k.undo(had.id)
 		why := code
 		if err != nil {
 			why = err.Error()
@@ -274,6 +286,13 @@ func (s *service) exitCode() string {
 		return services.Error(st.ServiceSpecificExitCode).Error()
 	}
 	return windows.Errno(st.Win32ExitCode).Error()
+}
+
+// unready: Windows makes an adapter, and says a moment later that there is none, when its network hasn't taken it in yet.
+// WireGuard's service waits for that when the computer starts, and only then.
+func (s *service) unready() bool {
+	st, err := s.scm.Query()
+	return err == nil && st.Win32ExitCode == uint32(windows.ERROR_NOT_FOUND)
 }
 
 // MARK: the block, from one tunnel to the next

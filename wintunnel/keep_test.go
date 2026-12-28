@@ -369,3 +369,64 @@ func TestGone(t *testing.T) {
 		t.Error("a link was followed")
 	}
 }
+
+// Once more: what didn't come up is the next to connect with again; not over a newer one, and not another's.
+func TestAgain(t *testing.T) {
+	k := newKeeper(t, here)
+	if err := k.take(asks(id1, true, true, good), false); err != nil {
+		t.Fatal(err)
+	}
+	if k.again(id1) {
+		t.Error("before it was begun with")
+	}
+	if n := k.begin(asked); n == nil || n.id != id1 {
+		t.Fatalf("begins with %+v", n)
+	}
+	if k.again(id2) {
+		t.Error("another's")
+	}
+	if !k.again(id1) || load(k.profile()) != nil {
+		t.Error("isn't the next")
+	}
+	k.undo(id2)
+	if load(k.next()) == nil {
+		t.Error("another's was undone")
+	}
+	k.undo(id1)
+	if load(k.next()) != nil || load(k.profile()) == nil {
+		t.Error("isn't undone")
+	}
+	if !k.again(id1) {
+		t.Error("isn't the next, the second time")
+	}
+	if n := k.begin(asked); n == nil || n.id != id1 || !n.block || !n.start {
+		t.Errorf("begins again with %+v", n)
+	}
+	if err := k.take(asks(id2, false, false, good), true); err != nil {
+		t.Fatal(err)
+	}
+	if k.again(id1) || load(k.next()).id != id2 {
+		t.Error("over a newer one")
+	}
+}
+
+// Stopped by something else, and started with nothing asked: it doesn't connect, and keeps the profile only when it's to connect
+// at the computer's next start.
+func TestKeptForTheStart(t *testing.T) {
+	for _, start := range []bool{true, false} {
+		k := newKeeper(t, here)
+		if err := k.take(asks(id1, true, start, good), false); err != nil {
+			t.Fatal(err)
+		}
+		if k.begin(asked) == nil {
+			t.Fatal("doesn't begin")
+		}
+		k.ended(asked, true)
+		if k.begin(asked) != nil {
+			t.Errorf("start %v: connects though nobody asked", start)
+		}
+		if has := load(k.profile()) != nil; has != start {
+			t.Errorf("start %v: the profile is there: %v", start, has)
+		}
+	}
+}

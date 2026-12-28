@@ -14,6 +14,7 @@ const (
 	serviceKey  = `SYSTEM\CurrentControlSet\Services\` + serviceName
 	markStarted = "Started" // it has started since the computer did
 	markUp      = "Up"      // it connects, or did and hasn't ended as it should
+	markAgain   = "Again"   // with 1, 2 or 3: it tried once more, because Windows wasn't ready
 )
 
 var regCreateKeyEx = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegCreateKeyExW")
@@ -49,6 +50,25 @@ func marked(name string) bool {
 }
 
 func unmark(name string) { registry.DeleteKey(registry.LOCAL_MACHINE, serviceKey+`\`+name) }
+
+// again: whether to try once more. Three times; then all is as if it hadn't.
+func again() bool {
+	for _, n := range []string{"1", "2", "3"} {
+		if was, err := mark(markAgain + n); err != nil {
+			break
+		} else if !was {
+			return true
+		}
+	}
+	notAgain()
+	return false
+}
+
+func notAgain() {
+	for _, n := range []string{"1", "2", "3"} {
+		unmark(markAgain + n)
+	}
+}
 
 func reason() why {
 	was, err := mark(markStarted)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -516,6 +517,7 @@ func uninstall() (later bool, err error) {
 		s.Close()
 		time.Sleep(50 * time.Millisecond)
 	}
+	log.SetOutput(io.Discard) // (WireGuard's driver tells what it does)
 	// (the driver goes when no other WireGuard is up; one that needs it later installs it again)
 	if loadDLL(p) == nil {
 		if err := driver.Uninstall(); err != nil {
