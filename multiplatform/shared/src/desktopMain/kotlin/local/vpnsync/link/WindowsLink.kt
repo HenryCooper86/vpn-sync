@@ -150,6 +150,7 @@ class WindowsLink(
             }
             changes++
             if (code == null) throw LinkFailed(LinkFailed.Why.Dismissed)
+            if (code == TunnelRan.NOT_RUN) throw failed(sentence(code, ""))
             if (code != 0 || look()?.installed != "yes") throw failed(tr("The part that connects couldn't be installed."))
         }
         return true

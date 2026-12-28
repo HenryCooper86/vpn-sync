@@ -178,6 +178,15 @@ class WindowsLinkTest {
         assertEquals(LinkState.Off, windows.device.link)
     }
 
+    /** Windows didn't start it for the install either: the same words as when it doesn't start it later. */
+    @Test fun anInstallThatWindowsDoesNotStartIsSaidSo() = test {
+        val windows = device()
+        sys.yes = TunnelRan.NOT_RUN
+        windows.device.connect()
+        until { windows.device.detail != null }
+        assertTrue("antivirus" in windows.device.detail!!, windows.device.detail)
+    }
+
     @Test fun anotherPersonsIsNotTakenOver() = test {
         sys.installed = true; sys.mine = false; sys.state = "on"; sys.block = "yes"
         val windows = device()
