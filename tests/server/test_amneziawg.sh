@@ -124,11 +124,11 @@ nets() { s "python3 -c 'import json; print(*sorted(set(x[1] for x in json.load(o
 # places at once: two clients with one profile, on two networks, take turns at being the device's address
 places() {
 	local i n1 n2 missed=0
-	docker network create --internal --subnet 11.55.66.0/24 $T-c >/dev/null; docker network connect $T-c $T-srv
+	docker network create --internal --subnet 11.66.77.0/24 $T-c >/dev/null; docker network connect $T-c $T-srv
 	docker run -d --name $T-cli2 --privileged --cgroupns private --network $T-c --tmpfs /run --tmpfs /tmp $T-img >/dev/null
 	docker cp -q "$AWG_BIN/amneziawg-go" $T-cli2:/usr/local/bin/; [[ $1 == *.* ]] || docker cp -q "$AWG_BIN/awg" $T-cli2:/usr/local/bin/
 	IP2=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-c\").IPAddress}}" $T-srv)
-	n1=${IP%.*}.0; n2=11.55.66.0
+	n1=${IP%.*}.0; n2=11.66.77.0
 	s 'rm -f /var/lib/vpn-sync/report/places.json /var/lib/vpn-sync/report/places.tsv'
 	for i in $(seq 6); do [[ $i == 1 ]] || older 125; turn $T-cli $T-cli2; done
 	ok "one client: its network" "$(nets)" "$n1"
