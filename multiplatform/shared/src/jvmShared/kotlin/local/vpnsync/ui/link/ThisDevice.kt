@@ -87,6 +87,19 @@ private fun sheetTitle(store: Store) = if (store.phone) tr("This Phone") else tr
 internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
     val sheets = LocalSheets.current
     val chosen = t.chosen
+    val leftOver = t.leftOver
+    if (leftOver != null) {
+        Card(Modifier.testTag("this-device"), radius = 16.dp, padding = 12.dp) {
+            Text(
+                if (leftOver) tr("VPN Sync's block is still on this computer, and no profile here goes with it: nothing leaves outside the VPN until you disconnect.")
+                else tr("VPN Sync's connection is still on this computer, and no profile here goes with it."),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            t.problem?.let { Text(it, Modifier.padding(top = 8.dp), fontSize = 13.sp, lineHeight = 17.sp, color = palette.danger) }
+            Row(Modifier.padding(top = 10.dp)) { SmallButton(tr("Disconnect")) { t.disconnectLeftOver() } }
+        }
+        return
+    }
     if (chosen == null) {
         Card(Modifier.testTag("this-device"), radius = 16.dp, padding = 12.dp) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -97,6 +110,7 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                     )
                     Text(tr("Connect without another app."), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    t.problem?.let { Text(it, fontSize = 13.sp, lineHeight = 17.sp, color = palette.danger) }
                 }
                 SmallButton(tr("Set Up…"), prominent = true) { openSetUpThisDevice(sheets, store, t) }
             }
@@ -139,8 +153,14 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
         FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             if (t.on && t.keptOn) Text(tr("Android keeps this on. Turn it off in VPN settings."), fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else SmallButton(if (t.on) tr("Disconnect") else tr("Connect"), prominent = !t.on) { t.press() }
+            // (no tunnel, after one that didn't come up: once more, with a block staying)
+            if (t.stats?.gone == true && t.note == LinkNote.Failed) SmallButton(tr("Connect"), prominent = true) { t.tryAgain() }
             if (link == LinkState.NoAnswer || t.note == LinkNote.NotReadable) {
-                SmallButton(tr("Get Its Profile Again"), enabled = !fetching, prominent = true) { store.launchChange { t.getAgain(store, chosen.server) } }
+                SmallButton(tr("Get Its Profile Again"), enabled = !fetching, prominent = true) {
+                    fun get() { store.launchChange { t.getAgain(store, chosen.server) } }
+                    val lifts = t.blockLifts(store, chosen.server)
+                    if (lifts == null) get() else sheets.confirm(tr("Get its profile again?"), lifts, tr("Get Its Profile Again"), destructive = false) { get() }
+                }
             }
             if (fetching) {
                 Spinner()
@@ -167,6 +187,8 @@ private fun usual(store: Store, t: ThisDevice, server: String): String? = when (
     LinkNote.NotReadable -> tr("This profile can't be read any more. Get its profile again.")
     LinkNote.Failed -> tr("The connection couldn't be started. Try again.")
     null -> if (t.link != LinkState.NoAnswer) null
+        else if (t.stats?.gone == true && t.blocks) tr("The VPN connection is down. Nothing leaves this computer outside the VPN until it's back or you disconnect.")
+        else if (t.stats?.gone == true) tr("The VPN connection is down, so what this computer sends doesn't go through the VPN. If it doesn't come back, press Disconnect, then Connect.")
         else if (store.phone && t.keptOn) tr("%@ isn't answering. Until it does, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.", server)
         else if (store.phone) tr("%@ isn't answering. Until it does, or you disconnect, this phone has no internet.", server)
         else tr("%@ isn't answering. Until it does, or you disconnect, this computer has no internet.", server)

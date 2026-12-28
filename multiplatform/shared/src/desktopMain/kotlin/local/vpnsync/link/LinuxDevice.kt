@@ -36,28 +36,70 @@ class LinuxDevice(
     init {
         device.warning = { if (!device.on && device.chosen != null) engine.installNote() else null }
         device.changed = { away.keepInStep() }
-        // (after it is down: what was installed from the .tar.gz goes with it)
-        device.whenStopped = { scope.launch { try { device.settled(); away.off(); engine.removeInstalled() } catch (e: CancellationException) { throw e } catch (_: Exception) {} } }
+        device.beforeStopping = { removeEverything() }
+        device.endLeftOver = { removeEverything() }
+        // (after it is down: what was installed from the .tar.gz goes with it, and the trusted Wi-Fi)
+        device.whenStopped = {
+            scope.launch {
+                try {
+                    device.settled()
+                    // (a block that stays is for the card's Disconnect, which needs the part that connects)
+                    if (!engine.there() && engine.installedHere()) removeEverything() else away.off()
+                } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+            }
+        }
     }
+
+    private suspend fun removeEverything() { engine.removeEverything(away.enabled); away.removed() }
 
     private fun options() = LinkOptions(block = block, atStart = device.atStart)
 
-    fun block(yes: Boolean) { block = yes; prefs.setBool(BLOCK, yes); device.optionsChanged(); away.keepInStep() }
+    fun block(yes: Boolean) {
+        val was = block
+        val live = device.on && device.fetching == null
+        keepBlock(yes)
+        val n = ++switched
+        device.optionsChanged(); away.keepInStep()
+        // (connected, the switch says what is in force: it goes back when the tunnel wasn't put up anew with it)
+        if (live) scope.launch {
+            device.settled()
+            if (n != switched) return@launch
+            val real = engine.status()?.block
+            if (if (real != null) real != yes else !device.on) keepBlock(real ?: was)
+        }
+    }
+
+    private var switched = 0
+    private fun keepBlock(yes: Boolean) { block = yes; prefs.setBool(BLOCK, yes) }
 
     /** Whether a VPN carries this computer's traffic: its own, or another one the way out goes through. */
     fun vpnOn(net: DeviceNet): Boolean = engine.probesInside() || net.side("1.1.1.1") == local.vpnsync.model.Protection.Resolver.Side.inside
 
     /**
      * Shows a tunnel or block that is there without this app having put it up: from when the computer started, or from
-     * before the app was closed. Which profile it is, by the server's key.
+     * before the app was closed. Which profile it is, by the server's key. One that no profile here goes with gets a card of
+     * its own, with Disconnect.
      */
     suspend fun look() {
-        if (device.on || !engine.probesInside()) return
+        if (device.on) { device.leftOver = null; return }
+        if (!device.atRest) return
+        if (!engine.there()) {
+            // (with no profile left the helper would still connect where the Wi-Fi isn't trusted)
+            device.leftOver = if (away.enabled && device.profiles.isEmpty()) false else null
+            return
+        }
         val status = engine.status()
-        val of = device.profiles.toList().firstOrNull { e ->
-            val conf = withContext(io) { try { secrets.get("this.${e.server}") } catch (_: Exception) { null } }
+        val confs = device.profiles.toList().map { e -> e to withContext(io) { try { secrets.get("this.${e.server}") } catch (_: Exception) { null } } }
+        val match = confs.firstOrNull { (_, conf) ->
             status != null && status.peer.isNotEmpty() && conf?.lineSequence()?.any { it.substringBefore('=').trim().equals("PublicKey", ignoreCase = true) && it.substringAfter('=').trim() == status.peer } == true
-        } ?: device.chosen ?: return
+        }?.first
+        // (the block alone names no server, and a profile that can't be read just now may be the one)
+        val of = match ?: device.chosen?.takeIf { status == null || status.peer.isEmpty() || confs.any { it.second == null } }
+        if (device.on || !device.atRest) return
+        if (of == null) { device.leftOver = status?.block == true; return }
+        device.leftOver = null
+        // (what blocks now is put up again with it, also if the settings were lost)
+        if (status?.block == true) keepBlock(true)
         device.adopt(of, status?.since)
     }
 
@@ -66,7 +108,7 @@ class LinuxDevice(
      * the network decides, the helper has done that already.
      */
     suspend fun resume() {
-        if (engine.probesInside()) look() else if (!away.enabled) device.connectAgain(started = true)
+        if (engine.there() || away.enabled && device.profiles.isEmpty()) look() else if (!away.enabled) device.connectAgain(started = true)
     }
 
     companion object {

@@ -90,8 +90,10 @@ class ThisDeviceTest : StoreTest() {
         val now = { start.toEpochMilli() + testScheduler.currentTime }
         engine = FakeEngine(now)
         servers()
-        return ThisDevice(platform.prefs, secrets, engine, backgroundScope, now)
+        return ThisDevice(platform.prefs, secrets, engine, backgroundScope, now, options = { LinkOptions(block = block) })
     }
+    /** A Linux computer's "Block the internet without the VPN". */
+    private var block = false
 
     /** Set up as pixel on Tokyo and Paris, and connected through Tokyo. */
     private suspend fun TestScope.connected(server: String = "Tokyo"): Pair<Store, ThisDevice> {
@@ -225,6 +227,46 @@ class ThisDeviceTest : StoreTest() {
         t.connect(); check("said once", t.problem, null); runCurrent(); t.disconnect()
         fails = { null }; check("got", t.getAgain(s, "Tokyo"), true); check("and nothing to say", t.problem to t.link, null to LinkState.Off)
         t.connect(); advanceTimeBy(3_000); check("connected", t.link to engine.up, LinkState.Connected to tokyo.profile("pixel"))
+    }
+
+    private suspend fun TestScope.blocked(): Pair<Store, ThisDevice> {
+        block = true
+        val (s, t) = connected()
+        engine.holdsBlock = true; t.optionsChanged(); advanceTimeBy(3_000); engine.log.clear()
+        check("blocking", engine.blocked(), true)
+        return s to t
+    }
+
+    @Test fun aBlockThatHasToBeLiftedIsSaidAndPutBack() = storeTest {
+        val (s, t) = blocked()
+        check("said before", (t.blockLifts(s, "Tokyo") != null) to t.blockLifts(s, "Paris"), true to null)
+        check("got", t.getAgain(s, "Tokyo"), true); advanceTimeBy(3_000)
+        check("on again with it", listOf(t.link, engine.blocked(), t.problem), listOf(LinkState.Connected, true, null))
+        // not to be had: the old one, with the block
+        fails = { if ("--device" in it) SSHError.Timeout else null }
+        check("not", t.getAgain(s, "Tokyo"), false); advanceTimeBy(3_000)
+        check("as it was", listOf(engine.up, engine.blocked()), listOf(tokyo.profile("pixel"), true))
+        // new keys that don't get here: the old one stays up for the block's sake
+        sheet(s, "Tokyo", "pixel").rekey(); advanceTimeBy(slow * 3)
+        check("blocked still", listOf(engine.blocked(), engine.up != null), listOf(true, true))
+        check("says why", t.problem?.startsWith("The keys were replaced"), true)
+        // the password window closed for what would lift it: nothing is done, and nothing is asked again
+        fails = { null }; engine.downRefused = true; engine.log.clear(); log.clear()
+        check("quietly not", t.getAgain(s, "Tokyo"), false); advanceTimeBy(3_000)
+        check("nothing", listOf(engine.log, log, engine.blocked()), listOf(emptyList<String>(), emptyList<String>(), true))
+    }
+
+    @Test fun removingThisDeviceOrItsServerKeepsTheBlock() = storeTest {
+        val (s, t) = blocked()
+        check("said before", (t.blockStays(s, "Tokyo", listOf("pixel")) != null) to t.blockStays(s, "Tokyo", listOf("tv")), true to null)
+        t.around(s, "Tokyo", listOf("pixel"), removes = true) { check("still up", engine.up != null, true); KeysChange.Done }; advanceTimeBy(3_000)
+        check("forgotten, not lifted", listOf(t.entry("Tokyo"), engine.log, engine.blocked(), t.link), listOf(null, emptyList<String>(), true, LinkState.Off))
+    }
+
+    @Test fun forgettingTheServerKeepsTheBlock() = storeTest {
+        val (s, t) = blocked()
+        s.remove("Tokyo"); advanceTimeBy(3_000)
+        check("not lifted", listOf(engine.log, engine.blocked(), t.entry("Tokyo")), listOf(emptyList<String>(), true, null))
     }
 
     @Test fun whatIsPressedMeanwhileHolds() = storeTest {

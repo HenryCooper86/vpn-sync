@@ -30,6 +30,10 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     var up: String? = null; var options: LinkOptions? = null
     var answers = true; var slow = 0L
     var keptOn = false; var blocks = false
+    /** A Linux computer's block, which only [down] takes away, and whether the person closes the password window for that. */
+    var holdsBlock = false; var downRefused = false
+    private var blocking = false
+    override fun blocked() = blocking
     /** The network and the server are gone: nothing resolves, nothing answers. */
     var dead = false
     val fail = ArrayDeque<LinkFailed.Why>()
@@ -51,8 +55,13 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
         delay(slow)
         (if (dead) LinkFailed.Why.NoName else fail.removeFirstOrNull())?.let { up = before; log += "fail ${host(profile)}"; throw LinkFailed(it) }
         up = profile; this.options = options; answered = 0; log += "up ${host(profile)}"
+        blocking = holdsBlock && options.block
     }
-    override suspend fun down() = alone { delay(slow); up?.let { log += "down ${host(it)}" }; up = null }
+    override suspend fun down() = alone {
+        delay(slow)
+        if (downRefused) throw LinkFailed(LinkFailed.Why.Dismissed)
+        up?.let { log += "down ${host(it)}" }; up = null; blocking = false
+    }
     override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(1, 2, answered, keptOn, blocks) }
 }
 

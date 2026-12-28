@@ -81,7 +81,11 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 TopRow(
                     many = store.servers.size >= 2, probing = probing,
-                    onProbe = { scope.launch { probing = true; try { store.probeAll() } finally { probing = false } } },
+                    onProbe = {
+                        // (on a computer whose own VPN the check would go through, nothing would be checked: said, as in This Computer)
+                        if (store.thisDevice?.probesInside() == true) sheets.toast(tr("Disconnect to check for blocked ports. Now the check would go through the VPN."))
+                        else scope.launch { probing = true; try { store.probeAll() } finally { probing = false } }
+                    },
                     onLinks = { openMultiServerLinks(sheets, store) },
                     onRefresh = ::refresh,
                     onSettings = { openSettings(sheets, store) },

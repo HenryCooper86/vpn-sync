@@ -46,7 +46,7 @@ class LinuxLinkTest {
     private val prefs = MemoryPrefs()
     private val secrets = MemorySecrets()
     private var bundle = mapOf(
-        "vpn-sync-link" to "#!/bin/bash\n# one\necho 'a  b'\n", "local.vpnsync.link.policy" to "<policy/>\n",
+        "vpn-sync-link" to "#!/bin/bash\n# one\necho 'a  b'\n", "local.vpnsync.link.policy" to "<policy/>\n", "50-local.vpnsync.link.rules" to "// rules\n",
         "vpn-sync-link.service" to "[Service]\n", "vpn-sync-link-block.service" to "[Unit]\n",
         "90-vpn-sync-link" to "#!/bin/sh\n# a network\n",
     )
@@ -68,13 +68,23 @@ class LinuxLinkTest {
               exit ${'$'}?
             fi
             case ${'$'}2 in up|trust) cat > "${'$'}d/stdin" ;; esac
-            if [ -f "${'$'}d/code-${'$'}2" ]; then echo "vpn-sync-link: ${'$'}(cat "${'$'}d/message" 2>/dev/null)" >&2; exit ${'$'}(cat "${'$'}d/code-${'$'}2"); fi
             net="${'$'}d/root/sys/class/net/vpnsync" run="${'$'}d/root/run/vpn-sync-link"
+            if [ -f "${'$'}d/code-${'$'}2" ]; then
+              c=${'$'}(cat "${'$'}d/code-${'$'}2")
+              # (as the helper: a tunnel that didn't come up leaves none, and only the block where there was one)
+              if [ "${'$'}2 ${'$'}c" = "up 14" ]; then
+                rm -rf "${'$'}net"
+                if grep -q block=yes "${'$'}run/status" 2>/dev/null; then printf 'backend=\nblock=yes\nstart=no\npeer=%s\nsince=1000\n' "${'$'}(sed -n 's/^PublicKey = //p' "${'$'}d/stdin")" > "${'$'}run/status"; else rm -rf "${'$'}run"; fi
+              fi
+              echo "vpn-sync-link: ${'$'}(cat "${'$'}d/message" 2>/dev/null)" >&2; exit ${'$'}c
+            fi
             case ${'$'}2 in
             up) mkdir -p "${'$'}net/statistics" "${'$'}run"; echo 100 > "${'$'}net/statistics/rx_bytes"; echo 200 > "${'$'}net/statistics/tx_bytes"
                 block=no; case "${'$'}*" in *--block*) block=yes ;; esac
                 printf 'backend=nm\nblock=%s\nstart=no\npeer=%s\nsince=1000\n' ${'$'}block "${'$'}(sed -n 's/^PublicKey = //p' "${'$'}d/stdin")" > "${'$'}run/status" ;;
-            down|remove) rm -rf "${'$'}net" "${'$'}run" ;;
+            down) rm -rf "${'$'}net" "${'$'}run" ;;
+            remove) rm -rf "${'$'}net" "${'$'}run"
+                lib="${'$'}d/root/usr/lib/vpn-sync-link"; [ ! -f "${'$'}lib/from-archive" ] || rm "${'$'}lib/from-archive" "${'$'}lib/vpn-sync-link" ;;
             here) cat "${'$'}d/here" 2>/dev/null || exit 13 ;;
             esac
             """.trimIndent() + "\n",
@@ -128,14 +138,17 @@ class LinuxLinkTest {
             return assertFailsWith<LinkFailed> { e.up("x", LinkOptions()) }
         }
         assertEquals(LinkFailed.Why.NoName, says(11).why)
+        assertTrue("Press Disconnect, then Connect" in says(11, "the server's name wasn't found: it can't be looked up while the internet is blocked. Disconnect, then connect again").sentence!!)
         assertEquals(LinkFailed.Why.Dismissed, says(126).why)
         for ((code, message, words) in listOf(
             Triple(2, "", "doesn't understand"), Triple(10, "this profile can't be used: x", "Get its profile again"), Triple(12, "", "nftables"),
+            Triple(13, "NetworkManager doesn't manage this computer's network, so wg-quick has to connect it: install wireguard-tools", "doesn't manage"),
             Triple(13, "neither NetworkManager nor wg-quick is here: install wireguard-tools", "Install wireguard-tools"),
             Triple(13, "wg-quick needs resolvconf for the VPN's name server", "openresolv"), Triple(13, "this computer's kernel has no WireGuard", "has no WireGuard"),
             Triple(13, "flock, ip or timeout is missing on this computer", "flock, ip or timeout"),
             Triple(14, "the tunnel didn't come up (RTNETLINK answers: File exists)", "The VPN didn't come up. (RTNETLINK answers: File exists)"),
-            Triple(14, "the tunnel didn't come up", "Try again"), Triple(15, "", "still going on"), Triple(127, "", "permission"), Triple(1, "odd", "(odd)"),
+            Triple(14, "the tunnel didn't come up", "Try again"), Triple(14, "/etc/wireguard/vpnsync.conf is somebody else's: it stays as it is", "wasn't made by VPN Sync"),
+            Triple(14, "this profile has only IPv6, and this computer has it switched off", "only IPv6"), Triple(14, "the tunnel didn't come up (nothing was sent to the server)", "Nothing could be sent"), Triple(15, "", "still going on"), Triple(127, "", "permission"), Triple(1, "odd", "(odd)"),
         )) {
             val f = says(code, message)
             assertEquals(LinkFailed.Why.Other, f.why, "$code")
@@ -197,28 +210,111 @@ class LinuxLinkTest {
         assertEquals(LinkState.Off, linux.device.link)
     }
 
-    @Test fun aTunnelThatGoesByItselfKeepsWhatStartsWithTheComputer() = test {
+    /** Networking off and on: the interface goes, the helper still holds the connection and brings it back. */
+    @Test fun aTunnelThatIsGoneWhileTheHelperHoldsItCanBeDisconnected() = test {
         val linux = device()
         connected(linux)
         tunnelGone()          // (its status stays: nobody took it down)
-        until { linux.device.link == LinkState.Off }
-        assertEquals(LinkNote.TakenOver, linux.device.note)
+        until { linux.device.link == LinkState.NoAnswer }
+        delay(1_500)
+        assertEquals(LinkState.NoAnswer, linux.device.link); assertNull(linux.device.note); assertEquals(true, linux.device.stats?.gone)
         assertEquals(emptyList(), calls())
-        // switching it off then takes away what the computer would still connect with
-        linux.device.connectAtStart(false)
-        until { calls() == listOf("down") }
+        linux.device.disconnect()
+        until { calls() == listOf("down") && linux.device.link == LinkState.Off }
     }
 
-    @Test fun aServerThatFailsWhileTheBlockIsOnLeavesWhatWasThere() = test {
+    @Test fun aServerThatFailsWhileTheBlockIsOnIsShownWithTheBlockAndNoTunnel() = test {
         val linux = device(); linux.block(true)
         connected(linux)
         answer("up", 14, "the tunnel didn't come up (no route)")
         linux.device.choose(linux.device.entry("Paris")!!)
-        until { linux.device.detail != null }
-        until { linux.device.link == LinkState.Connected }
-        assertEquals("Tokyo", linux.device.chosen!!.server)
-        assertTrue("no route" in linux.device.detail!!)
+        until { linux.device.detail != null && linux.device.link == LinkState.NoAnswer }
+        assertEquals("Paris", linux.device.chosen!!.server)
+        assertTrue("no route" in linux.device.detail!!); assertTrue(linux.device.blocks); assertEquals(true, linux.device.stats?.gone)
         assertFalse("down" in calls(), "the block stays until Disconnect")
+        // Connect on the card: once more, without lifting the block
+        File(dir, "code-up").delete(); forgetCalls()
+        linux.device.tryAgain()
+        until { linux.device.link == LinkState.Connected }
+        assertEquals(listOf("up --block"), calls()); assertNull(linux.device.detail)
+    }
+
+    @Test fun connectAtStartIsSwitchedWhileOnlyTheBlockIsUp() = test {
+        installed()
+        File(root, "run/vpn-sync-link").mkdirs(); paths.status.writeText("backend=\nblock=yes\nstart=yes\npeer=\nsince=1\n")
+        prefs.setBool("this.atStart", true)
+        val linux = device(); linux.resume()
+        until { linux.device.link == LinkState.NoAnswer }
+        linux.device.connectAtStart(false)
+        until { calls() == listOf("start off") }
+        linux.device.connectAtStart(true)
+        until { calls() == listOf("start off", "start on") }
+    }
+
+    @Test fun connectAtStartThatCannotBeSetPutsTheSwitchBack() = test {
+        val linux = device()
+        connected(linux)
+        answer("start", 14, "it can't be set to connect when this computer starts")
+        linux.device.connectAtStart(true)
+        until { linux.device.detail != null }
+        assertFalse(linux.device.atStart); assertEquals("false", prefs.string("this.atStart"))
+        assertEquals("This computer couldn't be set to connect when it starts.", linux.device.detail)
+    }
+
+    @Test fun theBlockSwitchSaysWhatIsInForce() = test {
+        val linux = device()
+        connected(linux)
+        answer("up", 126)
+        linux.block(true)
+        until { !linux.block }
+        assertNull(linux.device.detail); assertEquals(listOf("up --block"), calls())
+        // no nft: the helper leaves the tunnel as it was, and so does the app
+        forgetCalls(); answer("up", 12, "this computer can't block the internet without the VPN: nft is missing, or doesn't work")
+        linux.block(true)
+        until { !linux.block && linux.device.link == LinkState.Connected }
+        assertTrue("nftables" in linux.device.detail!!); assertEquals(listOf("up --block"), calls())
+        // and off again, refused: it stays on
+        File(dir, "code-up").delete(); linux.block(true); until { "block=yes" in paths.status.readText() }
+        answer("up", 126); linux.block(false)
+        delay(1_000); until { linux.block && linux.device.link == LinkState.Connected }
+    }
+
+    @Test fun aBlockThatCannotBeLiftedIsNotCalledDisconnected() = test {
+        val linux = device(); linux.block(true)
+        connected(linux)
+        answer("down", 12, "the internet is still blocked, and nft, which could lift that, is missing: restart the computer, or install nftables and disconnect again")
+        linux.device.disconnect()
+        until { linux.device.detail != null }
+        assertTrue(linux.device.on); assertTrue("Restart this computer" in linux.device.detail!!, linux.device.detail)
+    }
+
+    @Test fun stopUsingThatCannotTakeItDownRemovesNothing() = test {
+        val linux = device(); linux.block(true)
+        connected(linux)
+        answer("remove", 126)
+        linux.device.stopUsing()
+        until { calls() == listOf("remove") }; delay(500)
+        assertEquals(listOf("remove"), calls(), "one question")
+        assertEquals(2, linux.device.profiles.size); assertNull(linux.device.problem); assertEquals(LinkState.Connected, linux.device.link)
+        forgetCalls(); answer("remove", 14, "something of the tunnel is still there")
+        linux.device.stopUsing()
+        until { linux.device.problem != null }
+        assertEquals(2, linux.device.profiles.size); assertTrue("Nothing was removed." in linux.device.problem!!)
+        forgetCalls(); File(dir, "code-remove").delete()
+        linux.device.stopUsing()
+        until { linux.device.profiles.isEmpty() }; delay(500)
+        assertEquals(listOf("remove"), calls()); assertNull(secrets.get("this.Tokyo"))
+    }
+
+    @Test fun whatIsThereWithoutAProfileHasADisconnect() = test {
+        installed()
+        File(root, "run/vpn-sync-link").mkdirs(); paths.status.writeText("backend=\nblock=yes\nstart=no\npeer=$TOKYO_KEY\nsince=1\n")
+        val linux = LinuxDevice(prefs, secrets, engine(), scope, { clock }, Dispatchers.IO)          // (the settings are gone)
+        linux.resume()
+        assertEquals(true, linux.device.leftOver)
+        linux.device.disconnectLeftOver()
+        until { linux.device.leftOver == null }
+        assertEquals(listOf("remove"), calls())
     }
 
     @Test fun aClosedPasswordWindowIsNotAnError() = test {
@@ -314,7 +410,7 @@ class LinuxLinkTest {
         File(dir, "code").delete()
         assertTrue(e.ask())
         assertEquals("/bin/sh -s", calls().last())
-        for ((file, at) in listOf("vpn-sync-link" to paths.helper, "local.vpnsync.link.policy" to paths.policy, "vpn-sync-link.service" to File(paths.units, "vpn-sync-link.service"), "90-vpn-sync-link" to paths.dispatcher))
+        for ((file, at) in listOf("vpn-sync-link" to paths.helper, "local.vpnsync.link.policy" to paths.policy, "vpn-sync-link.service" to File(paths.units, "vpn-sync-link.service"), "50-local.vpnsync.link.rules" to paths.rules, "90-vpn-sync-link" to paths.dispatcher))
             assertContentEquals(bundle[file]!!.toByteArray(), at.readBytes(), file)
         assertTrue(paths.helper.canExecute()); assertTrue(paths.dispatcher.canExecute()); assertTrue(paths.fromArchive.exists()); assertTrue(e.allowed()); assertNull(e.installNote())
 
@@ -329,9 +425,9 @@ class LinuxLinkTest {
         assertTrue(e.allowed())
         forgetCalls()
         assertTrue(e.ask()); assertEquals(emptyList(), calls())
-        e.removeInstalled(); assertEquals(emptyList(), calls())
+        e.removeEverything(false); assertEquals(emptyList(), calls())
         paths.fromArchive.writeText("")
-        e.removeInstalled(); assertEquals(listOf("remove"), calls())
+        e.removeEverything(false); assertEquals(listOf("remove"), calls())
     }
 
     @Test fun stopUsingTakesAwayWhatTheAppInstalledOnceItIsDown() = test {
@@ -340,9 +436,8 @@ class LinuxLinkTest {
         until { linux.device.link == LinkState.Connected }
         forgetCalls()
         linux.device.stopUsing()
-        until { "remove" in calls() }
-        assertEquals("remove", calls().last())
-        assertTrue("down" in calls())
+        until { linux.device.profiles.isEmpty() }; delay(500)
+        assertEquals(listOf("remove"), calls())
     }
 
     @Test fun connectWithoutTheHelperInstallsItFirst() = test {
@@ -436,7 +531,7 @@ class LinuxLinkTest {
         linux.device.connect(); until { linux.device.link == LinkState.Connected }; delay(300)
         assertEquals(listOf("up --block --start"), calls().drop(3))
         linux.device.stopUsing(); until { !linux.away.enabled }
-        assertEquals("trust off", calls().last { it != "remove" })
+        assertEquals("remove", calls().last())
     }
 
     @Test fun whenItCannotBeSwitchedOnItStaysOffAndSaysWhy() = test {

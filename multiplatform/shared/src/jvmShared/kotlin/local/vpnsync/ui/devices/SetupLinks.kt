@@ -615,7 +615,8 @@ internal class LostDeviceModel(val sheets: Sheets, val store: Store, val server:
         if (working) return
         working = true
         // (this device may be the one, and on that VPN)
-        store.launchChange { store.changingKeys(server, listOf(device), removes = false) { execute() } }
+        // (working also when the change wasn't made: a password window of the computer's was closed)
+        store.launchChange { try { store.changingKeys(server, listOf(device), removes = false) { execute() } } finally { working = false } }
     }
 
     private suspend fun execute(): KeysChange {
@@ -664,6 +665,7 @@ private fun LostDeviceForm(m: LostDeviceModel) {
                     )
                 }
             }
+            m.store.thisDevice?.blockLifts(m.store, m.server, listOf(m.device))?.let { note -> FormSection { row { NoteRow(note, palette.warning) } } }
             if (m.working) FormSection { row { ProgressRow(m.stepText) } }
             FormError(m.error)
         }

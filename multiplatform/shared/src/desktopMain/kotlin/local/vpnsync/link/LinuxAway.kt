@@ -92,6 +92,9 @@ class LinuxAway(
         }
     }
 
+    /** The helper's `remove` took the trusted Wi-Fi with it: the switch is off, nothing to run. */
+    suspend fun removed() = one.withLock { enabled = false; prefs.setBool(ON, false); looks = 0; idle = false }
+
     /** With Stop Using the VPN on This Computer. */
     suspend fun off() = one.withLock { if (enabled) set(false, names) }
 

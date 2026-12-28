@@ -384,7 +384,10 @@ private fun DangerSections(m: DeviceSheetModel) {
             ActionRow(tr("Replace Keys…"), "key", destructive = true) {
                 sheets.confirm(
                     tr("Replace the keys of %@?", live.title(n)),
-                    tr("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone."),
+                    listOfNotNull(
+                        tr("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone."),
+                        m.store.thisDevice?.blockLifts(m.store, m.server, listOf(n)),
+                    ).joinToString("\n\n"),
                     tr("Replace Keys"),
                 ) { m.rekey() }
             }
@@ -394,7 +397,8 @@ private fun DangerSections(m: DeviceSheetModel) {
     FormSection(footer = tr("Revokes its OpenVPN certificate, removes its WireGuard peer on %@. This can't be undone.", m.server)) {
         row {
             ActionRow(tr("Remove Device…"), destructive = true) {
-                sheets.confirm(tr("Remove %@?", n), tr("Its profiles stop working on every VPN."), tr("Remove %@", n)) { m.remove() }
+                val note = m.store.thisDevice?.blockStays(m.store, m.server, listOf(n))
+                sheets.confirm(tr("Remove %@?", n), listOfNotNull(tr("Its profiles stop working on every VPN."), note).joinToString("\n\n"), tr("Remove %@", n)) { m.remove() }
             }
         }
     }

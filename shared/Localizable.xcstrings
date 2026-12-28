@@ -3525,6 +3525,16 @@
         }
       }
     },
+    "/etc/wireguard/vpnsync.conf wasn't made by VPN Sync, so it's left as it is. Move it away, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/etc/wireguard/vpnsync.conf 不是 VPN Sync 生成的，所以保持原样。请把它移走，再按“连接”。"
+          }
+        }
+      }
+    },
     "0": {},
     "1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.": {
       "localizations": {
@@ -10069,6 +10079,16 @@
         }
       }
     },
+    "Get its profile again?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新获取配置？"
+          }
+        }
+      }
+    },
     "Get the Command": {
       "localizations": {
         "zh-Hans": {
@@ -13658,6 +13678,16 @@
         }
       }
     },
+    "NetworkManager doesn't manage this computer's network. Install wireguard-tools, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NetworkManager 没有管理这台电脑的网络。请安装 wireguard-tools，再按“连接”。"
+          }
+        }
+      }
+    },
     "Networks": {
       "localizations": {
         "zh-Hans": {
@@ -14858,6 +14888,16 @@
         }
       }
     },
+    "Nothing could be sent to the server.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法向服务器发送任何数据。"
+          }
+        }
+      }
+    },
     "Nothing counted yet. This fills up day by day.": {
       "localizations": {
         "zh-Hans": {
@@ -15024,6 +15064,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在此之前没有记录"
+          }
+        }
+      }
+    },
+    "Nothing was removed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有移除任何内容。"
           }
         }
       }
@@ -16379,6 +16429,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "面板"
+          }
+        }
+      }
+    },
+    "Part of the connection is still there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接仍有一部分还在。"
           }
         }
       }
@@ -21869,12 +21929,52 @@
         }
       }
     },
+    "The block can't be lifted because nft is missing. Restart this computer, or install nftables and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少 nft，无法解除阻止上网。请重启这台电脑，或安装 nftables 后重试。"
+          }
+        }
+      }
+    },
+    "The block can't be lifted. Restart this computer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解除阻止上网。请重启这台电脑。"
+          }
+        }
+      }
+    },
+    "The block couldn't be put back: until you connect, this computer can use the internet outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能重新启用阻止上网：在连接之前，这台电脑可以不经过 VPN 上网。"
+          }
+        }
+      }
+    },
     "The connection couldn't be started. (%@)": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "无法开始连接。（%@）"
+          }
+        }
+      }
+    },
+    "The connection from before couldn't be taken down.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法断开之前的连接。"
           }
         }
       }
@@ -21919,6 +22019,46 @@
         }
       }
     },
+    "The server's name can't be looked up while the internet is blocked. Press Disconnect, then Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止上网期间无法解析服务器的域名。请按“断开”，再按“连接”。"
+          }
+        }
+      }
+    },
+    "The tunnel got no address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道没有获得地址。"
+          }
+        }
+      }
+    },
+    "The VPN connection is down, so what this computer sends doesn't go through the VPN. If it doesn't come back, press Disconnect, then Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 连接已中断，这台电脑发出的流量不经过 VPN。如果没有自动恢复，请按“断开”，再按“连接”。"
+          }
+        }
+      }
+    },
+    "The VPN connection is down. Nothing leaves this computer outside the VPN until it's back or you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 连接已中断。在它恢复或你断开之前，这台电脑的任何流量都不会绕过 VPN 发出。"
+          }
+        }
+      }
+    },
     "The VPN didn't come up. (%@)": {
       "localizations": {
         "zh-Hans": {
@@ -21955,6 +22095,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台电脑无法使用这个配置文件。请重新获取。"
+          }
+        }
+      }
+    },
+    "This computer couldn't be set to connect when it starts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将这台电脑设为启动时自动连接。"
           }
         }
       }
@@ -22015,6 +22165,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个 VPN Sync 副本不带负责连接的组件。请用 .deb、.rpm 或 .tar.gz 安装 VPN Sync。"
+          }
+        }
+      }
+    },
+    "This profile has only IPv6, which is switched off on this computer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此配置只有 IPv6，而这台电脑关闭了 IPv6。"
           }
         }
       }
@@ -26552,6 +26712,16 @@
         }
       }
     },
+    "VPN Sync couldn't save what it needs on this computer. Is the disk full?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 无法在这台电脑上保存所需内容。磁盘是否已满？"
+          }
+        }
+      }
+    },
     "VPN Sync does this while it's closed too. On a cable or mobile data it connects: they aren't a Wi-Fi you trust.": {
       "localizations": {
         "zh-Hans": {
@@ -26724,6 +26894,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 在服务器上安装或更改端口之前会先创建快照，并且只保留最新完成的一个（Lightsail 每月约按每 GB 0.05 美元收费）。要回滚：在 Lightsail 控制台打开“快照”，选择用该快照创建新实例，把静态 IP 移到新实例（或在 VPN Sync 中更新服务器地址），然后删除旧实例。"
+          }
+        }
+      }
+    },
+    "VPN Sync's block is still on this computer, and no profile here goes with it: nothing leaves outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑上仍有 VPN Sync 的阻止上网设置，但这里没有对应的配置：在你断开之前，任何流量都不会绕过 VPN 发出。"
+          }
+        }
+      }
+    },
+    "VPN Sync's connection is still on this computer, and no profile here goes with it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑上仍有 VPN Sync 的连接，但这里没有对应的配置。"
           }
         }
       }
@@ -29899,6 +30089,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”：只能使用字母、数字、- 和 _。"
+          }
+        }
+      }
+    },
+    "“Block the internet without the VPN” is lifted for a moment while the new profile is fetched, and is put back afterwards.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取新配置时会暂时解除“未连接 VPN 时阻止上网”，之后重新启用。"
+          }
+        }
+      }
+    },
+    "“Block the internet without the VPN” stays on: this computer will have no internet until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“未连接 VPN 时阻止上网”保持启用：在你断开连接之前，这台电脑无法上网。"
           }
         }
       }

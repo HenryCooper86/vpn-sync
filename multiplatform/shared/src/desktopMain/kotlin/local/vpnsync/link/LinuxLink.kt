@@ -18,6 +18,8 @@ class LinuxPaths(root: File = File("/")) {
     /** Left by the install from here (the .tar.gz): what a package brought is the package's. */
     val fromArchive = File(folder, "from-archive")
     val policy = File(root, "usr/share/polkit-1/actions/local.vpnsync.link.policy")
+    /** (Who isn't asked. On some systems only root and polkit can look into this folder.) */
+    val rules = File(root, "usr/share/polkit-1/rules.d/50-local.vpnsync.link.rules")
     val units = File(root, "etc/systemd/system")
     /** What NetworkManager runs when the network is another (a package has it in /usr/lib/NetworkManager). */
     val dispatcher = File(root, "etc/NetworkManager/dispatcher.d/90-vpn-sync-link")
@@ -68,6 +70,8 @@ class LinuxLink(
     private fun current(): Boolean = FILES.all { (name, at) ->
         val mine = bundled(name) ?: return@all true
         val there = at(paths)
+        // (what can't be looked at can't be compared: it's installed with the rest)
+        if (there.parentFile.isDirectory && !there.parentFile.canExecute()) return@all true
         there.isFile && there.length() == mine.size.toLong() && there.readBytes().contentEquals(mine)
     }
 
@@ -82,7 +86,8 @@ class LinuxLink(
     override suspend fun ask(): Boolean {
         if (allowed()) return true
         val script = installScript() ?: throw LinkFailed(LinkFailed.Why.Other, sentence = tr("This copy of VPN Sync doesn't have the part that connects. Install VPN Sync from its .deb, .rpm or .tar.gz."))
-        val r = run(listOf("/bin/sh", "-s"), script)
+        // (a second Connect meanwhile waits for the first, and finds it done)
+        val r = one.withLock { if (allowed()) return true; start(listOf("/bin/sh", "-s"), script) }
         if (r.code == DISMISSED) throw LinkFailed(LinkFailed.Why.Dismissed)
         if (r.code != 0 || !allowed()) throw LinkFailed(LinkFailed.Why.Other, sentence = if (r.code == NO_PKEXEC) noPkexec() else tr("The part that connects couldn't be installed."))
         return true
@@ -100,10 +105,11 @@ class LinuxLink(
             if (!text.endsWith("\n") || "\n$END\n" in text) return null
             out.append("cat > \"\$d/$name\" <<'$END'\n").append(text).append("$END\n")
         }
-        out.append("mkdir -p /usr/lib/vpn-sync-link /usr/share/polkit-1/actions /etc/systemd/system /etc/NetworkManager/dispatcher.d\n")
+        out.append("mkdir -p /usr/lib/vpn-sync-link /usr/share/polkit-1/actions /usr/share/polkit-1/rules.d /etc/systemd/system /etc/NetworkManager/dispatcher.d\n")
         out.append(": > /usr/lib/vpn-sync-link/from-archive\n")
         out.append("install -m 755 \"\$d/vpn-sync-link\" /usr/lib/vpn-sync-link/vpn-sync-link\n")
         out.append("install -m 644 \"\$d/local.vpnsync.link.policy\" /usr/share/polkit-1/actions/\n")
+        out.append("install -m 644 \"\$d/50-local.vpnsync.link.rules\" /usr/share/polkit-1/rules.d/\n")
         out.append("install -m 644 \"\$d/vpn-sync-link.service\" \"\$d/vpn-sync-link-block.service\" /etc/systemd/system/\n")
         out.append("install -m 755 \"\$d/90-vpn-sync-link\" /etc/NetworkManager/dispatcher.d/90-vpn-sync-link\n")
         out.append("! command -v systemctl > /dev/null || systemctl daemon-reload || true\n")
@@ -121,34 +127,67 @@ class LinuxLink(
         if (r.code == 0) { given = Given(profile, options); return }
         if (given == null) given = Given("", options)          // (it may have this one now, or the one from before)
         if (r.code == DISMISSED) { held = was; throw LinkFailed(LinkFailed.Why.Dismissed) }
-        if (!isUp() && status() == null) held = false
-        if (r.code == NAME_NOT_FOUND) throw LinkFailed(LinkFailed.Why.NoName)
-        throw LinkFailed(LinkFailed.Why.Other, sentence = sentence(r))
+        if (!there()) held = false
+        // (a tunnel that is still there is one the helper left as it was)
+        if (r.code == NAME_NOT_FOUND) {
+            val why = if ("while the internet is blocked" in r.said) tr("The server's name can't be looked up while the internet is blocked. Press Disconnect, then Connect.") else null
+            throw LinkFailed(LinkFailed.Why.NoName, sentence = why, kept = true)
+        }
+        throw LinkFailed(LinkFailed.Why.Other, sentence = sentence(r), kept = true)
     }
 
     override suspend fun down() {
         // (nothing there, and nothing left to connect at the start: no question for that)
-        if (!isUp() && status() == null && !held) return
+        if (!there() && !held) return
         val r = run(listOf(paths.helper.path, "down"))
         seen()
         if (r.code == 0) { held = false; return }
         if (r.code == DISMISSED) throw LinkFailed(LinkFailed.Why.Dismissed)
         // (no helper, and nothing it left: an app that was removed and put back)
         if (!paths.helper.isFile && !isUp()) { held = false; return }
-        throw LinkFailed(LinkFailed.Why.Other, sentence = tr("It couldn't be disconnected. (%@)", r.said.ifEmpty { "${r.code}" }))
+        throw notTakenDown(r)
     }
 
-    /** (The helper takes the status away with the tunnel; one that went by itself leaves it.) */
-    override fun ended(): Boolean = (!isUp() && status() == null).also { if (it) held = false }
+    private fun notTakenDown(r: Ran) = LinkFailed(
+        LinkFailed.Why.Other, kept = true,
+        sentence = if (r.code == NO_NFT && "is missing" in r.said) tr("The block can't be lifted because nft is missing. Restart this computer, or install nftables and try again.")
+            else if (r.code == NO_NFT) tr("The block can't be lifted. Restart this computer.")
+            else if (r.code == BUSY) tr("Another change to the connection is still going on. Try again.")
+            else tr("It couldn't be disconnected. (%@)", reason(r.said) ?: r.said.ifEmpty { "${r.code}" }),
+    )
+
+    /**
+     * Stop Using, and Disconnect for what no profile here goes with: the helper's `remove` in one question ends the tunnel,
+     * the block and the trusted Wi-Fi ([trusting]), and takes what was installed from here.
+     */
+    suspend fun removeEverything(trusting: Boolean) {
+        if (!there() && !held && !trusting && !paths.fromArchive.exists()) return
+        if (!paths.helper.isFile) {
+            if (isUp()) throw LinkFailed(LinkFailed.Why.Other, sentence = tr("The part that connects isn't installed. Press Connect to install it."))
+            held = false
+            return
+        }
+        val r = run(listOf(paths.helper.path, "remove"))
+        seen()
+        if (r.code == DISMISSED) throw LinkFailed(LinkFailed.Why.Dismissed)
+        if (r.code != 0) throw notTakenDown(r)
+        held = false
+    }
+
+    /** (The helper takes the status away with the tunnel: while it's there the helper still holds the connection.) */
+    override fun ended(): Boolean = (!there()).also { if (it) held = false }
+
+    /** Whether there is a tunnel, or the helper still holds one or a block. */
+    fun there(): Boolean = isUp() || status() != null
 
     /** The tunnel went by itself (the computer is shutting down or asleep): connecting at the start stays set. */
     override suspend fun lost() {}
 
     override suspend fun startAtBoot(yes: Boolean) {
         val r = when {
-            isUp() -> run(listOf(paths.helper.path, "start", if (yes) "on" else "off"))
-            // (off, with a tunnel that went by itself: what the computer still has to connect with goes)
-            !yes && held && !blocked() -> return down()
+            there() -> run(listOf(paths.helper.path, "start", if (yes) "on" else "off"))
+            // (off, with a connection that went without a trace: what the computer still has to connect with goes)
+            !yes && held -> return down()
             else -> return
         }
         if (r.code == DISMISSED) throw LinkFailed(LinkFailed.Why.Dismissed)
@@ -183,8 +222,12 @@ class LinuxLink(
     /** Which network this is, asked without root; null when it can't be known, as without NetworkManager. */
     suspend fun here(): Here? = withContext(io) {
         val p = try { ProcessBuilder(plain + paths.helper.path + "here").redirectError(ProcessBuilder.Redirect.DISCARD).start() } catch (_: IOException) { return@withContext null }
-        val said = try { p.outputStream.close(); p.inputStream.bufferedReader().readText() } catch (_: IOException) { "" }
+        var said = ""
+        // (read beside the wait, or one that hangs would never be given up on)
+        val reader = Thread { said = try { p.inputStream.bufferedReader().readText() } catch (_: IOException) { "" } }.apply { isDaemon = true; start() }
+        try { p.outputStream.close() } catch (_: IOException) {}
         if (!p.waitFor(30, TimeUnit.SECONDS)) { p.destroy(); return@withContext null }
+        reader.join(2000)
         if (p.exitValue() != 0) return@withContext null
         val v = said.lines().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
         val net = v["NET"] ?: return@withContext null
@@ -194,14 +237,11 @@ class LinuxLink(
         )
     }
 
+    /** Whether the part that connects was installed by the app (the .tar.gz). */
+    fun installedHere(): Boolean = paths.fromArchive.exists()
+
     /** Whether NetworkManager may be here: without it nobody tells the helper that the network is another. */
     fun networkManager(): Boolean = paths.networkManager.isDirectory
-
-    /** Stop Using the VPN on This Computer, on a copy from the .tar.gz: what was installed from here goes again. */
-    suspend fun removeInstalled() {
-        if (!paths.fromArchive.exists() || !paths.helper.isFile) return
-        if (run(listOf(paths.helper.path, "remove")).code == 0) held = false
-    }
 
     /** Whether the helper may still have a tunnel, a block or a connection at the start of ours. */
     private var held: Boolean
@@ -229,12 +269,13 @@ class LinuxLink(
 
     /**
      * The kernel counts handshakes and keepalives among the bytes, so the server last answered when the received bytes
-     * last rose. With the block on and the tunnel gone it isn't null: null would take the block away.
+     * last rose. While the helper holds a connection whose tunnel is gone (networking off and on) it isn't null: null would say
+     * it ended, though it comes back, and would take a block away.
      */
     override suspend fun stats(): LinkStats? = withContext(io) {
         val block = blocked()
         val received = if (isUp()) number("rx_bytes") else null
-        if (received == null) { seen(); return@withContext if (block) LinkStats(0, 0, 0, blocks = true) else null }
+        if (received == null) { seen(); return@withContext if (status() != null) LinkStats(0, 0, 0, blocks = block, gone = true) else null }
         if (received < lastReceived) seen()
         if (received > 0 && received > lastReceived) answered = now()
         lastReceived = received
@@ -266,12 +307,19 @@ class LinuxLink(
         10 -> tr("This computer can't use this profile. Get its profile again.")
         12 -> tr("This computer can't block the internet without the VPN. Install nftables, or switch the block off.")
         13 -> when {
+            "doesn't manage" in r.said -> tr("NetworkManager doesn't manage this computer's network. Install wireguard-tools, then press Connect.")
             "wireguard-tools" in r.said -> tr("This computer has neither NetworkManager nor wg-quick. Install wireguard-tools, then press Connect.")
             "resolvconf" in r.said -> tr("Install openresolv or systemd-resolved, then press Connect: the VPN's name server needs one of them.")
             "no WireGuard" in r.said -> tr("This computer's system has no WireGuard.")
             else -> tr("Something this computer needs to connect is missing. (%@)", r.said)
         }
-        14 -> r.said.substringAfter('(', "").removeSuffix(")").let { if (it.isEmpty()) tr("The VPN didn't come up. Try again.") else tr("The VPN didn't come up. (%@)", it) }
+        14 -> reason(r.said) ?: r.said.substringAfter('(', "").removeSuffix(")").let {
+            when {
+                it.isNotEmpty() -> tr("The VPN didn't come up. (%@)", reason(it) ?: it)
+                r.said.isEmpty() || r.said == "the tunnel didn't come up" -> tr("The VPN didn't come up. Try again.")
+                else -> tr("The VPN didn't come up. (%@)", r.said)
+            }
+        }
         BUSY -> tr("Another change to the connection is still going on. Try again.")
         NO_PKEXEC -> noPkexec()
         127 -> if (paths.helper.isFile) tr("This computer didn't give permission to connect. An administrator's password may be needed.")
@@ -279,8 +327,24 @@ class LinuxLink(
         else -> tr("The connection couldn't be started. (%@)", r.said.ifEmpty { "${r.code}" })
     }
 
+    /** The helper's own lines that are always the same, in the person's words; null for any other. */
+    private fun reason(said: String): String? = when {
+        said.startsWith("the tunnel didn't come up") -> null
+        said == "it can't be set to connect when this computer starts" -> tr("This computer couldn't be set to connect when it starts.")
+        said.endsWith("is somebody else's: it stays as it is") -> tr("/etc/wireguard/vpnsync.conf wasn't made by VPN Sync, so it's left as it is. Move it away, then press Connect.")
+        said == "this profile has only IPv6, and this computer has it switched off" -> tr("This profile has only IPv6, which is switched off on this computer.")
+        said.startsWith("nothing can be written to") || said.startsWith("its folders can't be") -> tr("VPN Sync couldn't save what it needs on this computer. Is the disk full?")
+        said == "something of the tunnel is still there" -> tr("Part of the connection is still there.")
+        said == "it has no address" -> tr("The tunnel got no address.")
+        said == "nothing was sent to the server" -> tr("Nothing could be sent to the server.")
+        said == "the tunnel that was there doesn't go" -> tr("The connection from before couldn't be taken down.")
+        else -> null
+    }
+
     private companion object {
         const val NAME_NOT_FOUND = 11
+        /** From `down` and `remove`: nft is gone, so the block can't be lifted. */
+        const val NO_NFT = 12
         const val BUSY = 15
         const val DISMISSED = 126
         /** Ours: there is no pkexec to start. */
@@ -291,6 +355,7 @@ class LinuxLink(
         val FILES: List<Pair<String, (LinuxPaths) -> File>> = listOf(
             "vpn-sync-link" to { p -> p.helper },
             "local.vpnsync.link.policy" to { p -> p.policy },
+            "50-local.vpnsync.link.rules" to { p -> p.rules },
             "vpn-sync-link.service" to { p -> File(p.units, "vpn-sync-link.service") },
             "vpn-sync-link-block.service" to { p -> File(p.units, "vpn-sync-link-block.service") },
             "90-vpn-sync-link" to { p -> p.dispatcher },

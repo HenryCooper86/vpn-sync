@@ -25,7 +25,8 @@ import local.vpnsync.ui.palette
 fun LinuxAwayRow(linux: LinuxDevice) {
     val away = linux.away
     LaunchedEffect(away) { while (true) { away.look(); delay(LinuxAway.LOOK_MS) } }
-    if (!away.possible) return
+    // (switched on, it stays to be switched off, also when NetworkManager is gone)
+    if (!away.possible && !away.enabled) return
     Column(Modifier.fillMaxWidth()) {
         SwitchRow(tr("Connect away from Wi-Fi you trust"), away.enabled) { away.enable(it) }
         val note = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
