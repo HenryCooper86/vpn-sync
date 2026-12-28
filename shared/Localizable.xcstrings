@@ -33152,6 +33152,16 @@
           }
         }
       }
+    },
+    "Android no longer lets VPN Sync be a VPN, so it doesn't connect by itself. Press Connect and say yes to Android's question.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 已不再允许 VPN Sync 作为 VPN，所以它不会自动连接。请按“连接”，并在系统询问时选择同意。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

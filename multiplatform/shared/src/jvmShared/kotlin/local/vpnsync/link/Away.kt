@@ -48,10 +48,17 @@ fun awayDecision(net: Net, trusted: Collection<String>, keptOn: Boolean, another
 }
 
 /** `this.away*` in the settings. */
-class Away(private val prefs: Prefs, private val device: () -> ThisDevice, private val anotherVpn: () -> Boolean = { false }) {
+class Away(
+    private val prefs: Prefs, private val device: () -> ThisDevice,
+    /** Whether the system still lets this app be a VPN. Asking it must not take the VPN from another app. */
+    private val allowed: () -> Boolean = { true },
+    private val anotherVpn: () -> Boolean = { false },
+) {
     var enabled: Boolean by mutableStateOf(prefs.bool(ON) ?: false); private set
     var names: List<String> by mutableStateOf(read()); private set
     var net: Net by mutableStateOf<Net>(Net.None); private set
+    /** The system no longer lets this app be a VPN (the person had it forgotten): until Connect asks again, it connects nowhere. */
+    private var refused by mutableStateOf(false)
 
     /**
      * The network it has done its part for. It acts once on each: a person who presses Connect or Disconnect there has the
@@ -68,10 +75,16 @@ class Away(private val prefs: Prefs, private val device: () -> ThisDevice, priva
 
     /** Acts on the network there is, if it hasn't yet: also asked when the connection has come up, or gone. */
     fun look() {
+        val was = refused
+        refused = enabled && !allowed()
         if (!enabled) return
         val t = device()
         if (t.chosen == null) return
         val key = when (val n = net) { is Net.Wifi -> "wifi:" + n.name.orEmpty(); Net.Other -> "other"; Net.None -> return }
+        // (given back, and not by a press of Connect: it does its part here after all)
+        if (was && !refused && !t.on) done = null
+        // (a press of Connect that gives it back has the last word on this network, as any press)
+        if (refused) { done = key; return }
         if (key == done) return
         when (awayDecision(net, names, t.keptOn, !t.on && anotherVpn())) {
             AwayDo.Connect -> t.connectAway()
@@ -85,11 +98,15 @@ class Away(private val prefs: Prefs, private val device: () -> ThisDevice, priva
         done = key
     }
 
+    /** What to say while the system doesn't let it: on the card, under the switch and in the notification. */
+    fun warning(): String? =
+        if (refused && !device().on) tr("Android no longer lets VPN Sync be a VPN, so it doesn't connect by itself. Press Connect and say yes to Android's question.") else null
+
     /** What the notification says while it only watches; null when it doesn't. */
     fun notice(): LinkNotice? {
         if (!enabled || device().chosen == null) return null
         val n = net
-        return LinkNotice(tr("Not connected"), if (n is Net.Wifi && n.name in names) tr("On a Wi-Fi you trust.") else tr("VPN Sync connects away from Wi-Fi you trust."))
+        return LinkNotice(tr("Not connected"), warning() ?: if (n is Net.Wifi && n.name in names) tr("On a Wi-Fi you trust.") else tr("VPN Sync connects away from Wi-Fi you trust."))
     }
 
     private fun keep(list: List<String>) {

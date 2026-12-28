@@ -85,6 +85,9 @@ class ThisDevice(
     /** What else goes off with [stopUsing], and with the last profile (the platform's own choices). */
     var whenStopped: () -> Unit = {}
 
+    /** What the card says about connecting by itself when it can't (the platform's own: [Away.warning]). */
+    var warning: () -> String? = { null }
+
     /** (Two at once would write over each other.) */
     private val taking = Mutex()
 

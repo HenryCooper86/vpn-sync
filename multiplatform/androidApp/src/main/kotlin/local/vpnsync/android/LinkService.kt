@@ -43,8 +43,10 @@ class LinkService : Service() {
         if (intent?.action == DISCONNECT) d.disconnect()
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, tr("Connection"), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-        show(d.phoneNotice() ?: Phone.away(this).notice())
+        val front = show(d.phoneNotice() ?: Phone.away(this).notice())
         coming = false; running = this
+        // (refused: only when Android started it again by itself; [start] doesn't ask where it would be)
+        if (!front) { running = null; stopSelf(); return START_NOT_STICKY }
         // (intent null: Android ended the app and starts it again)
         if (intent == null) Phone.resume(this)
         val away = Phone.away(this)
@@ -53,7 +55,11 @@ class LinkService : Service() {
         if (saying == null) saying = Phone.scope.launch {
             Phone.words(this@LinkService)
             // (and whether Disconnect belongs under it)
-            snapshotFlow { Triple(d.phoneNotice() ?: Phone.away(this@LinkService).notice(), d.on, d.keptOn) }.collect { (says, _, _) -> if (says != null) show(says) }
+            snapshotFlow { Triple(d.phoneNotice() ?: Phone.away(this@LinkService).notice(), d.on, d.keptOn) }.collect { (says, _, _) ->
+                // (refused from now on, the notification can't be changed any more: it goes, with the service, and doesn't
+                // stay saying what was. What brings the permission back starts the service anew)
+                if (says != null && !show(says)) { running = null; saying = null; stopSelf() }
+            }
         }
         return START_STICKY
     }
@@ -64,7 +70,8 @@ class LinkService : Service() {
         if (running === this) running = null
     }
 
-    private fun show(says: LinkNotice?) {
+    /** Says it, and says whether the service is in the foreground with it. */
+    private fun show(says: LinkNotice?): Boolean {
         val n = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_connection)
             .setContentTitle(says?.title ?: "VPN Sync").setContentText(says?.text)
             .setStyle(says?.text?.let { Notification.BigTextStyle().bigText(it) })
@@ -78,12 +85,13 @@ class LinkService : Service() {
         // "location" as well while the Wi-Fi's name is wanted: Android gives it to a service of that type begun from the
         // open app. Begun otherwise (after the phone's start) it's refused, and the service goes on without.
         if (Build.VERSION.SDK_INT >= 29 && Phone.away(this).enabled && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            try { startForeground(1, n, exempted or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION); return }
+            try { startForeground(1, n, exempted or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION); return true }
             catch (e: Exception) { Log.w(MainActivity.TAG, "without the location: ${e.javaClass.simpleName}") }
         }
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, exempted) else startForeground(1, n)
-        } catch (e: Exception) { Log.w(MainActivity.TAG, "not in the foreground: ${e.javaClass.simpleName}") }
+            return true
+        } catch (e: Exception) { Log.w(MainActivity.TAG, "not in the foreground: ${e.javaClass.simpleName}"); return false }
     }
 
     private fun disconnectAction(): Notification.Action = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_connection), tr("Disconnect"),
@@ -104,18 +112,19 @@ class LinkService : Service() {
          * Started once more while the app is in front, whether it runs or not: what Android allows a service goes by where
          * it was last started from.
          */
-        fun again(app: Context) {
-            coming = true
-            try { app.startForegroundService(Intent(app, LinkService::class.java)) }
-            catch (e: Exception) { coming = false; Log.w(MainActivity.TAG, "the service: ${e.javaClass.simpleName}") }
-        }
+        fun again(app: Context) = start(app)
 
         /** The notification once more, now that Android may show it. */
         fun sayAgain() { running?.let { it.show(Phone.device(it).phoneNotice()) } }
 
         fun keep(app: Context, yes: Boolean) {
             if (!yes) { if (!coming) { running?.stopSelf(); running = null }; return }
-            if (running != null || coming) return
+            if (running == null && !coming) start(app)
+        }
+
+        private fun start(app: Context) {
+            // (a service that can't come to the foreground ends the app: see [Phone.mayBeVpn]. Connected, it's allowed)
+            if (!Phone.mayBeVpn(app)) return
             coming = true
             try { app.startForegroundService(Intent(app, LinkService::class.java)) }
             catch (e: Exception) { coming = false; Log.w(MainActivity.TAG, "the service: ${e.javaClass.simpleName}") }       // (the connection itself doesn't need it)

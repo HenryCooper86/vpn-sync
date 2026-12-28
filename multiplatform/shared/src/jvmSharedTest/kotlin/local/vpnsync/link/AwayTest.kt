@@ -38,7 +38,8 @@ class AwayTest {
         val secrets = MemorySecrets().apply { set("this.Lab", profile(TOKYO)) }
         val t = run { prefs.setString("this.profiles", "[\"Lab/phone\"]"); ThisDevice(prefs, secrets, engine, scope.backgroundScope, now) }
         var other = false
-        val away = Away(prefs, { t }) { other }
+        var may = true
+        val away = Away(prefs, { t }, allowed = { may }) { other }
         /** What the app does: it looks again when the connection is there or gone. */
         fun later() { scope.advanceTimeBy(1_100); away.look(); scope.advanceTimeBy(1_100) }
     }
@@ -122,6 +123,29 @@ class AwayTest {
         assertEquals(LinkState.Connected, f.t.link)
         f.away.seen(Net.Wifi("cafe")); f.later()
         assertEquals(LinkState.Connected, f.t.link)
+        f.t.disconnect(); runCurrentAll(f)
+    }
+
+    @Test fun whenAndroidNoLongerLetsItBeAVpnItSaysSo() = runTest {
+        val f = Fx(this)
+        f.may = false; f.engine.may = false
+        f.away.enable(true); f.away.seen(Net.Other); f.later()
+        assertEquals(LinkState.Off, f.t.link)
+        assertEquals("Android no longer lets VPN Sync be a VPN, so it doesn't connect by itself. Press Connect and say yes to Android's question.", f.away.warning())
+        assertEquals(f.away.warning(), f.away.notice()?.text)
+        // given back: it connects on the network there is
+        f.may = true; f.engine.may = true; f.away.seen(Net.Other); f.later()
+        assertEquals(LinkState.Connected, f.t.link); assertNull(f.away.warning())
+        f.t.disconnect(); runCurrentAll(f)
+    }
+
+    @Test fun givenBackByConnectThePressStands() = runTest {
+        val f = Fx(this)
+        f.may = false; f.engine.may = false
+        f.away.enable(true); f.away.trust("home"); f.away.seen(Net.Wifi("home")); f.later()
+        f.may = true; f.engine.may = true; f.t.connect(); f.later(); f.later()
+        assertEquals(LinkState.Connected, f.t.link)                             // (though this Wi-Fi is trusted)
+        assertNull(f.away.warning())
         f.t.disconnect(); runCurrentAll(f)
     }
 

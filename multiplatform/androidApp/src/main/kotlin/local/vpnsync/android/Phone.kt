@@ -1,7 +1,10 @@
 package local.vpnsync.android
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Process
 import android.provider.Settings
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineScope
@@ -54,7 +57,7 @@ object Phone {
         // (watching for the Wi-Fi it keeps the app alive as a connection does)
         val d = ThisDevice(p.prefs, p.secrets, tunnel, scope, keepAlive = { LinkService.keep(app, it || awayMade?.enabled == true) }, options = choice::options, io = Dispatchers.IO)
         lateinit var watch: AndroidNets
-        val away = Away(p.prefs, { d }, anotherVpn = { watch.vpnUp() })
+        val away = Away(p.prefs, { d }, allowed = { mayBeVpn(app) }, anotherVpn = { watch.vpnUp() })
         watch = AndroidNets(app) { away.seen(it) }
         made = d; awayMade = away; nets = watch
         val access = AndroidAwayAccess(app, p.bridge, tunnel)
@@ -64,11 +67,26 @@ object Phone {
             { t, _ -> BlockRow(t, choice, apps, settings) },
         )
         d.whenStopped = { away.enable(false) }
+        d.warning = away::warning
         // (switched on or off: watch or not; and when the connection is there or gone, look again)
         scope.launch { snapshotFlow { away.enabled }.drop(1).collect { watching(app, it) } }
         scope.launch { snapshotFlow { d.link }.collect { away.look() } }
         d
     }
+
+    /**
+     * Whether Android still lets this app be a VPN: not after the person had it forgotten in Android's VPN settings. Asked
+     * of the app-op: [android.net.VpnService.prepare] would take the VPN from another app. Without it Android 14 and later
+     * refuse the service its place in the foreground, and end the app for that.
+     */
+    fun mayBeVpn(context: Context): Boolean = try {
+        val ops = context.getSystemService(AppOpsManager::class.java)
+        @Suppress("DEPRECATION")
+        val mode = if (Build.VERSION.SDK_INT >= 29) ops.unsafeCheckOpNoThrow(ACTIVATE_VPN, Process.myUid(), context.packageName)
+            else ops.checkOpNoThrow(ACTIVATE_VPN, Process.myUid(), context.packageName)
+        mode == AppOpsManager.MODE_ALLOWED
+    } catch (_: Exception) { true }
+    private const val ACTIVATE_VPN = "android:activate_vpn"
 
     fun away(context: Context): Away { device(context); return awayMade!! }
 

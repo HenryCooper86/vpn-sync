@@ -63,7 +63,7 @@ fun AwayRow(away: Away, access: AwayAccess) {
             IconAction("trash", tr("Stop trusting %@", name)) { away.forget(name) }
         }
         if (away.names.isEmpty()) Text(tr("No Wi-Fi is trusted yet, so VPN Sync connects on all of them."), note, fontSize = 13.sp, lineHeight = 17.sp, color = small)
-        val problem = when {
+        val problem = away.warning() ?: when {
             !access.granted() -> tr("VPN Sync may not see the precise location any more, so it connects on every Wi-Fi.")
             !access.locationOn() -> tr("Location is off in Android's settings, so no Wi-Fi can be recognised: VPN Sync connects on all of them.")
             net is Net.Wifi && net.name == null -> tr("Android doesn't say this Wi-Fi's name, so it isn't trusted.")

@@ -122,6 +122,8 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
         sentence(store, t, chosen.server)?.let {
             Text(it, Modifier.padding(top = 8.dp), fontSize = 13.sp, lineHeight = 17.sp, color = palette.warning)
         }
+        // (a "no" to Android's question says so already)
+        if (t.note != LinkNote.NotAllowed) t.warning()?.let { Text(it, Modifier.padding(top = 8.dp), fontSize = 13.sp, lineHeight = 17.sp, color = palette.warning) }
         t.problem?.let { Text(it, Modifier.padding(top = 8.dp), fontSize = 13.sp, lineHeight = 17.sp, color = palette.danger) }
         val stats = t.stats
         if (link == LinkState.Connected && stats != null) {
