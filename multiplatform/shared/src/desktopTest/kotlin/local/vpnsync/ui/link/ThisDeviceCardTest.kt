@@ -39,6 +39,7 @@ import local.vpnsync.ui.SheetHost
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.servers.ServersList
 import local.vpnsync.ui.settings.StoreFixture
+import local.vpnsync.ui.settings.askRemove
 
 /** This phone on the VPN: the card on the first screen in each of its states, Set Up, and the sheet This Phone. */
 class ThisDeviceCardTest {
@@ -244,6 +245,19 @@ class ThisDeviceCardTest {
         onNodeWithText("Open VPN Settings").performScrollTo().performClick(); waitForIdle()
         assertEquals(1, opened)
         onNodeWithText("Stop Using the VPN on This Computer…").performScrollTo().performClick(); waitForIdle()
+        onNodeWithText("Always-on VPN is on for VPN Sync.", substring = true).assertExists()
+    }
+
+    /** Removing the server this phone is kept on is as Stop Using is: Android goes on wanting the VPN. */
+    @Test fun removingTheServerAndroidKeepsOnWarnsToo() = card { x ->
+        x.setUp("Paris", "Tokyo")          // (the last one set up is the chosen one)
+        x.engine.keptOn = true
+        show(x)
+        onNodeWithText("Connect").performClick(); later(x)
+        askRemove(x.sheets, x.store, "Paris"); waitForIdle()
+        onNodeWithText("Always-on VPN is on for VPN Sync.", substring = true).assertDoesNotExist()
+        x.sheets.asking = null
+        askRemove(x.sheets, x.store, "Tokyo"); waitForIdle()
         onNodeWithText("Always-on VPN is on for VPN Sync.", substring = true).assertExists()
     }
 

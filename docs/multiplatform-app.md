@@ -66,8 +66,9 @@ also the TV's). The model is shared and tested without a phone (`link/`): what i
 (`Away.kt`). It lives outside the activity and the app lock: a foreground service (`androidApp/LinkService.kt`), a
 receiver for the phone's start, a quick-settings tile, and Android's Always-on VPN (`VpnSyncApp.kt`). The block is
 Android's **Block connections without VPN**; the app only opens the settings and says what it finds. Android exempts the VPN
-app itself from the block, so the port checks still get out; but while the tunnel is up, the app's own SSH goes through
-it, so a server that has stopped answering the phone can't be asked for a new profile until the block is off.
+app itself from the block, so the port checks still get out. While the tunnel is up the app's own SSH goes through it;
+**Get Its Profile Again** takes the tunnel down first, so it reaches a server that no longer answers the phone, with the
+block on too.
 
 Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
 precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type

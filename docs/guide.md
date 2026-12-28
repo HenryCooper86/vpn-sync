@@ -762,8 +762,8 @@ iPad, the Mac, Windows and Linux, devices still connect with [the apps made for 
   Sync, and turn on **Always-on VPN** and **Block connections without VPN**. Android then connects by itself, also
   after a restart, and lets nothing out past the VPN: with the server down, the phone has no internet. Apps you left
   out of the VPN have none either. The app says "Android keeps this on" instead of offering **Disconnect**; turn it off
-  in the same place. If the server is up but no longer answers this phone (its keys were replaced, say), turn the
-  block off before **Get Its Profile Again**: the app's own connection to the server goes into the dead VPN too.
+  in the same place. **Get Its Profile Again** works with the block on too: the app takes the connection down to fetch
+  it, and Android lets the VPN app itself reach the server.
 
 What it can't do:
 
