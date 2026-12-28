@@ -9,11 +9,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
+import local.vpnsync.link.AndroidApps
+import local.vpnsync.link.AppChoice
 import local.vpnsync.link.ThisDevice
 import local.vpnsync.link.WireGuardTunnel
 import local.vpnsync.link.startedSince
 import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
+import local.vpnsync.ui.link.AppsRow
+import local.vpnsync.ui.link.thisDeviceRows
 
 /**
  * What the process has one of, made on the main thread by whatever is first: the activity, the phone's start, the service
@@ -33,7 +37,10 @@ object Phone {
     fun device(context: Context): ThisDevice = made ?: run {
         val app = context.applicationContext
         val p = platform(app)
-        ThisDevice(p.prefs, p.secrets, WireGuardTunnel(app, p.bridge), scope, keepAlive = { LinkService.keep(app, it) }, io = Dispatchers.IO).also { made = it }
+        val choice = AppChoice(p.prefs)
+        val apps = AndroidApps(app)
+        thisDeviceRows = listOf({ t, _ -> AppsRow(t, choice, apps) })
+        ThisDevice(p.prefs, p.secrets, WireGuardTunnel(app, p.bridge), scope, keepAlive = { LinkService.keep(app, it) }, options = choice::options, io = Dispatchers.IO).also { made = it }
     }
 
     /** Connects again if it was connected, and says whether the phone itself has started since then. */

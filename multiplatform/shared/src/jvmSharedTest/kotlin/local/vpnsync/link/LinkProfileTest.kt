@@ -44,6 +44,17 @@ class LinkProfileTest {
         assertEquals(conf, with(LinkOptions(except = setOf("org.gone")), gone = setOf("org.gone")))
     }
 
+    @Test fun vpnSyncItselfAlwaysUsesTheVpn() {
+        val me = "local.vpnsync.android"
+        fun mine(o: LinkOptions, gone: Set<String> = emptySet()) = lines(LinkProfile.withApps(conf, o, me) { it !in gone })
+        assertEquals(listOf("IncludedApplications = local.vpnsync.android, org.a"), mine(LinkOptions(only = setOf("org.a"))))
+        assertEquals(listOf("ExcludedApplications = org.a"), mine(LinkOptions(except = setOf("org.a", me))))
+        // nothing else chosen, or nothing of it there: every app, not VPN Sync alone
+        assertEquals(emptyList(), mine(LinkOptions(only = setOf(me))))
+        assertEquals(emptyList(), mine(LinkOptions(only = setOf("org.gone")), setOf("org.gone")))
+        assertEquals(emptyList(), mine(LinkOptions(except = setOf(me))))
+    }
+
     @Test fun aNameThatIsntOneStaysOut() {
         val bad = with(LinkOptions(only = setOf("org.a\nPostUp = rm", "org.b, org.c", "")))
         assertEquals(conf, bad); assertFalse("PostUp" in bad)

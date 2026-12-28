@@ -130,6 +130,17 @@ class LinkModelTest {
         f.m.choose(f.paris); runCurrent(); assertEquals(f.options, f.engine.options)
     }
 
+    @Test fun anotherChoiceIsPutUpAtOnceWhenItIsConnected() = test { f ->
+        f.m.optionsChanged(); runCurrent()
+        assertNull(f.engine.up)                                  // (nothing to put up again)
+        f.m.connect(); advanceTimeBy(1_100)
+        f.options = LinkOptions(only = setOf("org.a"))
+        f.m.optionsChanged(); advanceTimeBy(1_100)
+        assertEquals(f.options, f.engine.options); assertEquals(LinkState.Connected, f.m.link)
+        assertEquals(listOf("up $TOKYO", "down $TOKYO", "up $TOKYO"), f.engine.log)
+        f.m.disconnect(); runCurrent()
+    }
+
     @Test fun heldDownForAChange() = test { f ->
         f.engine.slow = 300
         f.m.connect(); advanceTimeBy(1_000)

@@ -5,6 +5,8 @@
 - **The Android app connects this phone by itself**, with WireGuard and without another app: **Use the VPN on This Phone** on the first
   screen. It stays connected when the app is closed and, with **Connect when this phone starts**, comes back after a restart. The
   notification says how the connection is and has **Disconnect**; the quick-settings tile **VPN Sync** connects and disconnects.
+  **Apps That Use the VPN** takes all apps, only the ones you tick, or all but those. Switching servers or changing the choice
+  while connected puts the connection up again at once.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
 

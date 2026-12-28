@@ -136,6 +136,9 @@ open class LinkModel(
         if (on && wanted != p) want(p)
     }
 
+    /** What [options] says is another now: a tunnel that is up is put up again with it. */
+    fun optionsChanged() { if (on && wanted != null && holds == 0) begin() }
+
     fun connectAtStart(yes: Boolean) { atStart = yes; prefs.setBool(kept + AT_START, yes) }
 
     /** After the device started ([started]), or the system started the app again: up again if it was, without asking anything. */

@@ -14,6 +14,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- (Apps That Use the VPN lists the apps with an icon on the home screen, and may see no others) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <!-- Nothing is backed up, and the keys and settings don't move to another phone: like the iPhone's Keychain
          items they are this device's only (data_extraction_rules.xml: Android 12 and later move app data
          between phones even with allowBackup off). -->

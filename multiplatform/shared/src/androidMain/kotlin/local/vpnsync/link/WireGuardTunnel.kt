@@ -7,9 +7,12 @@ import com.wireguard.android.backend.BackendException
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import local.vpnsync.platform.ActivityBridge
 
 /** WireGuard through its own library, for the phone and the TV: one tunnel, in user space. (What blocks is Android itself: LinkOptions.block is nothing here.) */
@@ -31,9 +34,11 @@ class WireGuardTunnel(private val app: Context, private val bridge: ActivityBrid
 
     override suspend fun up(profile: String, options: LinkOptions): Unit = withContext(Dispatchers.IO) {
         try {
-            val c = Config.parse(LinkProfile.withApps(profile, options, ::installed).byteInputStream())
+            val c = Config.parse(LinkProfile.withApps(profile, options, app.packageName, ::installed).byteInputStream())
             // (the library takes down what is up before it looks up the name; the name found here it keeps for a minute)
             if (c.peers.any { p -> p.endpoint.isPresent && !p.endpoint.get().resolved.isPresent }) throw LinkFailed(LinkFailed.Why.NoName)
+            // (the library would take it down and put it up in one go, on the service that is on its way out: see [down])
+            if (backend.getState(tunnel) == Tunnel.State.UP) down()
             backend.setState(tunnel, Tunnel.State.UP, c)
         } catch (e: CancellationException) { throw e
         } catch (e: LinkFailed) { throw e
@@ -46,13 +51,26 @@ class WireGuardTunnel(private val app: Context, private val bridge: ActivityBrid
         } catch (e: Exception) { throw LinkFailed(LinkFailed.Why.Other, e) }
     }
 
-    override suspend fun down(): Unit = withContext(Dispatchers.IO) { backend.setState(tunnel, Tunnel.State.DOWN, null) }
+    /**
+     * Down, and the library's VPN service gone with it. Android ends the service a moment later, and as it goes the
+     * library takes down whatever tunnel there is then: one put up meanwhile would be that one.
+     */
+    override suspend fun down(): Unit = withContext(Dispatchers.IO) {
+        if (backend.getState(tunnel) != Tunnel.State.UP) return@withContext
+        backend.setState(tunnel, Tunnel.State.DOWN, null)
+        withTimeoutOrNull(SERVICE_GOES_MS) { while (serviceThere()) delay(20) }
+    }
+
+    /** (The library has no word for it: these two answer only while its service is there.) */
+    private fun serviceThere(): Boolean = try { backend.isAlwaysOn(); true } catch (_: TimeoutException) { false } catch (_: Throwable) { true }
 
     override suspend fun stats(): LinkStats? = withContext(Dispatchers.IO) {
         if (backend.getState(tunnel) != Tunnel.State.UP) return@withContext null
         val s = backend.getStatistics(tunnel)
         LinkStats(s.totalRx(), s.totalTx(), s.peers().maxOfOrNull { s.peer(it)?.latestHandshakeEpochMillis() ?: 0 } ?: 0)
     }
+
+    private companion object { const val SERVICE_GOES_MS = 3_000L }
 
     private fun installed(name: String): Boolean = try { app.packageManager.getApplicationInfo(name, 0); true } catch (_: PackageManager.NameNotFoundException) { false }
 }

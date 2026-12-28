@@ -20,7 +20,10 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import local.vpnsync.Strings
+import local.vpnsync.link.AppChoice
 import local.vpnsync.link.FakeEngine
+import local.vpnsync.link.PhoneApp
+import local.vpnsync.link.PhoneApps
 import local.vpnsync.link.LinkState
 import local.vpnsync.link.ThisDevice
 import local.vpnsync.link.profile
@@ -187,6 +190,33 @@ class ThisDeviceCardTest {
         assertEquals(LinkState.Off, x.t.link); assertNull(x.engine.up)
         onNodeWithText("Connect through").assertDoesNotExist()
         says("Use the VPN on This Computer")
+    }
+
+    @Test fun appsAreChosenInTheirOwnListAndTakeEffectWhenItCloses() = card { x ->
+        x.setUp("Tokyo")
+        val choice = AppChoice(x.store.platform.prefs)
+        val apps = object : PhoneApps {
+            override suspend fun list() = listOf(PhoneApp("org.maps", "Maps"), PhoneApp("org.chrome", "Chrome"))
+            override fun installed(id: String) = id != "org.gone"
+        }
+        thisDeviceRows = listOf({ t, _ -> AppsRow(t, choice, apps) })
+        show(x)
+        onNodeWithText("Connect").performClick(); later(x)
+        val ups = { x.engine.log.count { it.startsWith("up ") } }
+        onNodeWithTag("this-device").performClick(); waitForIdle()
+        says("Apps That Use the VPN"); says("All apps")
+        onNodeWithTag("this-apps").performScrollTo().performClick(); waitForIdle()
+        says("VPN Sync itself always uses the VPN.")
+        onNodeWithText("Chrome").assertDoesNotExist()                 // (all apps: nothing to tick)
+        onNodeWithTag("this-mode-Only").performClick(); waitForIdle()
+        says("No app is chosen, so all apps use the VPN.")
+        onNodeWithTag("this-app-org.chrome").performScrollTo().performClick(); waitForIdle()
+        onNodeWithText("No app is chosen, so all apps use the VPN.").assertDoesNotExist()
+        later(x)
+        assertEquals(1, ups())                                        // (not one reconnection for every tick)
+        x.sheets.close(); later(x)
+        assertEquals(2, ups())
+        says("Only these apps: 1")
     }
 
     @Test fun inChinese() = card { x ->
