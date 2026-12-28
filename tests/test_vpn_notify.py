@@ -120,6 +120,50 @@ class Notify(unittest.TestCase):
         self.put("report", ""); self.assertEqual(self.check(), [])
         self.usage("2026-01-20", "tv\t100\t0\talert\n", tv=(95, 95)); self.assertEqual(self.check(), [])
 
+    def places(self, over, held=""):
+        """What vpn-usage writes: who is over a limit of places now, and who is paused for it."""
+        self.put("usage/places-over.tsv", over); self.put("usage/places-held.tsv", held)
+
+    def test_too_many_places_at_once(self):
+        self.check()
+        self.places("tv\t3\t2\talert\t1\n"); self.assertEqual(self.check(), ["tv is in use from 3 places at once. Its limit is 2."])
+        self.places("tv\t4\t2\talert\t1\n"); self.assertEqual(self.check(), [])
+        self.places(""); self.assertEqual(self.check(), []); self.places("tv\t3\t2\talert\t9\n"); self.assertEqual(self.check(), [], "once a day")
+        self.places("phone\t3\t2\tpause\t1\ntv\t3\t2\talert\t9\n", "phone\t99\t3\t2\t1\t2026-01-20\n")
+        self.assertEqual(self.check(), ["phone is in use from 3 places at once. Its limit is 2. It's paused for at least an hour."])
+        self.places("pad\t3\t1\tpause\t1\n", "pad\t99\t3\t1\t2\t2026-01-20\n")
+        self.assertEqual(self.check(), ["pad is in use from 3 places at once. Its limit is 1. It's paused until midnight at the earliest."])
+        self.places("mac\t3\t1\tpause\t1\n", "mac\t99\t0\t0\t1\t2026-01-20\n")          # (resumed by hand: over, and not paused)
+        self.assertEqual(self.check(), ["mac is in use from 3 places at once. Its limit is 1."])
+
+    def test_too_many_places_on_another_day(self):
+        self.check(); self.places("tv\t3\t2\talert\t1\n"); self.assertEqual(len(self.check()), 1)
+        with open(self.d + "/state.json") as f: s = json.load(f)
+        self.assertEqual(s["places"], {"tv": time.strftime("%Y-%m-%d")}); s["places"]["tv"] = "2026-01-01"; self.put("state.json", json.dumps(s))
+        self.assertEqual(self.check(), ["tv is in use from 3 places at once. Its limit is 2."]); self.assertEqual(self.check(), [])
+
+    def test_a_persons_devices_at_once(self):
+        self.check()
+        self.places("@Ann\t3\t2\talert\t1\n@@x\t4\t2\tpause\t1\n@Bo\t5\t2\tpause\t1\nAnn\t2\t1\talert\t1\n", "@@x\t9\t4\t2\t1\tx\n@Bo\t9\t5\t2\t2\tx\n")
+        self.assertEqual(self.check(), ["@x has 4 devices in use at once. The limit is 2. They're paused for at least an hour.", "Ann has 3 devices in use at once. The limit is 2.",
+                                        "Bo has 5 devices in use at once. The limit is 2. They're paused until midnight at the earliest.", "Ann is in use from 2 places at once. Its limit is 1."])
+
+    def test_too_many_places_isnt_news_the_first_time(self):
+        """Alerts just set up, or an update from tools that didn't look."""
+        self.places("tv\t3\t2\talert\t1\n"); self.assertEqual(self.check(), []); self.assertEqual(self.check(), [])
+        with open(self.d + "/state.json") as f: s = json.load(f)
+        del s["places"]; self.put("state.json", json.dumps(s)); self.assertEqual(self.check(), []); self.assertEqual(self.check(), [])
+        self.places("tv\t3\t2\talert\t1\npad\t3\t2\talert\t1\nodd\n\nx\ty\tz\n"); self.assertEqual(self.check(), ["pad is in use from 3 places at once. Its limit is 2."])
+
+    def test_too_many_places_in_chinese(self):
+        say = lambda k, *v: self.m.TEXT[k][1].format(*v)
+        self.assertEqual(say("places", "tv", 3, 2), "tv 同时在 3 个地方使用，上限是 2 个。")
+        self.assertEqual(say("placeshour", "tv", 3, 2), "tv 同时在 3 个地方使用，上限是 2 个。已暂停至少一小时。")
+        self.assertEqual(say("placesnight", "tv", 3, 2), "tv 同时在 3 个地方使用，上限是 2 个。已暂停，最早午夜恢复。")
+        self.assertEqual(say("devices", "Ann", 3, 2), "Ann 有 3 台设备同时在使用，上限是 2 台。")
+        self.assertEqual(say("deviceshour", "Ann", 3, 2), "Ann 有 3 台设备同时在使用，上限是 2 台。这些设备已暂停至少一小时。")
+        self.assertEqual(say("devicesnight", "Ann", 3, 2), "Ann 有 3 台设备同时在使用，上限是 2 台。这些设备已暂停，最早午夜恢复。")
+
     def test_the_overage_guard(self):
         self.check()
         self.put("usage/paused.tsv", "tv\toverage\t2026-01-20\nphone\toverage\t2026-01-20\nmac\toverage\t2026-01-20\n"); self.put("usage/guard-done.tsv", "tv\t2026-01\nphone\t2026-01\n")
