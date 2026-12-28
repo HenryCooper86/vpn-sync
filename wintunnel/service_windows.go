@@ -406,7 +406,7 @@ func (s *service) holdUp() {
 	}
 	var w *wall
 	if err == nil {
-		w, err = nothingPast(uint64(a.InterfaceLUID), who)
+		w, err = nothingPast(uint64(a.InterfaceLUID), s.p.exe(), who)
 	}
 	if err != nil {
 		log.Println("The block can't be held yet for when this tunnel makes way for another:", err)

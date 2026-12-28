@@ -12,14 +12,7 @@ import (
 // the service, and there is no tunnel. While it's up this computer reaches nothing: for some seconds.)
 func TestWall(t *testing.T) {
 	other := tools.NewPerson(t, "vpnsync-w")
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out, code := tools.Admin("icacls", exe, "/grant", "*"+other.SID+":RX"); code != 0 {
-		t.Fatal(out)
-	}
-	copied := tools.Tool(t, `C:\trial-wall`)
+	exe, another := tools.Tool(t, `C:\trial-wall`), tools.Tool(t, `C:\trial-wall-2`)
 	const to = "1.1.1.1:443"
 	mine := func(program string) bool { _, code := tools.Admin(program, "tools", "out", to); return code == 0 }
 	theirs := func() bool {
@@ -29,15 +22,15 @@ func TestWall(t *testing.T) {
 		}
 		return code == 0
 	}
-	if !mine(exe) || !mine(copied) || !theirs() {
+	if !mine(exe) || !mine(another) || !theirs() {
 		t.Fatal("the outside isn't reached without the block: nothing below would say anything")
 	}
-	w, err := nothingPast(0x1234, me(t))
+	w, err := nothingPast(0x1234, exe, me(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop := time.AfterFunc(30*time.Second, func() { os.Exit(3) })
-	a, b, c, missing := mine(exe), mine(copied), theirs(), w.missing()
+	a, b, c, missing := mine(exe), mine(another), theirs(), w.missing()
 	w.down()
 	stop.Stop()
 	if !a {

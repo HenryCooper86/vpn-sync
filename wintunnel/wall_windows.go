@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/netip"
-	"os"
 	"time"
 	"unsafe"
 
@@ -129,11 +128,7 @@ func onlyTheseNames(servers []netip.Addr) (*wall, error) {
 // nothingPast is the block once more, beside WireGuard's, which goes with its tunnel: this one stays until the next tunnel is
 // there. Let through is what that lets through: this computer with itself, the tunnel, this program when it's the service that
 // runs it (everybody may run it), DHCP, finding the router.
-func nothingPast(tunnel uint64, service *windows.SID) (*wall, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
+func nothingPast(tunnel uint64, exe string, service *windows.SID) (*wall, error) {
 	me, err := wf.AppID(exe)
 	if err != nil {
 		return nil, err
