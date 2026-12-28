@@ -256,6 +256,7 @@ func connect(block, start bool) error {
 	if err = a.ask(request{do: "connect", block: block, start: start, profile: p.text()}); err != nil {
 		return err
 	}
+	var before uint32
 	for end := time.Now().Add(80 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		is, err := a.answered()
 		if err != nil {
@@ -269,8 +270,10 @@ func connect(block, start bool) error {
 		mine := ok && now.id == a.id && now.pid == st.ProcessId
 		switch {
 		case st.State == svc.Running && mine && now.since > 0:
+			waitHold(before, 5*time.Second)
 			return nil
 		case st.State == svc.Running && is && !mine:
+			before = st.ProcessId
 			a.s.Control(svc.Stop) // (what was up said yes to the new one, and makes way for it)
 		case st.State == svc.Stopped:
 			if err = a.start(); err != nil {
@@ -309,6 +312,7 @@ func disconnect() error {
 func (a *app) down() error {
 	asked := a.ask(request{do: "disconnect"})
 	var pid uint32
+	had, _ := a.k.status()
 	if err := waitStopped(a.s, 90*time.Second, &pid); err != nil {
 		return err
 	}
@@ -321,7 +325,8 @@ func (a *app) down() error {
 	if err := waitStopped(a.s, 30*time.Second, &pid); err != nil {
 		return err
 	}
-	waitHold(5 * time.Second)
+	waitHold(pid, 5*time.Second)
+	waitHold(had.pid, 5*time.Second)
 	return nil
 }
 

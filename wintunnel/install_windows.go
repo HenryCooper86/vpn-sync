@@ -385,7 +385,7 @@ func makeService(m *mgr.Mgr, p paths, who *windows.SID) error {
 		again := func(after time.Duration) mgr.RecoveryAction {
 			return mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: after}
 		}
-		err = s.SetRecoveryActions([]mgr.RecoveryAction{again(time.Second), again(5 * time.Second), again(30 * time.Second)}, 86400)
+		err = s.SetRecoveryActions([]mgr.RecoveryAction{again(0), again(time.Second), again(10 * time.Second)}, 86400)
 	}
 	if err == nil {
 		err = s.SetRecoveryActionsOnNonCrashFailures(true)
@@ -404,6 +404,7 @@ func makeService(m *mgr.Mgr, p paths, who *windows.SID) error {
 // so that Windows doesn't start it again.
 func halt(s *mgr.Service, forGood bool) error {
 	var pid uint32
+	defer func() { waitHold(pid, 20*time.Second) }()
 	err := waitStopped(s, 45*time.Second, &pid)
 	if forGood {
 		if e := s.Delete(); e != nil && e != windows.ERROR_SERVICE_MARKED_FOR_DELETE {
@@ -525,7 +526,6 @@ func uninstall() (later bool, err error) {
 		}
 		freeDLL()
 	}
-	waitHold(20 * time.Second)
 	later, err = clear(p.program)
 	l2, err2 := clear(p.drop)
 	if err = errors.Join(err, err2); err != nil {

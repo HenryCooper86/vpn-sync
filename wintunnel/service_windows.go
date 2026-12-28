@@ -33,9 +33,7 @@ type service struct {
 	block bool  // what is up blocks
 	came  bool  // it was up
 	over  bool  // the tunnel is gone: requests are for the next process
-	hold  *wall // the block, for the next one
-	until time.Time
-	sign  windows.Handle
+	hold  *wall // the block once more, until the next one's is there
 }
 
 func serve() int {
@@ -125,7 +123,7 @@ func serve() int {
 		log.Println("Windows wasn't ready for the new adapter: once more")
 		names.down()
 		free()
-		s.holdOn()
+		s.holdOn(true)
 		return 0
 	}
 	if !came && w == asked {
@@ -147,7 +145,7 @@ func serve() int {
 	}
 	names.down()
 	free()
-	s.holdOn()
+	s.holdOn(code != "" || err != nil)
 	return 0
 }
 
@@ -212,17 +210,15 @@ func (s *service) drain(up bool) (any bool) {
 			log.Println("What is in the drop folder isn't taken:", err)
 			continue
 		}
-		err = s.k.take(r, up)
+		if r.do == "connect" && r.block && up && s.block && s.hold == nil {
+			err = fail(codeFailed, "the block can't be kept while connecting again: disconnect first")
+		} else {
+			err = s.k.take(r, up)
+		}
 		if err != nil {
 			log.Printf("Asked to %s: %v", r.do, err)
 		} else {
 			log.Printf("Asked to %s", r.do)
-		}
-		if err == nil && r.do == "connect" && up && s.block && r.block {
-			err = s.holdUp()
-		}
-		if r.do == "disconnect" {
-			s.until = time.Time{}
 		}
 		s.k.answer(r.id, err)
 	}
@@ -265,7 +261,11 @@ func (s *service) arrive() {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if !s.block {
+	if s.block {
+		if err := s.holdUp(); err != nil {
+			log.Println("The block won't be held when this tunnel makes way for another:", err)
+		}
+	} else {
 		if err := beforeOthers(); err != nil {
 			log.Println("The tunnel isn't put before the other networks, so names may take long:", err)
 		}
@@ -332,85 +332,64 @@ func (s *service) unready() bool {
 
 // MARK: the block, from one tunnel to the next
 
-const holdName = `Global\VPNSyncTunnelHold`
+// WireGuard's block goes with its tunnel. So there is one of this program's own beside it, from when it's up until this process
+// ends, which is when the next one's is there, when there is no next one, or after a while whatever happens. Nothing of it is
+// left when the process goes, however it does.
 
-// holdUp blocks before the tunnel goes. This process ends the block again when the next one's is there, when there is no
-// next one, or after a while whatever happens: nothing of it is left when the process goes.
+func holdName(pid uint32) *uint16 {
+	n, _ := windows.UTF16PtrFromString(fmt.Sprintf(`Global\VPNSyncTunnelHold.%d`, pid))
+	return n
+}
+
+// holdUp also makes something by which a command sees whether this process still blocks.
 func (s *service) holdUp() error {
-	s.until = time.Now().Add(45 * time.Second)
-	if s.hold != nil {
-		return nil
-	}
-	w, err := nothingPast()
+	a, err := adapter()
 	if err != nil {
-		log.Println("The block can't be held:", err)
-		remove(s.k.next())
-		return fail(codeFailed, "the block can't be kept while connecting again")
+		return err
 	}
-	s.hold = w
+	w, err := nothingPast(uint64(a.InterfaceLUID))
+	if err != nil {
+		return err
+	}
 	if sa, err := security("D:(A;;GA;;;SY)(A;;0x100000;;;AU)"); err == nil {
-		name, _ := windows.UTF16PtrFromString(holdName)
-		s.sign, _ = windows.CreateEvent(sa, 1, 0, name)
+		windows.CreateEvent(sa, 1, 0, holdName(s.k.pid)) // (goes with the process)
 	}
-	go func() {
-		for {
-			time.Sleep(50 * time.Millisecond)
-			s.mu.Lock()
-			if s.hold == nil || !s.holding() {
-				s.letGo()
-				s.mu.Unlock()
-				return
-			}
-			s.mu.Unlock()
-		}
-	}()
+	s.mu.Lock()
+	s.hold = w
+	s.mu.Unlock()
 	return nil
 }
 
-func (s *service) holding() bool {
-	if time.Now().After(s.until) {
-		return false
-	}
+// holding: whether another tunnel is still to come. failed: this one ended with an error, so Windows starts the service again.
+func (s *service) holding(failed bool) bool {
 	st, err := s.scm.Query()
 	if err != nil {
 		return false
 	}
-	_, e := os.Lstat(s.k.next())
-	switch {
-	case st.ProcessId == s.k.pid || st.State == svc.Stopped:
-		return e == nil // (somebody is to start it with this)
-	case st.State == svc.Running:
-		return false
+	if st.State != svc.Stopped && st.ProcessId != s.k.pid {
+		u, ok := s.k.status()
+		return !(st.State == svc.Running && ok && u.pid == st.ProcessId && u.since > 0)
 	}
-	return true
+	if _, err := os.Lstat(s.k.next()); err == nil {
+		return true // (somebody is to start it with this)
+	}
+	_, err = os.Lstat(s.k.profile())
+	return failed && err == nil
 }
 
-func (s *service) letGo() {
+func (s *service) holdOn(failed bool) {
+	if s.hold == nil {
+		return
+	}
+	for end := time.Now().Add(45 * time.Second); time.Now().Before(end) && s.holding(failed); time.Sleep(20 * time.Millisecond) {
+	}
 	s.hold.down()
-	s.hold = nil
-	if s.sign != 0 {
-		windows.CloseHandle(s.sign)
-		s.sign = 0
-	}
 }
 
-func (s *service) holdOn() {
-	for {
-		s.mu.Lock()
-		over := s.hold == nil
-		s.mu.Unlock()
-		if over {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// waitHold waits until no process holds the block any more.
-func waitHold(most time.Duration) {
-	name, _ := windows.UTF16PtrFromString(holdName)
-	for end := time.Now().Add(most); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
-		h, err := windows.OpenEvent(windows.SYNCHRONIZE, false, name)
+// waitHold waits until that process doesn't block any more.
+func waitHold(pid uint32, most time.Duration) {
+	for end := time.Now().Add(most); pid != 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		h, err := windows.OpenEvent(windows.SYNCHRONIZE, false, holdName(pid))
 		if err != nil {
 			return
 		}

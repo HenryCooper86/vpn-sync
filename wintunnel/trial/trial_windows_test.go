@@ -12,6 +12,7 @@
 package trial
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdh"
@@ -325,6 +326,24 @@ func around() string {
 	return strings.Join(l, ", ")
 }
 
+// probe tries to get out past the tunnel, as often as it goes, until it's told to stop: how often, and how often it did.
+func probe() (stop func() (tries, got int)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan bool)
+	tries, got := 0, 0
+	go func() {
+		for ctx.Err() == nil {
+			tries++
+			if past("tcp4", outside+":443", 250*time.Millisecond) != "" {
+				got++
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		close(done)
+	}()
+	return func() (int, int) { cancel(); <-done; return tries, got }
+}
+
 func out() string {
 	for range 20 {
 		if c, err := net.DialTimeout("tcp4", outside+":443", 2*time.Second); err == nil {
@@ -429,6 +448,7 @@ func Test(t *testing.T) {
 	}
 	port := free.LocalAddr().(*net.UDPAddr).Port
 	free.Close()
+	var said atomic.Int32
 	startServer := func() *exec.Cmd {
 		c := exec.Command(os.Args[0])
 		c.Env = append(os.Environ(), "TRIAL_SERVER="+hexKey(server.Bytes())+","+hexKey(client.PublicKey().Bytes())+","+hexKey(shared)+","+fmt.Sprint(port))
@@ -436,10 +456,17 @@ func Test(t *testing.T) {
 		if err := c.Start(); err != nil {
 			t.Fatal(err)
 		}
-		b := make([]byte, 200)
-		if n, _ := p.Read(b); !strings.HasPrefix(string(b[:n]), "ready") {
-			t.Fatalf("the server: %s", b[:n])
+		l := bufio.NewScanner(p)
+		if !l.Scan() || l.Text() != "ready" {
+			t.Fatalf("the server: %s", l.Text())
 		}
+		go func() { // (one whose words nobody reads stops at some point)
+			for l.Scan() {
+				if n := said.Add(1); n <= 20 {
+					fmt.Println("     the server says:", l.Text())
+				}
+			}
+		}()
 		return c
 	}
 	peer := startServer()
@@ -619,25 +646,11 @@ func Test(t *testing.T) {
 		is(t, "  status", a.says(t, "state", "block"), "state=on block=yes")
 	})
 	blocked(t, "connecting again, with the block", func() {
-		// from before until after, as often as it goes
-		var tries, got atomic.Int32
-		ctx, stop := context.WithCancel(context.Background())
-		done := make(chan bool)
-		go func() {
-			for ctx.Err() == nil {
-				tries.Add(1)
-				if past("tcp4", outside+":443", 250*time.Millisecond) != "" {
-					got.Add(1)
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
-			close(done)
-		}()
+		stop := probe()
 		was := pid()
 		up("connect --block, over the one that is up", four, "--block")
-		stop()
-		<-done
-		is(t, fmt.Sprintf("  it's another process now, and of %d tries to get out meanwhile none did", tries.Load()), fmt.Sprint(was != pid(), tries.Load() > 20, got.Load()), "true true 0")
+		tries, got := stop()
+		is(t, fmt.Sprintf("  it's another process now, and of %d tries to get out meanwhile none did", tries), fmt.Sprint(was != pid(), tries > 20, got), "true true 0")
 		is(t, "  the page through the tunnel", page("http://198.51.100.7/"), "inside")
 	})
 	blocked(t, "the server is gone, with the block", func() {
@@ -719,14 +732,20 @@ func Test(t *testing.T) {
 	is(t, "  (it was looked at)", strings.Contains(keptFiles, "owner"), true)
 
 	// ---- as often as it takes to see what comes up only now and then
-	for i := range 8 {
+	// (WireGuard's service may end by itself a moment after it was up, and Windows starts it again: nothing gets out then either)
+	for i := range 4 {
 		blocked(t, fmt.Sprintf("time %d", i+1), func() {
-			if up(fmt.Sprintf("connect --block, time %d", i+1), good, "--block") {
-				is(t, "  the page through the tunnel", page("http://198.51.100.7/"), "inside")
+			if !up(fmt.Sprintf("connect --block, time %d", i+1), good, "--block") {
+				return
 			}
-			if i%2 == 1 {
-				down("  disconnect")
-			}
+			stop := probe()
+			is(t, "  the page through the tunnel", page("http://198.51.100.7/"), "inside")
+			up("  and over it", good, "--block")
+			time.Sleep(2 * time.Second)
+			tries, got := stop()
+			is(t, fmt.Sprintf("  of %d tries to get out none did", tries), fmt.Sprint(tries > 20, " ", got), "true 0")
+			is(t, "  it's up, and the page is there", a.says(t, "state", "block")+" "+page("http://198.51.100.7/"), "state=on block=yes inside")
+			down("  disconnect")
 		})
 	}
 	for i := range 3 {
@@ -738,7 +757,7 @@ func Test(t *testing.T) {
 		})
 	}
 	log, _ := admin(exe, "log")
-	t.Logf("in the service's log so far, Windows not being ready: %d times", strings.Count(log, "Windows wasn't ready"))
+	t.Logf("in the service's log so far: up %d times, ended by itself %d times, tried once more %d times", strings.Count(log, "Startup complete"), strings.Count(log, "Unable to configure"), strings.Count(log, "Windows wasn't ready"))
 	told()
 
 	// ---- the app is gone

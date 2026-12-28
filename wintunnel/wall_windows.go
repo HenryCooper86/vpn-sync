@@ -94,9 +94,9 @@ func onlyTheseNames(servers []netip.Addr) (*wall, error) {
 	return w, err
 }
 
-// nothingPast holds the block while one tunnel goes and the next comes: WireGuard's goes with the first. Let through is what
-// that lets through: this computer with itself, this program, DHCP, and finding the router.
-func nothingPast() (*wall, error) {
+// nothingPast is the block once more, beside WireGuard's, which goes with its tunnel: this one stays until the next tunnel is
+// there. Let through is what that lets through: this computer with itself, the tunnel, this program, DHCP, finding the router.
+func nothingPast(tunnel uint64) (*wall, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -110,6 +110,7 @@ func nothingPast() (*wall, error) {
 	udp := equal(wf.FieldIPProtocol, wf.IPProtoUDP)
 	rules := []rule{
 		{"this computer itself", both, loopback, wf.ActionPermit},
+		{"the tunnel", both, []*wf.Match{equal(wf.FieldIPLocalInterface, tunnel)}, wf.ActionPermit},
 		{"the tunnel's service", both, []*wf.Match{equal(wf.FieldALEAppID, me)}, wf.ActionPermit},
 		{"DHCP", v4, []*wf.Match{udp, equal(wf.FieldIPLocalPort, uint16(68)), equal(wf.FieldIPRemotePort, uint16(67))}, wf.ActionPermit},
 		{"DHCP", v6, []*wf.Match{udp, equal(wf.FieldIPLocalPort, uint16(546)), equal(wf.FieldIPRemotePort, uint16(547))}, wf.ActionPermit},
