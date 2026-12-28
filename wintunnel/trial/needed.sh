@@ -17,7 +17,7 @@ changed() { # a copy without it: what is taken out, the file, what is there, wha
 	printf '%s\n' "${text/"$3"/$4}" > "$tmp/$2"
 }
 noticed() { # what is taken out, the test that has to notice
-	if grep -q -e "--- FAIL: $2 " "$tmp/said"; then echo "ok   $1: $2 notices"; grep -m 2 -E 'FAIL |_test.go:[0-9]+: ' "$tmp/said" | grep -v ': ok ' | cut -c1-200 || true
+	if grep -q -e "--- FAIL: $2 " "$tmp/said"; then echo "ok   $1: $2 notices"; grep -E 'FAIL |_test.go:[0-9]+: [^ ]' "$tmp/said" | grep -v -e ': ok ' -e '--- FAIL' | head -n 3 | cut -c1-300 || true
 	elif grep -q -e "--- PASS: $2 " "$tmp/said"; then echo "FAIL $1: $2 doesn't notice"; rc=1
 	else echo "FAIL $1: $2 didn't run"; tail -n 5 "$tmp/said"; rc=1; fi
 }
@@ -49,7 +49,6 @@ if [[ ${1:-} == installed ]]; then
 	installed "the driver goes too"             TestAppGone     service_windows.go 'takeDriver(s.p); err != nil' 'error(nil); err != nil'
 	installed "nobody waits for a request"      TestStuck       service_windows.go 'const most = 500 * time.Millisecond' 'const most = 40 * time.Second'
 	installed "an answer in time"               TestInTime      run_windows.go     'const most = 75 * time.Second' 'const most = 88 * time.Second'
-	installed "a key is taken back"             TestInTime      run_windows.go     'r.id == a.id && r.do == "connect"' 'r.id == a.id && r.do == ""'
 	installed "the driver when it's loaded"     TestOtherDriver install_windows.go 'if !isDLL(b) {' 'if len(b) == 0 {'
 	exit $rc
 fi
@@ -63,6 +62,8 @@ without "only what may be"         TestDrop     drop_windows.go    'return "", t
 without "no link on the way"       TestDropLink drop_windows.go    'windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE' 'windows.OBJ_CASE_INSENSITIVE'
 without "nobody waits for a request" TestStuck  service_windows.go 'const most = 500 * time.Millisecond' 'const most = 5 * time.Second'
 without "half a request goes"      TestHalf     run_windows.go     'windows.FILE_CREATE, windows.FILE_DELETE_ON_CLOSE)' 'windows.FILE_CREATE, 0)'
+without "it's taken back"          TestHalf     run_windows.go     'r.id == a.id && r.do == "connect"' 'r.id == a.id && r.do == ""'
+without "only its own is"          TestHalf     run_windows.go     'r.id == a.id && r.do == "connect"' 'r.do == "connect"'
 without "the running program"      TestOwnImage install_windows.go 'windows.FILE_EXECUTE|windows.SYNCHRONIZE, isRunning)' 'windows.FILE_EXECUTE|windows.SYNCHRONIZE, nil)'
 without "a person, not a group"    TestPeople   install_windows.go '|| kind != windows.SidTypeUser' '|| kind == 0'
 without "a disk of this computer"  TestPeople   install_windows.go 'windows.GetDriveType(root) == windows.DRIVE_FIXED' 'windows.GetDriveType(root) != 0'

@@ -66,6 +66,8 @@ func newBench(t *testing.T) *bench {
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Log(admin(exe, "log"))
+			t.Log(admin("sc.exe", "queryex", service))
+			t.Log(admin("powershell", "-NoProfile", "-Command", `Get-Content C:\Windows\INF\setupapi.dev.log -Tail 60`))
 			t.Log(admin("cmd.exe", "/c", `dir /s /a "`+program+`"`))
 		}
 		at := time.Now()
@@ -161,7 +163,8 @@ func atNextStart(t *testing.T) (registered []string) {
 		at = end + 1
 	}
 	for i := 0; i+1 < len(l); i += 2 {
-		if p := strings.TrimPrefix(l[i], `\??\`); l[i+1] == "" && strings.Contains(p, "VPN Sync Tunnel") {
+		// (newer Windows write "*1" before it)
+		if _, p, _ := strings.Cut(l[i], `\??\`); l[i+1] == "" && strings.Contains(p, "VPN Sync Tunnel") {
 			os.Remove(p)
 			registered = append(registered, p)
 		}
