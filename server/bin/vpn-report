@@ -757,6 +757,22 @@ class Recorder:
             if p.get("on") and self.now - p["seen"] > WG_WINDOW:
                 self.peer_down("reality", name, p, p["seen"] + 60, "idle")
 
+    # -- the sing-box add-ons
+
+    def addons(self):
+        """Hysteria2, Shadowsocks and TUIC, while counting is on for them: the networks new connections came from, as
+        vpnsync-count wrote them down (server/lib/sbcount.py, "places")."""
+        for path in sorted(glob.glob(os.path.join(USAGE, "sb-*.json"))):
+            aid = os.path.basename(path)[3:-5]
+            try:
+                here_ = json.loads(read(os.path.join(conf("ADDON_DIR", "/etc/vpn-sync/addons"), aid, "config.json")))["inbounds"][0]["users"]
+                names = set(u["name"] for u in here_)          # (its numbers keep a device that was removed)
+                for name, nets in json.loads(read(path)).get("places", {}).items():
+                    for net, t in nets.items() if name in names and NAME_RE.match(name) else ():
+                        self.places.began("sb-" + aid, name, net, int(t))
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                continue
+
     # -- the server and its services
 
     def services(self, entries):
@@ -869,6 +885,7 @@ class Recorder:
         self.wireguard(gap)
         self.amneziawg(gap)
         self.reality()
+        self.addons()
         self.services(entries)
         self.pauses(since)
         for name, n in self.places.look():

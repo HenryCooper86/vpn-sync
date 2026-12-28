@@ -1103,6 +1103,22 @@ class Report(unittest.TestCase):
         self.assertEqual(self.places()[0], 1)
         self.assertNotIn("192.0.2.0", self.read("report", "places.json"))
 
+    def test_places_the_sing_box_add_ons_count_when_their_counter_runs(self):
+        """What vpnsync-count wrote down: the networks new connections of each device came from, and when."""
+        os.mkdir(self.p("addons/hysteria2")); self.put("addons/hysteria2/config.json", json.dumps({"inbounds": [{"users": [{"name": "phone"}, {"name": "../x"}]}]}))
+        def look(k, **nets):
+            self.put("usage/sb-hysteria2.json", json.dumps({"mark": "m", "users": {}, "places": dict(nets, gone={"192.0.2.0": T0 + k * 60}, **{"../x": {"192.0.2.0": T0 + k * 60}})}))
+            self.collect(T0 + k * 60)
+        for k in range(15):
+            look(k, phone={"203.0.113.0": T0 + k * 60 - 20, "198.51.100.0": T0 + k * 60 - 50})
+        self.assertEqual(self.places(), (2, "198.51.100.0,203.0.113.0", 0))
+        self.assertIsNone(self.places("gone")); self.assertNotIn("../x", self.read("report", "places.json"))          # (removed: its counts are still there)
+        for k in range(15, 40):          # one of them hasn't come back since
+            look(k, phone={"203.0.113.0": T0 + k * 60 - 20, "198.51.100.0": T0 + 14 * 60 - 50})
+        self.assertEqual(self.places()[0], 1)
+        for bad in ("", "[]", '{"places": 5}', '{"places": {"phone": 5}}', '{"places": {"phone": {"203.0.113.0": "x"}}}', '{"mark": "an older counter"}'):
+            self.put("usage/sb-hysteria2.json", bad); self.collect(self.now + 60)
+
     def test_places_no_answer_is_never_two(self):
         self.begin()
         for k in range(9):

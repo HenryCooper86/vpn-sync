@@ -26,8 +26,8 @@ def f(k, x):
     return v(k << 3 | 2) + v(len(x)) + x if isinstance(x, bytes) else v(k << 3) + v(x)
 
 
-def con(cid, user, up, down, ended=False):
-    return f(1, cid) + f(2, "in") + f(10, user) + f(16, up) + f(17, down) + (f(13, 1764000000000) if ended else b"")
+def con(cid, user, up, down, ended=False, source=""):
+    return f(1, cid) + f(2, "in") + (f(6, source) if source else b"") + f(10, user) + f(16, up) + f(17, down) + (f(13, 1764000000000) if ended else b"")
 
 
 def ev(typ, cid, c=None, du=0, dd=0):
@@ -108,10 +108,10 @@ class API:
         raise AssertionError("the counter didn't connect")
 
     # what a connection does, told as sing-box tells it
-    def opened(self, cid, user, up=0, down=0):
+    def opened(self, cid, user, up=0, down=0, source=""):
         with self.lock:
             self.conns[cid] = [user, up, down]; self.total[0] += up; self.total[1] += down
-            self.send(ev(0, cid, con(cid, user, up, down)))
+            self.send(ev(0, cid, con(cid, user, up, down, source=source)))
 
     def carried(self, cid, up, down, tell=True):
         with self.lock:
@@ -202,6 +202,23 @@ class Counting(unittest.TestCase):
         self.assertEqual((sorted(st["open"]), st["cut"]), (["c0"], 0))
         self.assertEqual(oct(os.stat(self.d + "/usage/sb-hysteria2.json").st_mode & 0o777), "0o600")
         self.assertNotIn(SECRET, self.logged() + json.dumps(st), "the secret is never written out")
+
+    def test_the_networks_new_connections_come_from(self):
+        a = self.api
+        a.conns["c0"] = ["phone", 1, 1]          # (one from before: nobody knows when it was last used)
+        self.start_counter(); a.wait_subscribed()
+        t = int(time.time())
+        a.opened("c1", "phone", source="203.0.113.77:51000"); a.opened("c2", "phone", source="203.0.113.78:51001")
+        a.opened("c3", "phone", source="[2001:db8:1:2::5]:443"); a.opened("c4", "tablet", source="[::ffff:198.51.100.9]:9")
+        a.opened("c5", "tv", source="@"); a.opened("c6", "tv"); a.ended("c0")
+        self.until(lambda: {u: sorted(n) for u, n in self.state().get("places", {}).items()}, {"phone": ["2001:db8:1::", "203.0.113.0"], "tablet": ["198.51.100.0"]})
+        for n in self.state()["places"]["phone"].values(): self.assertAlmostEqual(n, t, delta=20)
+        self.stop_counter(); was = self.state()["places"]
+        self.start_counter(); a.wait_subscribed(); a.opened("c7", "tv", source="192.0.2.5:5")
+        self.until(lambda: sorted(self.state()["places"].get("tv", {})), ["192.0.2.0"])
+        self.assertEqual({u: n for u, n in self.state()["places"].items() if u != "tv"}, was, "they survive a restart, with their times: what's listed then isn't new")
+        with open(self.d + "/usage/sb-hysteria2.json") as fo: text = fo.read() + self.logged()
+        for x in ("113.77", "113.78", "1:2::5", "100.9", "192.0.2.5"): self.assertNotIn(x, text, "no whole address is kept")
 
     def test_a_new_sing_box_counts_from_its_start(self):
         a = self.api
@@ -450,6 +467,27 @@ class Unit(unittest.TestCase):
         c = sbcount.Counts("x"); c.begin(int(time.time() * 1000), [])
         c.add("a\tb", 1, 1); c.add("", 1, 1); c.add("ok", 1, 1)
         self.assertEqual(c.users, {"ok": [1, 1]})
+
+    def test_networks_go_after_a_few_minutes(self):
+        c = sbcount.Counts("x"); c.begin(int(time.time() * 1000), [])
+        c.event(ev(0, "c1", con("c1", "phone", 0, 0, source="203.0.113.7:1"))); c.save(True)
+        c.places["phone"]["203.0.113.0"] -= sbcount.PLACES_KEEP; c.places["tv"] = {"192.0.2.0": int(time.time())}
+        c.save(True)          # (nothing else is new)
+        with open(self.tmp.name + "/sb-x.json") as fo: self.assertEqual(list(json.load(fo)["places"]), ["tv"])
+        for i in range(sbcount.PLACES_MOST + 9): c.event(ev(0, "d%d" % i, con("d%d" % i, "tv", 0, 0, source="10.%d.%d.7:1" % (i // 250, i % 250))))
+        self.assertEqual(len(c.places["tv"]), sbcount.PLACES_MOST)
+        c.event(ev(0, "e1", con("e1", "a\tb", 0, 0, source="203.0.113.7:1"))); self.assertNotIn("a\tb", c.places)
+
+    def test_a_file_with_odd_networks(self):
+        for bad in ("[]", '{"phone": 5}', '{"phone": {"203.0.113.0": "x"}}', "null"):
+            with open(self.tmp.name + "/sb-x.json", "w") as fo: fo.write('{"mark": "m", "users": {"phone": [1, 2]}, "places": %s}' % bad)
+            c = sbcount.Counts("x"); self.assertEqual((c.users, c.places), ({"phone": [1, 2]}, {}), bad)
+
+    def test_the_network_of_an_address(self):
+        for source, net in (("203.0.113.7:51820", "203.0.113.0"), ("203.0.113.7", "203.0.113.0"), ("[2001:db8:1:2::5]:443", "2001:db8:1::"), ("[fe80::1%eth0]:1", "fe80::"),
+                            ("[::ffff:203.0.113.7]:1", "203.0.113.0"), ("", ""), ("x", ""), ("999.1.1.1:5", ""), ("a.example:5", "")):
+            self.assertEqual(sbcount.came_from(con("c", "u", 0, 0, source=source)), net, source)
+        self.assertEqual(sbcount.came_from(v(6 << 3) + v(5)), "")
 
     def test_file_that_cant_be_read(self):
         with open(self.tmp.name + "/sb-x.json", "w") as fo: fo.write("{not json")

@@ -23,6 +23,8 @@ Kept with the totals, so that nothing is counted twice or lost when either side 
   cut      connections whose end came without their numbers: their last second isn't counted
   seen     what this start of sing-box carried that's in the totals; lost: what it carried that isn't, as its own
            total of everything says (looked at once a minute); lostbefore: the same of the starts before
+  places   {device: {network: when a connection from there last began}}, for vpn-report, which works out from how many
+           places a device is in use at once. Only the network (a /24, or a /48 for IPv6), for 5 minutes
 Connected again to the same start of sing-box, what it lists is set against "open" and "done": what ended or went
 on meanwhile counts once. A new start of sing-box: all it lists is new. The first time (no file yet), what a
 sing-box that was running long before carried so far isn't counted. It's written every 10 seconds while
@@ -37,7 +39,7 @@ sing-box's own total shows them; the first can't be, as that sing-box is gone. A
 end are what sing-box had added up when it said so: now and then that's before the last bytes one side sent (seen
 on about one very short connection in a hundred, a request of 82 bytes each).
 """
-import collections, http.client, json, os, signal, socket, struct, sys, threading, time
+import collections, http.client, ipaddress, json, os, signal, socket, struct, sys, threading, time
 
 ADDONS = sys.argv[1] if len(sys.argv) > 1 else "/etc/vpn-sync/addons"
 STATE = sys.argv[2] if len(sys.argv) > 2 else "/var/lib/vpn-sync/usage"
@@ -47,6 +49,8 @@ LOOK_EVERY = float(os.environ.get("VPNSYNC_COUNT_LOOK", 60))
 SCAN_EVERY = 10
 LARGEST = 32 << 20               # the largest message taken (a list of some 100000 connections)
 DONE_KEEP = 2048                 # ended connections remembered, however long ago (sing-box's own list keeps the last 1000)
+PLACES_KEEP = 300                # networks are kept this many seconds (vpn-report looks once a minute),
+PLACES_MOST = 64                 # and this many of a device's
 OPEN_MOST = 200000               # (a stream that never says a connection ended can't grow this without end)
 NEW, UPDATE, CLOSED = 0, 1, 2
 
@@ -112,6 +116,19 @@ def connection(b):
     return cid, user, up, down, bool(ended)
 
 
+def came_from(b):
+    """The network a Connection comes from ("" when it doesn't say): its field 6, "source", is the device's address and
+    port as sing-box sees them, 203.0.113.7:51820 or [2001:db8::1]:51820."""
+    src = next((v.decode("utf-8", "replace") for f, v in fields(b) if f == 6 and isinstance(v, bytes)), "")
+    a = src[1:].split("]")[0] if src.startswith("[") else src.split(":")[0] if src.count(":") == 1 else src
+    try:
+        a = ipaddress.ip_address(a.split("%")[0])
+        a = getattr(a, "ipv4_mapped", None) or a
+        return str(ipaddress.ip_network("%s/%d" % (a, 24 if a.version == 4 else 48), strict=False).network_address)
+    except ValueError:
+        return ""
+
+
 # ---- one add-on's numbers
 class Counts:
     def __init__(self, aid):
@@ -135,6 +152,27 @@ class Counts:
         self.cut = s.get("cut", 0)
         self.seen, self.lost, self.lostbefore = s.get("seen"), s.get("lost") or [0, 0], s.get("lostbefore") or [0, 0]
         self.looks = []
+        self.places = {}
+        try:
+            self.places = {u: {str(n): int(t) for n, t in v.items()} for u, v in (s.get("places") or {}).items()}
+        except (AttributeError, TypeError, ValueError):
+            pass
+
+    def seen_from(self, user, net):
+        """A connection of this user began just now, from that network."""
+        if not user or "\t" in user or "\n" in user or not net: return
+        p = self.places.setdefault(user, {})
+        p[net] = int(time.time()); self.dirty = True
+        if len(p) > PLACES_MOST: del p[min(p, key=p.get)]
+
+    def forget_places(self):
+        """The networks that were kept long enough go, also when nothing else is new."""
+        at = time.time()
+        for u in list(self.places):
+            now = {n: t for n, t in self.places[u].items() if at - PLACES_KEEP < t < at + PLACES_KEEP}
+            if len(now) < len(self.places[u]): self.dirty = True
+            if now: self.places[u] = now
+            else: del self.places[u]
 
     def add(self, user, up, down):
         """Into the user's totals, which never go down: what was counted ahead is owed, and taken off later."""
@@ -214,6 +252,7 @@ class Counts:
                 self.add(k[0], du, dd); k[1] += du; k[2] += dd
         elif typ == NEW and con is not None:
             c, u, a, b, e = connection(con)
+            if (c or cid) not in self.open and (c or cid) not in self.done: self.seen_from(u, came_from(con))
             if e: self.ended(c or cid, u, a, b)
             else: self.going(c or cid, u, a, b)
         elif typ == CLOSED:
@@ -237,10 +276,11 @@ class Counts:
 
     def save(self, force=False):
         with self.lock:
+            self.forget_places()
             if not self.dirty or (not force and time.time() - self.saved < SAVE_EVERY): return
             s = {"mark": self.mark, "since": self.since, "started": self.started, "users": self.users, "owed": self.owed,
                  "cut": self.cut, "seen": self.seen, "lost": self.lost, "lostbefore": self.lostbefore,
-                 "open": self.open, "done": list(self.done.items())}
+                 "open": self.open, "done": list(self.done.items()), "places": self.places}
             text = json.dumps(s, separators=(",", ":"))
             self.dirty, self.saved = False, time.time()
         tmp = self.path + ".new"
