@@ -12,7 +12,7 @@
   **Connect away from Wi-Fi you trust** connects on any other network and disconnects on the ones you have trusted.
 - **The Linux app connects this computer by itself** too, with NetworkManager or wg-quick: **Use the VPN on This Computer**. It can
   block the internet without the VPN, which holds when the connection drops, and connect when the computer starts, before anyone
-  signs in. **Connect away from Wi-Fi you trust** works there too, with NetworkManager, and also while the app is closed. When
+  signs in. Nothing lifts that block without telling you first. **Connect away from Wi-Fi you trust** works there too, with NetworkManager, and also while the app is closed. When
   networking was switched off and on, the connection comes back by itself. While it's connected, the check for blocked ports
   waits until you disconnect. The `.deb` and `.rpm` bring the part that connects, and end the connection and take that part away
   when the app is removed; the `.tar.gz` installs it with your password the first time you press **Connect**.

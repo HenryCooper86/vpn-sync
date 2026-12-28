@@ -50,7 +50,7 @@ The version is in each file's name (`VPN-Sync-1.15.0.zip`), so the signature cov
    has no **Open** button, so the person opens it from the launcher. What was downloaded is deleted, also after a failure or Cancel.
 
 On Linux an update leaves the computer's own connection up, and what it keeps (the profile, connecting at the start, the trusted Wi-Fi). A
-package brings the new helper with it. After a `.tar.gz` whose helper is another, the card says so, and the next **Connect** asks for
+package brings the new helper with it. After a `.tar.gz` whose helper is another, once you disconnect the card says so, and the next **Connect** asks for
 the password once to put it in.
 
 Where an app can't replace itself (a Mac app run from the disk image or from Downloads, a folder that can't be written to, a Linux

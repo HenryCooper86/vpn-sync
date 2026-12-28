@@ -79,14 +79,16 @@ Wi-Fi is untrusted.
 
 Linux only so far. The card, the sheet and the model are the phone's; the engine is `desktopMain/link/LinuxLink.kt`. It runs one
 helper as root, `vpn-sync-link` (bash, `desktopApp/linux/link/`), through `pkexec` and a polkit action of its own: the person at the
-screen isn't asked, anyone else needs an administrator's password. What the helper is, keeps and refuses is in
+screen who is an administrator isn't asked, anyone else needs an administrator's password. What the helper is, keeps and refuses is in
 [architecture.md](architecture.md#what-runs-as-root-on-a-linux-computer). The app gives it the profile on its input and
 reads the rest without root: `/sys/class/net/vpnsync`, `/run/vpn-sync-link/status`, and `vpn-sync-link here` for which network
 this is.
 
 The tunnel and the block outlive the app, so at its start, and every 3 seconds, it looks at what is there and shows it
-(`LinuxDevice.look`). When the server last answered is when the received bytes last rose: the kernel counts handshakes among
-them. A tunnel that is gone together with its status was taken down on purpose (a trusted Wi-Fi, or a command), and nothing is
+(`LinuxDevice.look`); what no profile here goes with gets a card with only **Disconnect**. Stop Using is one `remove` of the
+helper's, before a profile is deleted. Nothing lifts a block on the way without the person having been told: Get Its Profile
+Again and new keys say so first and put it back, removing this computer's device or its server leaves it. When the server last answered is when the received bytes last rose: the kernel counts handshakes among
+them. A tunnel that is gone while its status is there (networking off) is No Answer, with **Disconnect**. One that is gone together with its status was taken down on purpose (a trusted Wi-Fi, or a command), and nothing is
 said about it.
 
 Trusted Wi-Fi (`LinuxAway.kt`) is the helper's work, since it goes on with the app closed: NetworkManager runs a small script when
