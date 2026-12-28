@@ -603,6 +603,7 @@ prepare() {
 # Its folders are made, used and deleted only by who has the lock: whatever runs beside it, nothing goes from under a command.
 # (What `up` and `trust` read before that is in none of them: see nameless())
 FRESH=no           # whether there was nothing here when it got the lock: `remove` was faster, or it's the first
+GONE=no            # whether `remove` ran while it waited for the lock: then nothing is connected or kept after it
 get_lock() {
 	local until=$((SECONDS + 100)) tries=0
 	while :; do
@@ -614,6 +615,7 @@ get_lock() {
 		flock -w $((until > SECONDS ? until - SECONDS : 0)) 9 || return
 		# (`remove` takes the lock's file away with the rest)
 		! has_lock || break
+		GONE=yes
 	done
 	[[ -d $STATE && -d $RUN/work ]] || FRESH=yes
 	trap leave EXIT
@@ -627,6 +629,7 @@ leave() {                 # one that found nothing here leaves nothing either, u
 	away || [[ -f $STATE/profile || -f $RUN/status ]] || { rmdir "$STATE" 2> /dev/null && clear_run; }
 }
 lock() { get_lock || die 15 "another change is still going on"; }
+lock_to_stay() { lock; [[ $GONE == no ]] || die 15 "it was removed meanwhile"; }          # (for what puts something there)
 
 replace() {               # replace HOW BACKEND PROFILE: the tunnel in place of what is there; SAID when it isn't
 	tunnel_down || { SAID="the tunnel that was there doesn't go"; return 1; }
@@ -688,7 +691,7 @@ up() {
 	timeout 20 head -c $((MAX_BYTES + 1)) > "$in" || refuse "it didn't come"
 	take_profile "$in"
 	exec 7>&-
-	lock
+	lock_to_stay
 	connect up
 	pressed
 }
@@ -730,7 +733,7 @@ trust() {
 	# (what comes after the names is a profile, or it's refused)
 	if [[ -s $profile ]]; then take_profile "$profile"; kept=$(write_profile ''); fi
 	exec 7>&- 6>&-
-	lock
+	lock_to_stay
 	printf '%s' "$names" > "$STATE/trusted.new" && mv -f "$STATE/trusted.new" "$STATE/trusted" || die 14 "nothing can be written to $STATE"
 	if [[ -n $kept && ! -f $RUN/status ]] && ! is_there; then
 		printf '%s\n' "$kept" > "$STATE/profile.new" && mv -f "$STATE/profile.new" "$STATE/profile" && write_options || die 14 "nothing can be written to $STATE"

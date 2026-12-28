@@ -590,8 +590,13 @@ removed() {
 	# (with a wait of 2 seconds instead of 100 for the one that is stuck)
 	c "sed 's/SECONDS + 100/SECONDS + 2/' $L > /root/hasty; flock /run/vpn-sync-link/lock sleep 60 & sleep 0.5; bash -p /root/hasty remove; x=\$?; pkill -x sleep; rm /root/hasty; exit \$x" > "$tmp/o" 2>&1
 	ok "remove while another run is stuck: the block goes all the same" "$?,$(said),$(blocked)" "15,another change is still going on: the internet isn't blocked any more, but the rest is still there,no,no"
-	# (others wait for their turn behind it, and each would make the folders anew)
-	c "flock /run/vpn-sync-link/lock sleep 2 & sleep 0.3; $L remove & r=\$!; sleep 0.5; for o in down 'trust off' 'start off' boot 'boot again'; do $L \$o > /dev/null 2>&1 & done; wait \$r; x=\$?; wait; exit \$x" > "$tmp/o" 2>&1; ok "remove, with others waiting behind it" "$?,$(said)" 0,REMOVED || cat "$tmp/o"
+	# (others wait for their turn behind it, and each would make the folders anew; a Connect that waits there mustn't connect
+	# after it, or the computer is connected, and blocked, with nothing left to end it)
+	profile > "$tmp/p"; docker cp -q "$tmp/p" $T-pc:/root/p
+	c "flock /run/vpn-sync-link/lock sleep 2 & sleep 0.3; $L remove & r=\$!; sleep 0.5; for o in down 'trust off' 'start off' boot 'boot again'; do $L \$o > /dev/null 2>&1 & done
+		{ $L up --block --start < /root/p > /root/said 2>&1; echo \$? >> /root/said; } & { printf '%s\n' 61 | cat - /root/p | $L trust on > /root/said2 2>&1; echo \$? >> /root/said2; } &
+		wait \$r; x=\$?; wait; exit \$x" > "$tmp/o" 2>&1; ok "remove, with others waiting behind it" "$?,$(said)" 0,REMOVED || cat "$tmp/o"
+	ok "  a Connect and a trusted Wi-Fi that waited behind it: refused, since it's gone" "$(c 'cat /root/said /root/said2; rm -f /root/said /root/said2 /root/p' | tr '\n' ,)" "vpn-sync-link: it was removed meanwhile,15,vpn-sync-link: it was removed meanwhile,15,"
 	ok "  nothing is left: files, services, the block, the tunnel, its connection" "$(c 'find / -xdev \( -path /proc -o -path /sys -o -path /repo \) -prune -o \( -name "*vpn-sync*" -o -name "*vpnsync*" \) -print | sort; find /run /tmp -name "*vpn*sync*"; systemctl list-unit-files --no-legend "vpn-sync*"
 		nft list ruleset; ip rule show table 4979; ls /sys/class/net; command -v nmcli >/dev/null && nmcli -g NAME connection | grep -vx lo')" "${left}eth0
 lo$([[ $1 == nm ]] && printf '\ncable')"
