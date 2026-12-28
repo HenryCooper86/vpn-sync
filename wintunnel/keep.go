@@ -321,8 +321,8 @@ func (k *keeper) begin(w why) *kept {
 	}
 	had := load(k.profile())
 	if had == nil || w == asked || w == boot && !had.start {
-		if had == nil {
-			k.forget()
+		if had == nil || !had.start {
+			k.forget() // (nothing would ever connect with it again)
 		}
 		return nil
 	}

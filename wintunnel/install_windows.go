@@ -389,6 +389,9 @@ func makeService(m *mgr.Mgr, p paths, who *windows.SID) error {
 	if err == nil {
 		err = s.SetRecoveryActionsOnNonCrashFailures(true)
 	}
+	if err == nil {
+		_, err = mark(markStarted) // (its first start isn't the computer's)
+	}
 	if err != nil {
 		s.Delete()
 		return fail(codeFailed, "the service can't be set up: %v", err)

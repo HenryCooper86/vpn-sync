@@ -67,10 +67,9 @@ func serve() int {
 		log.Println("Its own service isn't found:", err)
 		return s.nothing()
 	}
+	free := s.alone()
 	w := reason()
 	log.Printf("Starting (%s)", [...]string{"asked", "with the computer", "after it ended by itself"}[w])
-
-	free := s.alone()
 	s.sweep()
 	any := s.drain(false)
 	if _, err := os.Lstat(s.k.next()); err == nil && w == crashed {
@@ -78,12 +77,14 @@ func serve() int {
 	}
 	had := s.k.begin(w)
 	if had == nil {
+		unmark(markUp)
 		if !any && w != crashed && gone(app) {
 			s.leave(app)
 		}
 		free()
 		return s.nothing()
 	}
+	mark(markUp)
 	names, err := s.prepare(had)
 	if err != nil {
 		log.Println("It can't connect:", err)
@@ -92,7 +93,9 @@ func serve() int {
 		}
 		s.k.ended(w, false)
 		free()
-		if w != asked {
+		if w == asked {
+			unmark(markUp)
+		} else {
 			svc.Run(serviceName, idle{codeFailed}) // (Windows starts it again)
 			return codeFailed
 		}
@@ -117,29 +120,22 @@ func serve() int {
 		why := code
 		if err != nil {
 			why = err.Error()
+		} else if why == "" {
+			why = "it ended"
 		}
 		if r, ok := s.k.result(); !ok || r.id == had.id {
 			s.k.answer(had.id, fail(codeFailed, "the tunnel didn't come up (%s)", why))
 		}
 	}
 	s.k.ended(w, came)
+	// (one that ended with an error Windows starts again, and then it connects with the same: unless it never did, and was asked)
+	if code == "" && err == nil || !came && w == asked {
+		unmark(markUp)
+	}
 	names.down()
 	free()
 	s.holdOn()
 	return 0
-}
-
-func reason() why {
-	r, err := svc.DynamicStartReason()
-	switch {
-	case err != nil:
-		return asked
-	case r&(svc.StartReasonAuto|svc.StartReasonDelayedAuto) != 0:
-		return boot
-	case r&svc.StartReasonRestartOnFailure != 0:
-		return crashed
-	}
-	return asked
 }
 
 // prepare writes what WireGuard's service reads and says that something is coming, before it is.
@@ -265,10 +261,14 @@ func (s *service) arrive() {
 	s.came = true
 }
 
+// exitCode is what WireGuard's service told Windows it ended with; "": that all is well.
 func (s *service) exitCode() string {
 	st, err := s.scm.Query()
 	if err != nil {
 		return err.Error()
+	}
+	if st.Win32ExitCode == 0 {
+		return ""
 	}
 	if st.Win32ExitCode == uint32(windows.ERROR_SERVICE_SPECIFIC_ERROR) {
 		return services.Error(st.ServiceSpecificExitCode).Error()

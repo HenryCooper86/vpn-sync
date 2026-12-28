@@ -130,7 +130,23 @@ func see(t *testing.T, ok bool, what string) {
 	}
 }
 
-func admin(args ...string) (string, int) { return ran(exec.Command(args[0], args[1:]...)) }
+func admin(args ...string) (string, int) {
+	c := exec.Command(args[0], args[1:]...)
+	c.SysProcAttr = &syscall.SysProcAttr{CmdLine: line(args)}
+	return ran(c)
+}
+
+// line: cmd.exe takes everything after /c as it is, between one pair of quotes; others as Go says it
+func line(args []string) string {
+	if args[0] == "cmd.exe" {
+		return `cmd.exe /d /s /c "` + args[2] + `"`
+	}
+	l := make([]string, len(args))
+	for i, a := range args {
+		l[i] = syscall.EscapeArg(a)
+	}
+	return strings.Join(l, " ")
+}
 
 func ran(c *exec.Cmd) (string, int) {
 	b, err := c.CombinedOutput()
@@ -181,11 +197,7 @@ func (p *person) as(t *testing.T, stdin string, args ...string) (string, int) {
 	si.Cb = uint32(unsafe.Sizeof(si))
 	var pi windows.ProcessInformation
 	w := func(s string) uintptr { u, _ := windows.UTF16PtrFromString(s); return uintptr(unsafe.Pointer(u)) }
-	line := make([]string, len(args))
-	for i, a := range args {
-		line[i] = syscall.EscapeArg(a)
-	}
-	r, _, err := withLogon.Call(w(p.name), w("."), w(p.password), 0, 0, w(strings.Join(line, " ")), windows.CREATE_NO_WINDOW, 0, w(`C:\`), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+	r, _, err := withLogon.Call(w(p.name), w("."), w(p.password), 0, 0, w(line(args)), windows.CREATE_NO_WINDOW, 0, w(`C:\`), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
 	windows.CloseHandle(hin)
 	windows.CloseHandle(hout)
 	if r == 0 {
@@ -632,6 +644,31 @@ func Test(t *testing.T) {
 		}
 	})
 	is(t, "  stopped by something else: it's to connect at the next start, and says so", a.says(t, "state", "block", "start"), "state=off block=no start=yes")
+	admin("sc.exe", "start", service)
+	time.Sleep(3 * time.Second)
+	is(t, "  started by hand, with nothing asked: it doesn't connect", a.says(t, "state", "start"), "state=off start=yes")
+	// (what Windows forgets when the computer goes down, forgotten: this is how its start looks to the service)
+	const key = `HKLM\SYSTEM\CurrentControlSet\Services\` + service
+	marks, _ := admin("reg.exe", "query", key)
+	is(t, "  it remembers that it started, not that it's up", fmt.Sprint(strings.Contains(marks, `\Started`), strings.Contains(marks, `\Up`)), "true false")
+	admin("reg.exe", "delete", key+`\Started`, "/f")
+	within(t, 45, "the computer starts", func() {
+		admin("sc.exe", "start", service)
+		for range 100 {
+			if a.status(t)["state"] == "on" {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		is(t, "  started as with the computer: it connects by itself", a.says(t, "state", "block", "start")+" "+page("http://198.51.100.7/"), "state=on block=no start=yes inside")
+		admin("sc.exe", "stop", service)
+		for range 50 {
+			if a.status(t)["state"] == "off" {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 	is(t, "  start off, with nothing up", outcome(a.as(t, "", exe, "start", "off"))+" "+a.says(t, "state", "start"), "0,START\toff state=off start=no")
 	keptFiles, _ := admin("cmd.exe", "/c", `dir /b "`+program+`\Data"`)
 	is(t, "  and it keeps no profile", regexp.MustCompile(`(?m)^(profile|next|vpnsync\.conf)`).MatchString(keptFiles), false)
