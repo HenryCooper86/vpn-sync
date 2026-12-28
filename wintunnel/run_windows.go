@@ -166,11 +166,11 @@ func (a *app) lock(most time.Duration) (func(), error) {
 		if err == nil {
 			return func() { windows.CloseHandle(h) }, nil
 		}
-		if time.Now().After(end) {
-			if err == windows.ERROR_SHARING_VIOLATION {
-				return nil, fail(codeBusy, "another change is still going on")
-			}
+		// (refused: the one before is just being deleted, which somebody may hold up as well)
+		if busy := err == windows.ERROR_SHARING_VIOLATION; !busy && err != windows.ERROR_ACCESS_DENIED {
 			return nil, fail(codeFailed, "nothing can be handed to the service: %v", err)
+		} else if time.Now().After(end) {
+			return nil, fail(codeBusy, "another change is still going on")
 		}
 	}
 }
