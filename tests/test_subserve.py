@@ -652,6 +652,17 @@ class DevicePage(Devices):
         self.assertIn("<p>Paused: this VPN is in use from too many places. Turn it off where you don&#x27;t need it; it comes back by itself, after an hour at the earliest.</p>", subinvite.Status(subinvite.good(r), "en", self.at).page())
         self.assertIn("<p>已暂停：这个 VPN 同时在太多地方使用。请在不需要的地方关掉它；最早一小时后会自动恢复。</p>", subinvite.Status(subinvite.good(r), "zh", self.at).page())
 
+    def test_paused_with_its_persons_devices(self):
+        """The row names a person: this device may be in one place only. The page says nothing of whose it is."""
+        try:
+            self.assertEqual(self.userinfo(self.report[:-1] + ["PPLACES\tAnn\t2\tpause", "PAUSED\tmine\tplaces\t2026-12-11\tAnn"]), 0)
+            r = self.record("mine")
+        finally:
+            self.assertEqual(self.userinfo(self.report), 0)
+        self.assertEqual(r["paused"][:2], ["devices", 0]); self.assertNotIn("Ann", json.dumps(r))
+        self.assertIn("<p>Paused: too many of your devices are in use at once. Turn the VPN off on one of them; it comes back by itself, after an hour at the earliest.</p>", subinvite.Status(subinvite.good(r), "en", self.at).page())
+        self.assertIn("<p>已暂停：你同时使用的设备太多。请在其中一台上关掉 VPN；最早一小时后会自动恢复。</p>", subinvite.Status(subinvite.good(r), "zh", self.at).page())
+
     def test_unknown_and_bad_are_404(self):
         for path in ("/u/" + "Z" * 43, "/u/short", "/u/%s/x" % self.tokens["mine"], "/u/", "/u/" + self.tokens["mine"]):          # (not the address's secret)
             head, body = self.fetch(path)

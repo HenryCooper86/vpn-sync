@@ -127,8 +127,10 @@ class UsageModelTest : ModelTest() {
         val after = before.copy(paused = mapOf("a" to PauseInfo("places", "2026-11-30")))
         check("paused, then back", listOf(UsageEvent.changes(before, after).map { it.text }, UsageEvent.changes(after, before).map { it.text + "/" + it.detail }),
             listOf(listOf("was paused: in use from too many places"), listOf("has internet again/")))
-        val r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tplaces\t3\nISSUE\tphone\tinfo\tpaused\tplaces\nEND\n")!!
-        check("the report", r.devices.first().issues.map { it.text }, listOf("In use from up to 3 places at once.", "It was paused for being in use from too many places."))
+        val together = before.copy(paused = mapOf("a" to PauseInfo("places", "2026-11-30", "Ann")))
+        check("paused with a person's devices", UsageEvent.changes(before, together).map { it.text + "/" + it.detail }, listOf("was paused with Ann's devices: too many in use at once/back by itself later"))
+        val r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tplaces\t3\nISSUE\tphone\tinfo\tpaused\tplaces\nISSUE\tphone\tinfo\tpaused\tdevices\nEND\n")!!
+        check("the report", r.devices.first().issues.map { it.text }, listOf("In use from up to 3 places at once.", "It was paused for being in use from too many places.", "It was paused with the other devices of its person: too many were in use at once."))
         check("its advice", r.devices.first().issues.first().advice, "If you didn't share it, replace its keys. Otherwise give each device its own profile.")
         val demo = UsageState.parse(DemoData.usage("Tokyo").joinToString("\n"))!!
         check("the demo", listOf(demo.inUse["pixel-8"]?.count, demo.places["pixel-8"]?.max, demo.personPlaces["Alex"]?.max), listOf(3, 3, 2))

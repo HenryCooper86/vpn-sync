@@ -575,8 +575,10 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         var after = before; after.paused["a"] = PauseInfo(reason: "places", since: "2026-11-30")
         check("places: paused, then back", [UsageEvent.changes(from: before, to: after).map(\.text), UsageEvent.changes(from: after, to: before).map { $0.text + "/" + $0.detail }],
               [["was paused: in use from too many places"], ["has internet again/"]])
-        let r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tplaces\t3\nISSUE\tphone\tinfo\tpaused\tplaces\nEND\n")
-        check("places: the report", r?.devices.first?.issues.map(\.text), ["In use from up to 3 places at once.", "It was paused for being in use from too many places."])
+        after.paused["a"]?.person = "Ann"
+        check("places: paused with a person's devices", UsageEvent.changes(from: before, to: after).map { $0.text + "/" + $0.detail }, ["was paused with Ann's devices: too many in use at once/back by itself later"])
+        let r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tplaces\t3\nISSUE\tphone\tinfo\tpaused\tplaces\nISSUE\tphone\tinfo\tpaused\tdevices\nEND\n")
+        check("places: the report", r?.devices.first?.issues.map(\.text), ["In use from up to 3 places at once.", "It was paused for being in use from too many places.", "It was paused with the other devices of its person: too many were in use at once."])
         check("places: its advice", r?.devices.first?.issues.first?.advice, "If you didn't share it, replace its keys. Otherwise give each device its own profile.")
         let demo = UsageState.parse(DemoData.usage("Tokyo").joined(separator: "\n"))!
         check("places: the demo", [demo.inUse["pixel-8"]?.count, demo.places["pixel-8"]?.max, demo.personPlaces["Alex"]?.max], [3, 3, 2])

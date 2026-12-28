@@ -158,7 +158,9 @@ check looks at how the device is set up now; it can't tell what a browser with a
 
 A profile or a link that was passed on works for anyone who has it. **Places at once** limits how many places may use a
 device's VPN at the same time, from 1 to 20. For a person, **Devices at once** limits how many of their devices may be
-in use at the same time; a device in use from two places counts as two.
+in use at the same time; a device in use from two places counts as two. One that is connected counts, even when nobody is
+using it: many WireGuard profiles keep the connection alive by themselves. So a person can stay paused until the VPN is
+turned off on one of their devices.
 
 A **place** is a network, not an address: IPv4 addresses that begin with the same two numbers are one place, and IPv6
 addresses with the same first two groups. A device that has both IPv4 and IPv6 counts once: the larger of the two is used.

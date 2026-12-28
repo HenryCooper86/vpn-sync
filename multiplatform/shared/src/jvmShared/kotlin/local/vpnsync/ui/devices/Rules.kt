@@ -180,7 +180,7 @@ private fun RuleForm(m: RuleModel) {
 
 @Composable
 private fun PlacesForm(m: RuleModel) {
-    val about = if (m.person) tr("How many of %@'s devices may be in use at the same time. A device in use from two places counts as two.", m.device)
+    val about = if (m.person) tr("How many of %@'s devices may be in use at the same time. A device in use from two places counts as two. One that is connected counts, even when nobody is using it.", m.device)
         else tr("How many places may use %@'s VPN at the same time. It takes 10 to 40 minutes to be sure, so a phone that changes networks isn't taken for two. People behind one router count as one place.", m.live.title(m.device))
     FormSection(footer = about) {
         row { MenuPicker(tr("At most"), (1..PlacesLimit.most).map { it to it.toString() }, m.count) { m.count = it } }

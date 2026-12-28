@@ -173,7 +173,7 @@ struct UsageEvent: Identifiable, Equatable {
                     add(n, .paused, String(localized: "was paused at its monthly limit"),
                         String(localized: "\(formatBytes(pu.month)) this month, back on the 1st"))
                 case "places":
-                    add(n, .paused, String(localized: "was paused: in use from too many places"),
+                    add(n, .paused, np.person.map { String(localized: "was paused with \($0)'s devices: too many in use at once") } ?? String(localized: "was paused: in use from too many places"),
                         String(localized: "back by itself later"))
                 case "overage":
                     add(n, .paused, String(localized: "was paused near the server's data allowance"),

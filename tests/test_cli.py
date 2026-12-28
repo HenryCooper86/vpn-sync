@@ -4423,11 +4423,11 @@ class Devices(Calls):
 
     def test_places_in_the_tables_the_live_view_and_json(self):
         report = self.REPORT + ("PLACES\ttv\t2\tpause\nPLACES\told\t1\talert\nPPLACES\tAlex 陈\t3\tpause\nINUSE\ttv\t3\t198.51.100.0/24,192.0.2.0/24,2001:db8:1::/48\n"
-                                "INUSE\tpc\t2\t198.51.100.0/24,192.0.2.0/24\nPAUSED\tphone\tplaces\t2026-11-30\n")
+                                "INUSE\tpc\t2\t198.51.100.0/24,192.0.2.0/24\nPAUSED\tphone\tplaces\t2026-11-30\nPAUSED\tmac\tplaces\t2026-11-30\tAlex 陈\n")
         self.ssh([["vpn-usage report", 0, report]])
         rc, out = self.run_cli("usage", "tokyo"); self.assertEqual(rc, 0, out); row = {l.split()[0]: l for l in out.splitlines()}
         self.assertIn("in use from 3 places, at most 2 places at once (pauses)", row["tv"]); self.assertTrue(row["old"].endswith("active, at most 1 places at once"), row["old"])
-        self.assertIn("in use from 2 places", row["pc"]); self.assertNotIn("at most", row["pc"]); self.assertIn("paused, in use from too many places", row["phone"])
+        self.assertIn("in use from 2 places", row["pc"]); self.assertNotIn("at most", row["pc"]); self.assertIn("paused, in use from too many places", row["phone"]); self.assertIn("paused, too many devices in use at once (Alex 陈)", row["mac"])
         rc, out = self.run_cli("limits", "tokyo"); self.assertIn("old ", out)
         rc, out = self.run_cli("person", "tokyo"); self.assertTrue(out.splitlines()[-1].endswith("Alex 陈: tv, phone; at most 3 devices at once (pauses)"), out)
         t = self.json_of("usage", "tokyo")["servers"][0]; d = {x["name"]: x for x in t["devices"]}
@@ -4438,7 +4438,7 @@ class Devices(Calls):
         self.assertIn("old", [x["name"] for x in self.json_of("limits", "tokyo")["servers"][0]["devices"]])
         self.ssh([["vpn-status$", 0, "SNAPSHOT\t100\n" + report + "END\n"]])
         rc, out = self.run_cli("live", "tokyo", "--once"); self.assertEqual(rc, 0, out)
-        self.assertIn("phone (in use from too many places)", out); self.assertIn("In use from several places: tv (3), pc (2)\n", out)
+        self.assertIn("phone (in use from too many places)", out); self.assertIn("mac (too many devices in use at once)", out); self.assertIn("In use from several places: tv (3), pc (2)\n", out)
 
     def test_old_tools_say_so_and_other_errors_keep_their_code(self):
         self.ssh([["test -x", 0, ""], ["vpn-usage (label|person|cap|hours)", 64, OLD_HELP]])

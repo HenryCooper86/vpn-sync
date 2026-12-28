@@ -1312,6 +1312,16 @@ class Report(unittest.TestCase):
         self.log(T0 + 65, "laptop has internet again: its pause for places is over", None, SYSLOG_IDENTIFIER="vpn-usage")
         self.collect(T0 + 120); self.assertNotEqual(self.dev(self.show(), "laptop")["verdict"], "paused")
 
+    def test_a_pause_with_the_persons_devices(self):
+        """That device may have been in one place all along: too many devices were in use."""
+        self.collect()
+        self.log(T0 + 5, "laptop paused: places (3 at once by the devices of Ann (at once), 2 allowed)", None, SYSLOG_IDENTIFIER="vpn-usage")
+        self.log(T0 + 6, "pixel paused: places (3 at once, 2 allowed)", None, SYSLOG_IDENTIFIER="vpn-usage")
+        self.collect(T0 + 60)
+        rows = self.show()
+        self.assertEqual(self.issues(rows, "laptop")["paused"], ["devices"]); self.assertEqual(self.dev(rows, "laptop")["verdict"], "paused"); self.assertEqual(self.issues(rows, "pixel")["paused"], ["places"])
+        self.assertIn("It was paused (too many devices of its person in use at once).", self.tool("text", "laptop")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

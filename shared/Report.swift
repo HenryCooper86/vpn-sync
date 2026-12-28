@@ -77,6 +77,7 @@ struct ReportIssue: Equatable, Identifiable {
             case "hours": return String(localized: "It was outside its internet hours.")
             case "overage": return String(localized: "It was paused near the server's data allowance.")
             case "places": return String(localized: "It was paused for being in use from too many places.")
+            case "devices": return String(localized: "It was paused with the other devices of its person: too many were in use at once.")
             default: return String(localized: "It was paused by hand.")
             }
         case "notrecording":

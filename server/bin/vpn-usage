@@ -996,7 +996,7 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 					lim=lim (la[d]=="pause" ? ", pause" : ", alert")
 				}
 				st="active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="places") ? "paused, in use from too many places" : (p[d]=="overage") ? "paused until the next month" : "paused by hand"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="places") ? (by[d] != "" ? "paused, too many devices in use at once" : "paused, in use from too many places") : (p[d]=="overage") ? "paused until the next month" : "paused by hand"
 				if ((d in p) && by[d] != "") st=st " (with " by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" && by[d]=="" ? " after " : ", until ") ex[d]
 				if (d in hours) st=st ", hours " hours[d]
@@ -1252,7 +1252,7 @@ still_paused() { # (a device can have more than one reason)
 	case "$(get "$PAUSED" "$1" 2)" in
 		daily) echo "$1 is paused now: daily limit reached" ;;
 		monthly) echo "$1 is paused now: monthly limit reached" ;;
-		places) echo "$1 is paused now: in use from too many places" ;;
+		places) if [[ -n "$(get "$PAUSED" "$1" 4)" ]]; then printf '%s\n' "$1 is paused now: too many devices of $(get "$PAUSED" "$1" 4) are in use at once"; else echo "$1 is paused now: in use from too many places"; fi ;;
 		hours) echo "$1 is paused now: it's outside its hours" ;;
 		expired) echo "$1 is paused: its last day is over" ;;
 	esac

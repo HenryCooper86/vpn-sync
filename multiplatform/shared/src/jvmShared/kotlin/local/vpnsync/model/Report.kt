@@ -78,6 +78,7 @@ data class ReportIssue(
                 "hours" -> tr("It was outside its internet hours.")
                 "overage" -> tr("It was paused near the server's data allowance.")
                 "places" -> tr("It was paused for being in use from too many places.")
+                "devices" -> tr("It was paused with the other devices of its person: too many were in use at once.")
                 else -> tr("It was paused by hand.")
             }
         "notrecording" ->

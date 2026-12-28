@@ -5631,7 +5631,7 @@ usage_table() {
 				}
 				# (near: at the part of a limit where the app warns, vpn-sync prefs warn)
 				st=(warn > 0 && f < 1 && f * 100 >= warn) ? "active, near its limit" : "active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="places") ? "paused, in use from too many places" : (p[d]=="overage") ? "paused until the next month" : "paused by you"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="places") ? (by[d] != "" ? "paused, too many devices in use at once" : "paused, in use from too many places") : (p[d]=="overage") ? "paused until the next month" : "paused by you"
 				if (by[d] != "" && p[d] != "expired") st=st " (" by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" ? " after " : ", until ") ex[d] of
 				if (d in hr) st=st ", hours " hr[d]
@@ -8791,7 +8791,7 @@ live_show() {
 		$1=="OVPN" { nr++; dev[nr]=$2; vpn[nr]="openvpn"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=$7; orow[$2]=nr }
 		$1=="WG" && $7>0 && now-$7 < 180 { nr++; dev[nr]=$2; vpn[nr]="wireguard"; from[nr]=$3; rx[nr]=$5; tx[nr]=$6; since[nr]=0 }
 		$1=="USAGEAT" { split("", paused); split("", lab); np=0; ni=0 }
-		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3=="places" ? "in use from too many places" : $3=="overage" ? "until the next month" : $3) }
+		$1=="PAUSED" { pd[++np]=$2; paused[$2]=($3=="manual" ? "by you" : $3=="daily" ? "until midnight" : $3=="monthly" ? "until the 1st" : $3=="expired" ? "past its last day" : $3=="hours" ? "outside its hours" : $3=="places" ? ($5 != "" ? "too many devices in use at once" : "in use from too many places") : $3=="overage" ? "until the next month" : $3) }
 		$1=="INUSE" { iu[++ni]=$2 " (" $3 ")" }
 		$1=="LABEL" { lab[$2]=$3 }
 		$1=="END" {

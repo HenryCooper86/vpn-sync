@@ -414,9 +414,11 @@ again; $U places phone 2 --action pause >/dev/null; $U pause phone >/dev/null; l
 # a person's devices
 again; $U person phone Ann >/dev/null; $U person tv Ann >/dev/null; $U person-places Ann 2 --action pause >/dev/null; : > /t/log
 look "2026-03-02 12:00" "DEV phone 2 a,b 2" "DEV tv 1 - 1" "PERSON Ann 3 3"; ok "a person with too many in use: all are paused" "$(who phone),$(who tv),$(held @Ann)" "places/Ann,places/Ann,3/2/1"
+ok "in the table" "$($U show phone | grep -c 'paused, too many devices in use at once (with Ann)')" 1
 ok "logged" "$(grep -cE -- '-- (phone|tv) paused: places \(3 at once by the devices of Ann, 2 allowed\)$' /t/log),$(cut -f1-4 $D/places-over.tsv)" "2,@Ann	3	2	pause"
 look "2026-03-02 13:00" "PERSON Ann 0 3"; ok "stays while 3 are still on" "$(who phone)" places/Ann; look "2026-03-02 13:05" "PERSON Ann 2 2"; ok "one turned off: back" "$(who phone)$(who tv)" ""
 look "2026-03-02 14:00" "PERSON Ann 3 3"; $U resume tv >/dev/null; ok "one of them resumed" "$(who phone),$(who tv)" "places/Ann,"; look "2026-03-02 14:01" "PERSON Ann 3 3"; ok "  it's left alone" "$(who phone),$(who tv)" "places/Ann,"
+$U limit phone --daily 1 --action pause >/dev/null; wg 500 0; $U collect; ok "said when the next reason is that one" "$($U resume phone | tail -n1)" "phone is paused now: too many devices of Ann are in use at once"; $U limit phone --clear >/dev/null
 $U person-resume Ann >/dev/null; look "2026-03-02 14:02" "PERSON Ann 3 3"; ok "the person resumed" "$(who phone)$(who tv),$(grep -c '^@Ann	places	' $D/allow.tsv)" ",1"
 look "2026-03-03 00:00" "PERSON Ann 3 3"; ok "until midnight" "$(who phone),$(who tv)" places/Ann,places/Ann; $U person tv none >/dev/null; ok "a device that leaves is back" "$(who phone),$(who tv)" "places/Ann,"
 $U person-places Ann 3 --action pause >/dev/null; ok "a higher limit" "$(who phone)" ""

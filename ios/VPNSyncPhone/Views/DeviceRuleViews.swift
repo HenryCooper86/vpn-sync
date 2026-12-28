@@ -212,7 +212,7 @@ struct DeviceRuleSheet: View {
             Picker("At most", selection: $count) { ForEach(1...PlacesLimit.most, id: \.self) { Text(verbatim: String($0)).tag($0) } }
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
-                if person { Text("How many of \(device)'s devices may be in use at the same time. A device in use from two places counts as two.") }
+                if person { Text("How many of \(device)'s devices may be in use at the same time. A device in use from two places counts as two. One that is connected counts, even when nobody is using it.") }
                 else { Text("How many places may use \(live.title(device))'s VPN at the same time. It takes 10 to 40 minutes to be sure, so a phone that changes networks isn't taken for two. People behind one router count as one place.") }
                 if count == 1 { Text("With 1, a phone that keeps switching between Wi-Fi and mobile data can look like two places. 2 is safer.").foregroundStyle(.orange) }
             }

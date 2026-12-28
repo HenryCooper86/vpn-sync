@@ -196,7 +196,8 @@ data class UsageEvent(
                             tr("%@ today, back at midnight", formatBytes(pu.today)))
                         "monthly" -> add(n, Kind.paused, tr("was paused at its monthly limit"),
                             tr("%@ this month, back on the 1st", formatBytes(pu.month)))
-                        "places" -> add(n, Kind.paused, tr("was paused: in use from too many places"), tr("back by itself later"))
+                        "places" -> add(n, Kind.paused, np.person?.let { tr("was paused with %@'s devices: too many in use at once", it) } ?: tr("was paused: in use from too many places"),
+                            tr("back by itself later"))
                         "overage" -> add(n, Kind.paused, tr("was paused near the server's data allowance"),
                             tr("back when the next month starts"))
                         else -> add(n, Kind.paused, tr("was paused by you"), tr("stays connected, no internet"))

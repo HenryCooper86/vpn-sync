@@ -369,7 +369,7 @@ struct PlacesSheet: View {
 
     var body: some View {
         SettingSheet(title: person ? String(localized: "Devices at Once for \(device)") : String(localized: "Places at Once for \(m.fullTitle(device, server: server))"),
-                     about: person ? String(localized: "How many of \(device)'s devices may be in use at the same time. A device in use from two places counts as two.")
+                     about: person ? String(localized: "How many of \(device)'s devices may be in use at the same time. A device in use from two places counts as two. One that is connected counts, even when nobody is using it.")
                         : String(localized: "How many places may use \(m.fullTitle(device, server: server))'s VPN at the same time. It takes 10 to 40 minutes to be sure, so a phone that changes networks isn't taken for two. People behind one router count as one place."),
                      clear: now == nil ? nil : ("No Limit", { await m.deviceChange(words + ["none"], server: server, label: String(localized: "Removing the limit…")) }),
                      save: { await m.deviceChange(words + [String(count), "--action", pauses ? "pause" : "alert"], server: server, label: String(localized: "Saving the limit…")) }) {
