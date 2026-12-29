@@ -81,12 +81,13 @@ private fun ServiceContent(store: Store, server: String, id: String) {
                 }
             }
         }
-        if (i.user != null || i.password != null) {
+        // (nor a login on a TV's screen: it shows the address only)
+        if (!tv && (i.user != null || i.password != null)) {
             FormSection(header = tr("Login")) {
                 i.user?.let { u -> row { LoginRow(tr("User name"), u) } }
                 i.password?.let { p ->
                     row { LoginRow(tr("Password"), p) }
-                    if (!tv) row { ActionRow(tr("Copy the password"), "doc.on.doc") { store.copySecret(p, tr("Copied")) } }
+                    row { ActionRow(tr("Copy the password"), "doc.on.doc") { store.copySecret(p, tr("Copied")) } }
                 }
             }
         }

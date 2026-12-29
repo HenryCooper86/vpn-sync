@@ -44,7 +44,7 @@ class ServicesSheetTest {
         } finally { f.close() }
     }
 
-    private fun sheet(f: StoreFixture, sheets: Sheets, remote: Boolean = false, body: ComposeUiTest.() -> Unit) = runComposeUiTest {
+    private fun sheet(f: StoreFixture, sheets: Sheets, remote: Boolean = false, service: AddonInfo = pocket, body: ComposeUiTest.() -> Unit) = runComposeUiTest {
         kotlinx.coroutines.runBlocking { Strings.load() }
         val was = Strings.language
         Strings.language = Strings.Language.English
@@ -54,7 +54,7 @@ class ServicesSheetTest {
                     CompositionLocalProvider(LocalRemote provides remote) {
                         SheetHost(sheets) { Box(Modifier.fillMaxSize()) {
                             val s = LocalSheets.current
-                            LaunchedEffect(Unit) { openService(s, f.store, "Tokyo", pocket) }
+                            LaunchedEffect(Unit) { openService(s, f.store, "Tokyo", service) }
                         } }
                     }
                 }
@@ -91,6 +91,16 @@ class ServicesSheetTest {
             onNodeWithText("Open Sign-In Link").assertDoesNotExist()
             onNodeWithText("Copy Link").assertDoesNotExist()
             onNodeWithText("Open Panel").assertDoesNotExist()
+        }
+    }
+
+    @Test fun aTvShowsNoServicesLogin() = fixture(tv = true) { f, _ ->
+        f.connector.answers["vpn-addon info"] = ok("PANEL=http://10.7.0.1\nUSER=boss\nPASSWORD=SecretPassword9\n")
+        sheet(f, Sheets(), remote = true, service = AddonInfo("adguard", "service", "AdGuard Home")) {
+            onNodeWithText("http://10.7.0.1").assertExists()
+            onNodeWithText("Login").assertDoesNotExist()
+            onNodeWithText("boss").assertDoesNotExist()
+            onNodeWithText("SecretPassword9").assertDoesNotExist()
         }
     }
 }
