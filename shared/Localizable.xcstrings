@@ -5410,12 +5410,22 @@
         }
       }
     },
-    "Another VPN app took over, or iOS ended the connection.": {
+    "Another VPN app took over, it was turned off in System Settings, or the Mac ended the connection.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "另一个 VPN 应用接管了连接，或者 iOS 结束了连接。"
+            "value": "另一个 VPN 应用接管了连接，或在“系统设置”中被关闭，或者 Mac 结束了连接。"
+          }
+        }
+      }
+    },
+    "Another VPN app took over, it was turned off in Settings, or iOS ended the connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用接管了连接，或在“设置”中被关闭，或者 iOS 结束了连接。"
           }
         }
       }

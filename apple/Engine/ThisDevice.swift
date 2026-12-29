@@ -696,7 +696,7 @@ final class ThisDevice: ObservableObject {
         switch n {
         case .notAllowed: return String(localized: "VPN Sync wasn't allowed to connect. Press Connect and allow it.")
         case .noName: return phone ? String(localized: "The server's name wasn't found. Is this phone online?") : String(localized: "The server's name wasn't found. Is this computer online?")
-        case .takenOver: return phone ? String(localized: "Another VPN app took over, or iOS ended the connection.") : String(localized: "Another VPN app took over, or the computer ended the connection.")
+        case .takenOver: return phone ? String(localized: "Another VPN app took over, it was turned off in Settings, or iOS ended the connection.") : String(localized: "Another VPN app took over, it was turned off in System Settings, or the Mac ended the connection.")
         case .notReadable: return String(localized: "This profile can't be read any more. Get its profile again.")
         case .cantUse: return phone ? String(localized: "This iPhone can't use this profile. Get its profile again.") : String(localized: "This computer can't use this profile. Get its profile again.")
         case .disguised: return String(localized: "This profile has the stronger disguise, which VPN Sync can't connect with yet.")

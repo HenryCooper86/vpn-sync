@@ -230,7 +230,7 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         let f = await Fx.connected("Tokyo", phone: true), d = f.d
         f.tunnel.status = .disconnected; await d.look()
         check("another app took over", [d.state == .off, d.note == .takenOver, f.prefs.all["this.on"] as? Bool == false], [true, true, true])
-        check("said", d.sentence, "Another VPN app took over, or iOS ended the connection.")
+        check("said", d.sentence, "Another VPN app took over, it was turned off in Settings, or iOS ended the connection.")
     }
     do {        // the app is opened while the system has it up
         let f = await Fx.connected("Paris")
