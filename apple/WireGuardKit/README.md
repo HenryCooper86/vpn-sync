@@ -17,7 +17,7 @@ WireGuard's own Swift library, which VPN Sync's tunnel extensions for the Mac an
 | `WireGuardKitC.h` includes `<sys/types.h>` | With today's SDKs `u_int32_t` and the like aren't there any more unless they are asked for. |
 | `go.mod`, `go.sum`: Go 1.27.5, and the versions in `homegate/go.mod` | One wireguard-go in the project (upstream's is from February 2023). `api-apple.go` compiles with it as it is. |
 | `notices_test.go`, `VPNSyncTunnel-LICENSES.txt`: new, ours | The licences of what is compiled in go with the extension, and the test compares them with what is in it. |
-| Go's runtime: the same change as upstream's patch, made in another way | Upstream copies the whole Go and patches it, and the patch no longer fits. `build-go.sh` replaces the three files for this build only (`go build -overlay`), and stops if they don't look as it knows them. |
+| Go's runtime: the same change as upstream's patch, made in another way | Upstream copies the whole Go (about 250 MB) and patches the copy. `build-go.sh` replaces the three files for this build only (`go build -overlay`), and stops if they don't look as it knows them. |
 
 The change to the runtime: timers go by a clock that goes on while the device sleeps (`mach_continuous_time`), since a WireGuard session is dead after three minutes, asleep or not.
 

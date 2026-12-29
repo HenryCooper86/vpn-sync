@@ -1,0 +1,219 @@
+// This device's own tunnel, from the app's side: what LinkEngine is in the Android, Windows and Linux apps (LinkModel.kt).
+// It knows nothing of servers, devices or words for the screen: the model above it does. Only in builds with VPNSYNC_TUNNEL.
+import Foundation
+import NetworkExtension
+
+/// What a person chose about the tunnel.
+struct TunnelOptions: Equatable {
+    /// Nothing leaves outside the VPN while it's up (`includeAllNetworks`; the system lets a few things of its own past it).
+    var block = false
+    /// HOOK, not used yet: when the system connects and disconnects by itself (at the start, away from trusted Wi-Fi). Empty: only
+    /// the person does. Whoever makes these rules needs to change nothing below: they are handed over with `up` and end with `down`.
+    var onDemand: [NEOnDemandRule] = []
+}
+
+/// Why it couldn't.
+struct TunnelFailed: Error, Equatable {
+    enum Why: Equatable {
+        /// The person said no, or the system doesn't let the app.
+        case notAllowed
+        /// The server's name wasn't found.
+        case noName
+        /// The profile can't be used, and why.
+        case profile(TunnelProfile.Refused.Why)
+        /// Mac: the part that connects waits for a yes in System Settings. After that, `ask` again.
+        case approval
+        /// Mac: the system only takes it from an app in the Applications folder.
+        case notInApplications
+        /// Mac: the computer has to be restarted first.
+        case restart
+        /// This build has no part that connects.
+        case missing
+        case other
+    }
+    let why: Why
+    /// What was there before is as it was: a tunnel that was up is still up.
+    var kept = false
+}
+
+/// How far the connection is, as the apps show it.
+enum TunnelState: Equatable {
+    case off, connecting, connected, noAnswer
+
+    static let patience: TimeInterval = 15
+    /// WireGuard shakes hands every 2 minutes; the profiles' keepalive sees to it that there's always something to send.
+    static let stale: TimeInterval = 180
+
+    /// - began: when this tunnel was put up. An answer from before that isn't one.
+    /// - was: what it was the last time.
+    static func now(_ status: NEVPNStatus, stats: TunnelStats?, began: Date, was: TunnelState, at now: Date = Date()) -> TunnelState {
+        switch status {
+        case .invalid, .disconnected, .disconnecting: return .off
+        case .connecting: return .connecting
+        case .connected, .reasserting: break
+        @unknown default: return .connecting
+        }
+        // ("connected" is only that the tunnel is there: whether the server answers, WireGuard says. A second's room: it rounds)
+        if let a = stats?.answered, a >= began.addingTimeInterval(-1), now.timeIntervalSince(a) < stale { return .connected }
+        return was == .connected || was == .noAnswer || now.timeIntervalSince(began) >= patience ? .noAnswer : .connecting
+    }
+}
+
+@MainActor
+final class TunnelEngine {
+    private let system: TunnelSystem
+    private let pause: (TimeInterval) async -> Void
+
+    convenience init() { self.init(system: AppleTunnel()) }
+
+    init(system: TunnelSystem, pause: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1e9)) }) {
+        self.system = system
+        self.pause = pause
+        system.changed = { [weak self] in self?.changed() }
+    }
+
+    /// Told when `status` is another: also when the system or the person changed it elsewhere (Settings).
+    var changed: () -> Void = {}
+
+    var status: NEVPNStatus { system.status }
+    var isUp: Bool { [.connected, .connecting, .reasserting].contains(status) }
+    /// Whether nothing gets past the tunnel now. It ends with the tunnel.
+    var blocked: Bool { isUp && setup?.block == true }
+
+    /// What the system has kept, as it was last read or written.
+    private var setup: TunnelSetup?
+
+    // MARK: whether it may
+
+    /// Whether the person has said yes to everything `ask` asks. Call it once when the app starts: `status` and `blocked` are known only after it.
+    func allowed() async -> Bool {
+        setup = try? await loaded()
+        guard setup != nil else { return false }
+        return await system.partInstalled()
+    }
+
+    /// The system's own questions: that the app may add a VPN; on the Mac first that it may install the part that connects.
+    func ask() async throws {
+        guard system.present else { throw TunnelFailed(why: .missing) }
+        if await !system.partInstalled() { try await system.installPart() }
+        if let s = try await loaded() { setup = s } else { try await save(TunnelSetup()) }
+    }
+
+    // MARK: up and down
+
+    /// Connects with `profile` (a WireGuard .conf), in place of what is up. Throws TunnelFailed, and nothing else.
+    func up(_ profile: String, options: TunnelOptions = TunnelOptions()) async throws {
+        let p: TunnelProfile
+        do { p = try TunnelProfile(profile); _ = try p.whole(block: options.block) }
+        catch { throw TunnelFailed(why: .profile((error as? TunnelProfile.Refused)?.why ?? .other), kept: isUp) }
+        guard var s = try await loaded() else { throw TunnelFailed(why: .notAllowed) }
+        let same = s.block == options.block
+        s.server = p.host; s.block = options.block; s.onDemand = options.onDemand; s.enabled = true
+
+        // Up already, with the same block: the tunnel goes on with the new profile, so that nothing gets out in between.
+        if same, status == .connected || status == .reasserting, let answer = await system.send(TunnelMessage.profile(profile).data), let code = answer.first {
+            if let fault = TunnelFault(rawValue: Int(code)) { throw TunnelFailed(why: Self.why(fault), kept: true) }
+            _ = try handOver(profile, s)
+            // (its name in Settings and its rules; the tunnel itself has what it needs)
+            try await save(s)
+            return
+        }
+        if status != .disconnected, status != .invalid { try await end() }
+        let start = try handOver(profile, s)
+        try await save(s)
+        do { try system.start(start) } catch { throw TunnelFailed(why: Self.why(error)) }
+        try await started()
+    }
+
+    /// Everything as it was before `up`, the block and the rules too. Needs no network and no server. Throws only when the
+    /// tunnel is still there (`kept`).
+    func down() async throws {
+        // (what can't be read now is taken as it was)
+        let read = try? await loaded()
+        if let s = read ?? setup {
+            setup = s
+            // (else the system would connect again at once)
+            if !s.onDemand.isEmpty {
+                var off = s
+                off.onDemand = []
+                do { try await save(off) } catch { throw TunnelFailed(why: .other, kept: isUp) }
+            }
+        }
+        try await end()
+    }
+
+    /// `down`, and nothing of it is left on this device: not its profile, not its place in the system's VPN settings.
+    func forget() async throws {
+        try await down()
+        guard let s = try await loaded() else { setup = nil; return }
+        await system.forgetProfile(s.id)
+        // (Mac: it was started once more to forget it)
+        try await end()
+        do { try await system.remove() } catch { throw TunnelFailed(why: Self.why(error)) }
+        setup = nil
+    }
+
+    /// nil when no tunnel is up. One that doesn't say how it is has zeros.
+    func stats() async -> TunnelStats? {
+        guard isUp else { return nil }
+        guard let d = await system.send(TunnelMessage.stats.data) else { return isUp ? TunnelStats() : nil }
+        return (try? JSONDecoder().decode(TunnelStats.self, from: d)) ?? TunnelStats()
+    }
+
+    // MARK: -
+
+    private func loaded() async throws -> TunnelSetup? {
+        do { return try await system.load() } catch { throw TunnelFailed(why: Self.why(error), kept: isUp) }
+    }
+
+    private func save(_ s: TunnelSetup) async throws {
+        do { try await system.save(s) } catch { throw TunnelFailed(why: Self.why(error), kept: isUp) }
+        setup = s
+    }
+
+    private func handOver(_ profile: String, _ s: TunnelSetup) throws -> [String: NSObject] {
+        do { return try system.handOver(profile, id: s.id) } catch { throw TunnelFailed(why: .other, kept: isUp) }
+    }
+
+    /// Waits until the extension says it's up, or why not.
+    private func started() async throws {
+        var waited: TimeInterval = 0, moved = false
+        while waited < Self.startTime {
+            switch status {
+            case .connected: return
+            // (for a moment after the start it's still what it was)
+            case .disconnected, .invalid: if moved || waited >= Self.moveTime { throw TunnelFailed(why: Self.why(await system.lastError())) }
+            default: moved = true
+            }
+            await pause(Self.look); waited += Self.look
+        }
+        system.stop()
+        throw TunnelFailed(why: .other)
+    }
+
+    private func end() async throws {
+        var waited: TimeInterval = 0
+        if status != .disconnected, status != .invalid { system.stop() }
+        while status != .disconnected, status != .invalid {
+            guard waited < Self.endTime else { throw TunnelFailed(why: .other, kept: true) }
+            await pause(Self.look); waited += Self.look
+        }
+    }
+
+    private static let look: TimeInterval = 0.2, moveTime: TimeInterval = 5, endTime: TimeInterval = 15
+    /// (Looking a name up may take the system half a minute.)
+    private static let startTime: TimeInterval = 60
+
+    nonisolated static func why(_ e: Error?) -> TunnelFailed.Why {
+        if let e = e as? TunnelFailed { return e.why }
+        switch TunnelFault(e) {
+        case .noName: return .noName
+        case .profile: return .profile(.other)
+        case .noProfile, .settings, .engine, .forgotten: return .other
+        case nil: break
+        }
+        guard let e = e as NSError?, e.domain == NEVPNErrorDomain else { return .other }
+        // (what the system says to an app whose person tapped Don't Allow)
+        return e.code == NEVPNError.Code.configurationReadWriteFailed.rawValue ? .notAllowed : .other
+    }
+}
