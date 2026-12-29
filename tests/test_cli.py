@@ -2411,6 +2411,44 @@ class PocketID(CLI_):
         self.put(self.fake + "/aws.log", "")
         self.server_uninstall("--with-addons"); self.assertEqual(self.closed(), [80, 8446]); self.assertIsNone(self.record())
 
+    # (with add-ons whose ports the command opened: a service, a VPN that hops, and one more)
+    ADDONS = ("ADDON\tpocketid\tservice\tPocket ID\nADDON\thysteria2\tvpn\tHysteria2\nADDON\ttuic\tvpn\tTUIC v5\n"
+              "PORT\tpocketid\ttcp\t9449\nPORTRANGE\thysteria2\tudp\t20000\t20199\n")
+
+    def take_off(self, *more, rc=0, uninstall=(0, "gone\n")):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 443), rule("tcp", 9449), rule("udp", 51820), rule("udp", 8444), rule("udp", 8445), rule("udp", 20000, 20199)]}})
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, STATUS + self.ADDONS], ["vpn-uninstall", uninstall[0], uninstall[1]]])
+        got, out = self.run_cli("server", "uninstall", "tokyo", "--yes", *more); self.assertEqual(got, rc, out)
+        return out
+
+    def test_taking_the_add_ons_off_closes_their_ports(self):
+        out = self.take_off("--with-addons")
+        self.assertEqual(self.closed(), [8444, 8445, 9449, 20000], out)
+
+    def test_add_ons_that_stay_keep_their_ports(self):
+        self.take_off(); self.assertEqual(self.closed(), [])
+
+    def test_taking_the_add_ons_off_leaves_an_80_that_was_there(self):
+        self.put(self.conf + "/tokyo.pocketid-ports", "\n"); self.ADDONS += "PORT\tpocketid\ttcp\t80\n"
+        out = self.take_off("--with-addons"); self.assertNotIn(80, self.closed())
+        self.assertIn("TCP 80 stays open: it was allowed before Pocket ID was installed", out)
+
+    def test_add_ons_that_may_be_gone_have_their_ports_said(self):
+        for uninstall in ((255, ""), (70, "still partly here\n")):
+            out = self.take_off("--with-addons", rc=1 if uninstall[0] == 255 else 70, uninstall=uninstall)
+            self.assertEqual(self.closed(), [], out)
+            self.assertIn("if the add-ons are gone, close these in the Lightsail firewall yourself: UDP 8444, UDP 8445, TCP 9449, UDP 20000-20199", out)
+
+    def test_a_shared_firewall_keeps_the_add_ons_ports_and_says_so(self):
+        self.server("osaka", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n")
+        self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"])
+        self.put(self.fake + "/cloud.json", json.dumps({"GET /servers/42": hz(fws=(7,)), "GET /servers": page("servers", []), "GET /servers?per_page=50&page=1": page("servers", [hz()["server"]]),
+                                                        "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("tcp", 9449, "VPN Sync: Pocket ID")], servers=(42, 43))}))
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, STATUS + self.ADDONS], ["vpn-uninstall", 0, "gone\n"]])
+        rc, out = self.run_cli("server", "uninstall", "osaka", "--yes", "--with-addons"); self.assertEqual(rc, 0, out)
+        self.assertIn("FIREWALL_SHARED=7\t", out)
+        self.assertIn("Hetzner firewall: TCP 9449 left open (close it in the Hetzner console if nothing else needs it)", out)
+
     # ---- update, info, restore, completion, menus
 
     def test_update_apply(self):

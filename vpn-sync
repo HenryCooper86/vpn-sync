@@ -476,7 +476,8 @@
 #       port, subscriptions (every subscription address stops working), alerts and WireGuard's check peer.
 #       Paused and capped devices are free again. Nothing a device is connected through stops: OpenVPN and
 #       WireGuard stay as they are, with their profiles, and so do Reality and the add-ons (unmanaged),
-#       unless --with-addons takes those out too (never OpenVPN or WireGuard). --dry-run says what would
+#       unless --with-addons takes those out too (never OpenVPN or WireGuard), closing the add-ons' ports in
+#       the provider's firewall. --dry-run says what would
 #       go and what stays. From a terminal it asks first (--yes: it doesn't; a provider's firewall that guards
 #       other servers too keeps the ports it opened, unless its own question gets a yes). The Mac keeps the server's
 #       entry and profiles: server remove forgets it, server install puts the tools back.
@@ -4123,6 +4124,20 @@ upload_bundle() {
 		|| die "upload failed"
 }
 
+# addon_fw_ports: of vpn-status' lines, "proto port" for what the add-ons listen on and nothing else does. Not Pocket ID's
+# TCP 80, which is closed only when VPN Sync opened it
+addon_fw_ports() {
+	awk -F'\t' '$1=="ADDON" { addon[$2]=1 }
+		$1=="PORT" || $1=="PORTRANGE" { n++; who[n]=$2; port[n]=$3 " " ($1=="PORT" ? $4 : $4 "-" $5) }
+		END { for (i=1; i<=n; i++) if (!(who[i] in addon)) kept[port[i]]=1
+			for (i=1; i<=n; i++) if ((who[i] in addon) && !(who[i]=="pocketid" && port[i]=="tcp 80") && !(port[i] in kept) && !seen[port[i]]++) print port[i] }'
+}
+# fw_close_list "proto port" lines: each closed. (Read on their own descriptor: a shared firewall's question reads the terminal)
+fw_close_list() {
+	local proto port
+	while read -r proto port <&3; do [ -z "$proto" ] || fw_close_port "$proto" "$port" || true; done 3<<< "$1"
+}
+
 # server_uninstall NAME [--dry-run] [--with-addons] [--yes]: vpn-uninstall on the server
 server_uninstall() {
 	local name="$1" dry=0 addons="" yes=0 a rc=0 sudo snap ports p
@@ -4143,9 +4158,16 @@ server_uninstall() {
 		[[ "$a" =~ ^[yY] ]] || die "nothing was changed"
 	fi
 	# (before it goes: the ports that stay open in the provider's firewall are the ones nothing else uses)
-	snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null || true)
+	local src=0 theirs="" left=""
+	snap=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null) || src=$?
+	if [ -n "$addons" ] && [ -n "$S_PROVIDER" ]; then
+		[ $src -ne 255 ] || die "lost the connection to $name; nothing was removed"
+		theirs=$(addon_fw_ports <<< "$snap")
+		[ -z "$theirs" ] || left="if the add-ons are gone, close these in the $(fw_name) yourself: $(upper "$(paste -sd, - <<< "$theirs" | sed 's/,/, /g')")"
+	fi
 	OUT=$(remote "${sudo}/usr/local/sbin/vpn-uninstall$addons" </dev/null 2>&1) || rc=$?
 	[ -z "$OUT" ] || printf '%s\n' "$OUT"
+	[ $rc -eq 0 ] || [ -z "$left" ] || info "  ! $left"
 	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known what is left; run it again to see"
 	[ $rc -eq 0 ] || { info "vpn-sync: VPN Sync is still partly on $name" >&2; exit $rc; }
 	# this Mac's side: the second SSH port isn't there, nor are the check peers its probe keys belonged to
@@ -4166,10 +4188,19 @@ server_uninstall() {
 		# (without Pocket ID on the server, removed from another Mac too, an 80 this one opened for it goes)
 		elif [ -n "$addons" ] || grep -q "^PORT	" <<< "$snap"; then
 			if pocketid_opened "$CONFIG_DIR/$name.pocketid-ports"; then case " $ports " in *" 80 "*) ;; *) ports="$ports 80" ;; esac; fi
+			# (the 80 that Pocket ID needed and this Mac didn't open for it: said, as when only Pocket ID is removed)
+			if [ -n "$addons" ] && grep -q "^PORT	pocketid	tcp	80$" <<< "$snap"; then
+				case " $(echo $ports) " in
+					*" 80 "*) ;;
+					*) if [ -f "$CONFIG_DIR/$name.pocketid-ports" ]; then info "  $(fw_name): TCP 80 stays open: it was allowed before Pocket ID was installed"
+						else info "  $(fw_name): close TCP 80 $(fw_where) if nothing else uses it"; fi ;;
+				esac
+			fi
 			rm -f "${CONFIG_DIR:?}/${name:?}.pocketid-ports"
 		fi
 		for p in $ports; do fw_close_port tcp "$p" || true; done
 		: > "$CONFIG_DIR/$name.sub-ports"
+		fw_close_list "$theirs"
 		for p in $(grep -E '^[0-9]{1,5}$' "$CONFIG_DIR/$name.ssh-port" 2>/dev/null || true); do
 			if awk -F'\t' -v n="$p" '$1=="PORT" && $2!="ssh2" && $3=="tcp" && $4==n {f=1} END {exit !f}' <<< "$snap"; then info "  $(fw_name): TCP $p stays open (still in use)"
 			else fw_close_port tcp "$p" || true; fi
@@ -6111,10 +6142,7 @@ addon_cmd() {
 				fi
 				rm -f "${CONFIG_DIR:?}/${name:?}.pocketid-ports"
 			fi
-			if [ -n "$before" ] && [ -n "$S_PROVIDER" ]; then
-				local proto port
-				while read -r proto port; do fw_close_port "$proto" "$port" || true; done <<< "$before"
-			fi
+			if [ -n "$before" ] && [ -n "$S_PROVIDER" ]; then fw_close_list "$before"; fi
 			"$0" "$name" >/dev/null 2>&1 || true
 			echo "REMOVED=$id"
 			;;
