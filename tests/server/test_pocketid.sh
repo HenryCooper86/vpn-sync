@@ -114,7 +114,9 @@ U
 	# in /run/cuts), as when the power goes. AT=PATTERN: before the first that looks like that
 	s 'cat > /root/cut; chmod +x /root/cut' <<'U'
 #!/bin/bash
-export CUT=$1; shift; : > /run/cuts; BASH_ENV=/root/cut.env exec setsid -w "$@"
+# (not exec: as this shell's child setsid never has to fork, so what is killed is the program itself and the status is 137
+# wherever this runs; a setsid that forked would say 9)
+export CUT=$1; shift; : > /run/cuts; BASH_ENV=/root/cut.env setsid -w "$@"; exit $?
 U
 	s 'cat > /root/cut.env' <<'U'
 case "${0##*/}" in

@@ -194,6 +194,7 @@ answers() { # (its certificate is for the name, and this asks at the server itse
 # the data in that folder and the key in that file, not its own
 as_it() (
 	umask 077; set -a; . "$STATE/env"
+	# shellcheck disable=SC2034  # (set -a hands them to the program)
 	[[ -z "${IN:-}" ]] || { DB_CONNECTION_STRING=$IN UPLOAD_PATH=$IN/uploads CACHE_PATH=$IN/cache ENCRYPTION_KEY=$(cat "$IN_KEY"); }
 	set +a; cd "$DB_CONNECTION_STRING"; exec runuser -u "$U" -- "$BIN" "$@" 7>&- 8>&- 9>&-
 )

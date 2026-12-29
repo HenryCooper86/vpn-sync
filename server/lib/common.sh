@@ -460,6 +460,7 @@ lego_get() { # lego_get DIR: the program, when it isn't here
 # in all. A lego that's left behind by a tool that was killed keeps it. Taken after the tools' lock, never before it. It says
 # why when it can't be had, and lego_run then ends with 75: that isn't Let's Encrypt's answer
 LEGO_LOCK=${LEGO_LOCK:-/run/vpn-sync-lego.lock} LEGO_WAIT=${LEGO_WAIT:-180} LEGO_LOCKED=""
+# shellcheck disable=SC2120  # (vpn-sub says how long)
 lego_lock() { # lego_lock [SECONDS TO WAIT]
 	[[ -z "$LEGO_LOCKED" ]] || return 0
 	exec 6>> "$LEGO_LOCK"
