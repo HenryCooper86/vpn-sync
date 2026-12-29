@@ -112,7 +112,7 @@ Read this before you start: **the App Store takes VPN apps [only from organisati
    app/notarize.sh --app "$HOME/vpnsync-tunnel/VPN Sync.app"
    ```
 
-   Then move **VPN Sync.app** to Applications yourself: macOS loads a system extension only from there. The release workflow doesn't build this yet. `app/notarize.sh` refuses a build that has the part that connects but was signed without the two profiles: macOS wouldn't load it.
+   Then move **VPN Sync.app** to Applications yourself: macOS loads a system extension only from there. The release workflow doesn't build this yet. `app/notarize.sh` refuses a build that has the part that connects but was signed without the two profiles: macOS wouldn't load it. Each build with `VPNSYNC_TUNNEL` gives the part that connects a number of its own (the app's build number, a dot, and the time), so macOS installs a rebuilt one instead of keeping the one it has.
 6. **Approve the part that connects.** On the Mac, the first **Connect** asks: allow VPN Sync in System Settings (**General → Login Items & Extensions → Network Extensions**; on macOS 14 it is under **Privacy & Security**, we believe, and the button may open the wrong page there; the card has **Open System Settings**), press **Connect** again, and allow the VPN configuration. On the iPhone, allow the VPN configuration with your passcode.
 7. **Try it, on a real Mac and a real iPhone.** Nothing below has been seen to work:
    - Set Up, Connect, and a page that shows your server's address; Disconnect.
@@ -123,7 +123,7 @@ Read this before you start: **the App Store takes VPN apps [only from organisati
    - The block: that nothing else gets out, what Apple's exceptions let through, and what happens when the part that connects is ended (Activity Monitor).
    - Replace this device's keys, remove it on the server, and **Get Its Profile Again**.
    - A wrong profile, a server that is off, and another VPN app taking over: that the card says what happened, with the reason (the reasons come from the part that connects, and whether they reach the app isn't known).
-   - **Stop Using the VPN on This Computer / Phone**: the VPN entry is gone from System Settings, and on the Mac the profile from the System keychain. Forget one of two servers: its profile should be gone too.
+   - **Stop Using the VPN on This Computer / Phone**: the VPN entry is gone from System Settings, and on the Mac the profile from the System keychain. Forget one of two servers: its profile should be gone too. On the Mac, deleting the VPN entry in System Settings yourself leaves the profile in the System keychain, and the app can't find it any more: use **Stop Using** instead.
    - **IPv6**, with a server that has only an IPv4 address: open a page that shows your IPv6 address, with the block on and off. It should show none. If it shows your own, IPv6 goes past the VPN.
    - **An update while connected with the block on**: build again, replace the app, and see whether the device still has internet and the connection comes back.
    - Add a Wi-Fi you trust while connected: the connection should stay as it is.
