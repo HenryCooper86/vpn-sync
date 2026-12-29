@@ -446,7 +446,8 @@ The **+** next to the services installs more on a server:
   built on sing-box or Clash Meta, as Xray has no TUIC. Hysteria2's obfuscation password keeps strangers out either way.
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
   Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On
-  Lightsail, Hetzner, DigitalOcean and Vultr the range is opened in their firewall for you; elsewhere, open it there.
+  Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud the range is opened in their
+  firewall for you; elsewhere, open it there.
 - **Each device's data** on Hysteria2, Shadowsocks and TUIC (**Count Data** in the **+**, or
   `vpn-sync addon <server> count on`): counted like on the other VPNs, in usage, limits, pauses, alerts and both apps.
   Off until you turn it on, because it costs memory: a small program on the server (about 20 MB, never more than 64
@@ -477,7 +478,11 @@ The **+** next to the services installs more on a server:
     needs TCP 80, for a Let's Encrypt certificate: the one subscriptions have when they're on, else one of its own, and
     you accept Let's Encrypt's terms as for subscriptions. It answers on TCP 8449, which is open to the internet, as
     the apps that sign in with it must reach it; they need TLS 1.3.
-  - **Getting in:** once it's installed, its entry shows a **one-time sign-in link**. Open it and add a passkey within
+  - **Where it is:** like every add-on, it's installed and removed on the Mac or with the command.
+  - **Getting in:** once it's installed there's a **one-time sign-in link**: on the Mac in Pocket ID's entry in the
+    **+** (**Open Sign-In Link**, or copy it); in the iPhone and iPad app and the Android, Windows and Linux app on the
+    server's page, **Show…** next to Pocket ID, and these apps can update it too; in a terminal,
+    `vpn-sync addon <server> info pocketid`. The TV shows only the address. Open the link and add a passkey within
     10 minutes. The link signs you in as the admin, works once, and for an hour at most; until there is a passkey, a
     new one is made each time you look. Nobody else can become the admin: the admin is made before Pocket ID can be
     reached. People, groups and the apps that sign in are set up on Pocket ID's own pages.
@@ -505,7 +510,8 @@ Stash, Hiddify, Streisand or V2Box reads it again by itself, so new servers and 
 without sending anything. Apps that read Clash profiles also get Chinese sites going direct.
 
 - **Turn on** per server: the **+** next to its services, **Subscriptions** → **Turn On…**. The server makes a
-  Let's Encrypt account and gets a certificate for its IP. It needs TCP 80 and 8446, opened for you on Lightsail, Hetzner, DigitalOcean and Vultr.
+  Let's Encrypt account and gets a certificate for its IP. It needs TCP 80 and 8446, opened for you on Lightsail, Hetzner,
+  DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud.
 - **A device's address:** **Subscription Address…** in its menu on the Mac, or its page on the iPhone: QR code,
   copy, and **New Address…**, which makes the old one useless.
 - The address has the server's IP in it. With a static IP it stays; otherwise a new IP means a new address.
@@ -963,6 +969,7 @@ vpn-sync backup <server> <file>            an encrypted backup: keys, devices, l
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
+vpn-sync addon <server> info <id>            a service's address; Pocket ID's one-time sign-in link
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    each device's data on Hysteria2, Shadowsocks and TUIC
 vpn-sync sub <server> on --accept-tos | off | link <device> | rotate <device> | push <device> <other-server>

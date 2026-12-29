@@ -209,11 +209,12 @@ Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装
 - **交换文件：** 适合内存只有 512 MB 或 1 GB 且没有交换空间的服务器。用 1 GB 磁盘空间充当内存，服务器自身的更新就不会把内存用完而导致服务器停止响应。服务器需要它时，“维护”中会有提示。服务器原有的交换空间不会被改动。在内存不到约 1.2 GB 且没有交换空间的服务器上，**配置…** 和更新服务器工具时会在安装其他东西之前自动添加它，所以 512 MB 的最小套餐也足够运行 OpenVPN、WireGuard 和 Reality。它需要 2 GB 空闲磁盘；不够时，配置过程会说明并继续。在附加组件里移除后，不会再自动添加。
 - **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
 - Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 使用服务器自己的证书，没有任何机构认识它，所以它们的链接会让应用跳过这项检查。链接里同时写明了证书本身（`pinSHA256`）：能把服务器与它绑定的应用，不会把别的服务器当成你的。Hysteria 自己的应用可以，使用订阅配置文件的基于 Clash Meta 的应用也可以；做不到的应用照旧。基于 Xray 的应用（例如 v2rayNG）已经完全不能跳过这项检查：它们只认链接里写明的证书，所以链接在这些应用里可以直接使用。TUIC 需要基于 sing-box 或 Clash Meta 的应用，因为 Xray 没有 TUIC。无论如何，Hysteria2 的混淆密码都能挡住陌生人。
-- **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，这段端口会自动在它们的防火墙中开放；在其他服务商那里，请自己开放。
+- **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上，这段端口会自动在它们的防火墙中开放；在其他服务商那里，请自己开放。
 - **每台设备的流量**（Hysteria2、Shadowsocks 和 TUIC；**+** 中的 **统计流量**，或 `vpn-sync addon <server> count on`）：和其他 VPN 一样统计，计入用量、限额、暂停、提醒和两个应用。开启之前保持关闭，因为它要占用内存：服务器上的一个小程序（约 20 MB，最多 64 MB）一直连着 sing-box，sing-box 会告诉它每个连接的情况，它再按设备加总。只有装了这三者之一时它才运行。开启或关闭会让它们短暂重启；关闭后所有相关的东西都会被拿掉。无论哪一方重启、服务器重启、sing-box 更新，还是附加组件增减，它都会接着统计，而且不会重复计算。它可能漏掉的：sing-box 停止时每个仍打开的连接的最后一秒（添加、删除或暂停设备以及更新时它都会重启）；计数程序本身没有运行期间结束、而 sing-box 已经忘掉的连接（计数程序出错后几秒内会重新启动，sing-box 每次整理内存时都会忘掉已结束的连接；这样的连接最多漏掉最后约 12 秒）；服务器忙到计数程序跟不上每秒数千个连接时，sing-box 来不及等待的部分；以及偶尔，连接刚发完数据就关闭时的最后一点数据，因为 sing-box 有时在加完之前就报告连接结束（测试中，大约每一百个极短的连接里有一个少算了一次 82 字节的请求）。`vpn-sync addon <server> count status` 会按 sing-box 自己的总数说明漏掉了多少。
 - **Pocket ID**（[pocket-id.org](https://pocket-id.org)）是你自己的登录服务：你自己运行的应用（Nextcloud、Immich、Jellyfin，任何支持 OpenID Connect 的应用）可以用通行密钥代替密码登录。VPN Sync 自己不用它登录，VPN 连接也不能用它。
   - **需要动态 DNS：** 该服务器必须开启动态 DNS，因为通行密钥属于一个域名，IP 地址不能有通行密钥。还需要 TCP 80，用来获取 Let's Encrypt 证书：订阅开启时用订阅的那一张，否则自己申请一张，并像开启订阅时一样接受 Let's Encrypt 的条款。它在 TCP 8449 上应答，这个端口对互联网开放，因为用它登录的应用必须能访问它；这些应用需要支持 TLS 1.3。
-  - **怎样进去：** 安装后，它那一栏会显示一个**一次性登录链接**。打开它，并在 10 分钟内添加通行密钥。这个链接让你以管理员身份登录，只能用一次，最多一小时有效；在有通行密钥之前，每次查看都会生成一个新的。其他人无法成为管理员：管理员在 Pocket ID 能被访问之前就已经建好。人员、群组和用它登录的应用，都在 Pocket ID 自己的页面里设置。
+  - **在哪里操作：** 和所有附加组件一样，它在 Mac 上或用命令安装和移除。
+  - **怎样进去：** 安装后会有一个**一次性登录链接**：在 Mac 上，它在 **+** 里 Pocket ID 那一栏（**打开登录链接**，或拷贝它）；在 iPhone、iPad 应用和 Android、Windows、Linux 应用里，在服务器页面上 Pocket ID 旁边的**显示…**，这些应用也可以更新它；在终端里用 `vpn-sync addon <server> info pocketid`。电视上只显示地址。打开链接，并在 10 分钟内添加通行密钥。这个链接让你以管理员身份登录，只能用一次，最多一小时有效；在有通行密钥之前，每次查看都会生成一个新的。其他人无法成为管理员：管理员在 Pocket ID 能被访问之前就已经建好。人员、群组和用它登录的应用，都在 Pocket ID 自己的页面里设置。
   - **它自己会做什么：** 它以专用用户运行，占用约 70 MB 内存，不联系任何地方：使用统计、新版本检查，以及对通行密钥厂商和图标的查询都已关闭。你自己在里面设置的内容（按地址指定的标志、LDAP、SCIM），它会按你说的去获取。别人不能自行注册，也不需要电子邮件地址；这两项无法在它的页面上更改。
   - **更新**和服务器的其他更新列在一起。更新前会先复制它的数据；新版本无法启动时，数据和原来的版本一起恢复。**备份**包含它的人员、通行密钥和应用。
   - **关键在域名。** 为一个域名创建的通行密钥不能用于另一个域名。动态 DNS 的域名改变时，Pocket ID 在拿到新域名的证书后搬到新域名，每个人都需要新的通行密钥（你需要一个新的一次性链接）。关闭动态 DNS 后，它留在旧域名上，只要旧域名还指向这台服务器就能用；之后就无法访问，证书也会过期。把备份恢复到另一个域名的服务器上，人员和应用会回来，但他们的通行密钥在那里不能用。
@@ -225,7 +226,7 @@ Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装
 
 每台设备一个 https 地址，包含它的 Reality、Hysteria2、Shadowsocks 和 TUIC 服务器。Shadowrocket、Stash、Hiddify、Streisand 或 V2Box 会自动重新读取，新增的服务器和更改的链接无需再发送。读取 Clash 配置的应用还会让中国网站直连。
 
-- **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会自动开放。
+- **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上会自动开放。
 - **设备的地址：** 在 Mac 上选择设备菜单中的**订阅地址…**，或在 iPhone 上打开设备页面：二维码、复制，以及**新地址…**（旧地址随即失效）。
 - 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。开启动态 DNS 后，地址里是域名，并带有该域名的证书，不会再变。开启或关闭动态 DNS 会让每个地址变一次（新证书就位后，旧地址失效）。
 - **一次性设置链接**（Mac 上与地址在一起，iPhone 上在设备页面）：一个包含设备配置文件、二维码和所需应用的页面，支持中英文。在 1 小时到 7 天内可以打开，打开后 15 分钟内有效，任何拿到链接的人都能用：请发给一个人，不要发到群里。打开需要点按，因此聊天应用的预览不会用掉它。**收回**会使其失效。这个页面会判断它是在什么设备上打开的，并把那个系统的指南放在最前面。在微信、QQ、钉钉、Line、Facebook、Instagram 或 Telegram 里打开时，它会说明：这些应用的浏览器无法把配置文件交给 VPN 应用。设备上装了 Hiddify 的话，**添加到 Hiddify** 一步就能把订阅地址添加进去。各个系统用哪个应用：见[应用页面](https://vpnsync.bionicloud.net/zh/apps/)。
@@ -478,6 +479,7 @@ vpn-sync backup <server> <file>            an encrypted backup: keys, devices, l
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
+vpn-sync addon <server> info <id>            服务的地址；Pocket ID 的一次性登录链接
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量
 vpn-sync sub <server> on --accept-tos | off | link <device> | rotate <device> | push <device> <other-server>
