@@ -455,11 +455,23 @@ lego_get() { # lego_get DIR: the program, when it isn't here
 	install -m 755 "$t/lego" "$LEGO" || { rm -rf "${t:?}"; return 1; }
 	rm -rf "${t:?}"; touch "$1/lego-ours"; echo "installed lego $tag"
 }
-lego_run() { # lego_run DIR ADDRESS: issue, or renew when due (lego 5: `run` does both); short-lived is the only profile for IPs
-	local p=(--profile shortlived --renew-days 3); [[ ! "$2" =~ $HOST_RE ]] || p=(--renew-days 30)
+# lego_lock: one of them at a time, as each needs TCP 80 for the checks (the subscriptions can be for the IP while Pocket ID
+# has a name). It waits three minutes at most: a check takes seconds, and the subscriptions' renewal may take five minutes
+# in all. A lego that's left behind by a tool that was killed keeps it. Taken after the tools' lock, never before it
+LEGO_LOCK=${LEGO_LOCK:-/run/vpn-sync-lego.lock} LEGO_LOCKED=""
+lego_lock() {
+	[[ -z "$LEGO_LOCKED" ]] || return 0
+	exec 6>> "$LEGO_LOCK"
+	flock -w 180 6 || { exec 6>&-; echo "another renewal is under way" >&2; return 75; }
+	LEGO_LOCKED=1
+}
+lego_unlock() { exec 6>&-; LEGO_LOCKED=""; }
+lego_run() ( # lego_run DIR ADDRESS: issue, or renew when due (lego 5: `run` does both); short-lived is the only profile for IPs
+	p=(--profile shortlived --renew-days 3); [[ ! "$2" =~ $HOST_RE ]] || p=(--renew-days 30)
+	lego_lock || exit
 	"$LEGO" run --accept-tos --path "$1/lego" --domains "$2" --http "${p[@]}" \
 		--server https://acme-v02.api.letsencrypt.org/directory
-}
+)
 cert_of() { echo "$1/lego/certificates/$2.crt"; }          # cert_of DIR ADDRESS (its key: the same, with .key)
 cert_ends() { # cert_ends FILE: when the certificate stops being good (0: there's none)
 	local e; e=$(openssl x509 -enddate -noout -in "$1" 2>/dev/null) || { echo 0; return; }

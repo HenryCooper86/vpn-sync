@@ -217,6 +217,8 @@ install)
 		esac
 		shift
 	done
+	# (what Pocket ID needs, in its own words, before a port that's in use because of that)
+	[[ "$id" != pocketid ]] || bash "$(script_of "$id")" may "$ports" || die "$(meta "$id" NAME) didn't install"
 	[[ -n "$ports" ]] && check_ports "$ports"
 	# a failure, a signal or a caller that's gone: what it had set up goes again (each script makes its folder
 	# before it changes anything)

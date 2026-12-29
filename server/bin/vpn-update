@@ -15,7 +15,8 @@
 #                                the newest release, checked against its SHA-256: tries our settings with it
 #                                first, then swaps it in, restarts what uses it and sees that it listens.
 #                                When anything goes wrong the old one is put back (Pocket ID with a copy of its data
-#                                from before: a newer one changes its database as it starts). Prints
+#                                from before: a newer one changes its database as it starts. One that's stopped is
+#                                started to see that, and stopped again). Prints
 #                                  UPDATED <id> <old> <new>   or   CURRENT <id> <version>
 #   vpn-update security          installs the system's security updates that wait, now: its package lists are
 #                                fetched first, nothing but those packages is upgraded, and the server isn't
@@ -215,7 +216,7 @@ put_back() {
 }
 apply() {
 	id="$1"
-	local unit what ports newest broken=""
+	local unit what ports newest broken="" stopped=""
 	ours "$id" || RC=66 die "VPN Sync didn't install $(name_of "$id") on this server"
 	bin=$(bin_of "$id"); trap put_back EXIT; trap 'exit 130' INT TERM; trap '' HUP PIPE
 	old=$(version_of "$id")
@@ -236,16 +237,10 @@ apply() {
 	take_lock 120
 	ours "$id" || RC=66 die "$(name_of "$id") was removed meanwhile"
 	# one that was cut off half way (a power cut) first goes back to where it was
-	# (not a Pocket ID that has run with the new one since: its data from before would lose what was done in the meantime)
-	if [[ $id == pocketid ]] && [[ -e "$bin.vpnsync-old" ]] && systemctl is-active --quiet vpnsync-pocketid.service && pocketid answers; then
-		rm -f /opt/pocket-id/pocket-id.vpnsync-old; pocketid drop
-	fi
-	if [[ -e "$bin.vpnsync-old" ]]; then
-		what=$(systemctl is-active vpnsync-pocketid.service 2>/dev/null || true)
-		[[ $id != pocketid ]] || pocketid thaw
+	# (Pocket ID by itself: not when it has run with the new one since, as its data from before lacks what was done in the meantime)
+	if [[ $id == pocketid ]]; then pocketid settle
+	elif [[ -e "$bin.vpnsync-old" ]]; then
 		mv -f "$bin.vpnsync-old" "$bin"
-		# (that stopped it; unless it was stopped by someone, it runs again before the new one is tried)
-		[[ $id != pocketid || "$what" == inactive ]] || restart_unit vpnsync-pocketid.service || true
 		for f in geoip.dat geosite.dat; do [[ $id != xray || ! -f "$XRAY_SHARE/$f.vpnsync-old" ]] || mv -f "$XRAY_SHARE/$f.vpnsync-old" "$XRAY_SHARE/$f"; done
 	fi
 	old=$(version_of "$id")
@@ -254,12 +249,14 @@ apply() {
 	[[ -n "$newest" ]] || die "the new $(name_of "$id") doesn't run on this server; nothing was changed"
 	newer "$old" "$newest" || { remember "$id" "$newest"; say "$(printf 'CURRENT\t%s\t%s' "$id" "${old:--}")"; return 0; }
 	try_settings "$id" "$bin.vpnsync-new" "$work/x" || die "$(name_of "$id") $newest wasn't put in; nothing was changed"
-	# what was stopped stays stopped, and what didn't run before doesn't have to now
+	# what was stopped stays stopped, and what didn't run before doesn't have to now. Pocket ID has to: only once the new
+	# one has been up is it known to take the data, and until then the way back is kept
 	while IFS=$'\t' read -r unit what ports; do
 		[[ -n "$unit" ]] || continue
 		case "$(systemctl is-active "$unit" 2>/dev/null || true)" in
-			active|activating|reloading) if up "$unit" "$ports"; then running+="$unit	$what	$ports"$'\n'; else broken+="$unit	$what"$'\n'; fi ;;
-			failed) broken+="$unit	$what"$'\n' ;;
+			active|activating|reloading) if [[ $id == pocketid ]] || up "$unit" "$ports"; then running+="$unit	$what	$ports"$'\n'; else broken+="$unit	$what"$'\n'; fi ;;
+			failed) if [[ $id == pocketid ]]; then running+="$unit	$what	$ports"$'\n'; else broken+="$unit	$what"$'\n'; fi ;;
+			*) [[ $id != pocketid ]] || stopped="$unit	$what	$ports" ;;
 		esac
 	done < <(services "$id")
 
@@ -281,7 +278,8 @@ apply() {
 	while IFS=$'\t' read -r unit what ports; do
 		[[ -n "$unit" ]] || continue
 		restart_unit "$unit" && came_up "$unit" "$ports" || { journalctl -u "$unit" -n 5 --no-pager >&2 || true; die "$what doesn't run with $(name_of "$id") $newest"; }
-	done <<< "$running"
+	done <<< "$running$stopped"
+	[[ -z "$stopped" ]] || systemctl stop "${stopped%%	*}"
 	swapped=0
 	rm -f "$bin.vpnsync-old" "$XRAY_SHARE"/geo*.dat.vpnsync-old
 	[[ $id != pocketid ]] || pocketid drop
