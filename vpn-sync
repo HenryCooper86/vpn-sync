@@ -211,9 +211,12 @@
 #   vpn-sync two-servers <server> off DEVICE...
 #
 # Add-ons, Reality and subscriptions:
-#   vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID
+#   vpn-sync addon <server> catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID
 #                                         extra VPNs (Hysteria2, Shadowsocks 2022, TUIC) and services
-#                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata, a swap file)
+#                                         (fail2ban, security updates, BBR, AdGuard Home, Netdata, a swap file,
+#                                         Pocket ID). pocketid (sign-in with passkeys for your own apps) needs
+#                                         dynamic DNS, and TCP 80 for its certificate: with subscriptions off,
+#                                         --accept-tos too (Let's Encrypt's terms). info shows its sign-in link
 #   vpn-sync addon <server> hop hysteria2 on [FROM-TO] | off
 #                                         port hopping: a range of UDP ports (20000-20199) led to Hysteria2's own
 #                                         and named in its links, for networks that slow one port down
@@ -256,7 +259,7 @@
 #   vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 #   vpn-sync service <server> ADDON_ID <start|stop|restart|status>
 #   vpn-sync reboot <server>              reboot the whole server
-#   vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all]
+#   vpn-sync update <server> [status | check [--now] | apply xray|sing-box|pocketid|all]
 #                                         whether it needs a reboot, its security updates, and newer
 #                                         versions of what VPN Sync installed; apply installs those
 #                                         (a version that doesn't start is taken back)
@@ -539,7 +542,7 @@ COMMANDS=" help version doctor audit guest-cleanup guest-pass overview best idle
 PROVIDERS="hetzner digitalocean vultr tencent alibaba huawei"          # the clouds besides Lightsail (vpn-sync cloud)
 KEYED="tencent alibaba huawei"          # those of them with a key pair and a region to each server (see is_keyed)
 PROVIDER_WORDS="hetzner, digitalocean, vultr, tencent, alibaba or huawei"
-SIDE_FILES="last-ip ports closed-ports probe sub-ports ssh-port watching ddns-host ipv6 devinfo idle homenet"      # kept per server next to NAME.conf
+SIDE_FILES="last-ip ports closed-ports probe sub-ports pocketid-ports ssh-port watching ddns-host ipv6 devinfo idle homenet"      # kept per server next to NAME.conf
 NAME_RE='^[A-Za-z0-9_-]{1,15}$'
 
 die()  { printf 'vpn-sync: %s\n' "$*" >&2; exit 1; }
@@ -4153,6 +4156,17 @@ server_uninstall() {
 		# to its own question in a terminal)
 		FW_AGAIN="close it $(fw_where) if nothing else needs it"
 		ports=$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null || true)
+		# Pocket ID goes on running without --with-addons, and renews its certificate over TCP 80; with it, the 80 that
+		# was opened for it goes too
+		if [ -z "$addons" ] && grep -q "^PORT	pocketid	" <<< "$snap"; then
+			case " $ports " in *" 80 "*)
+				ports=$(tr ' ' '\n' <<< "$ports" | grep -vx 80 || true); pocketid_ports "$name" 80
+				info "  $(fw_name): TCP 80 stays open (Pocket ID's certificate needs it)" ;;
+			esac
+		elif [ -n "$addons" ]; then
+			if pocketid_opened "$CONFIG_DIR/$name.pocketid-ports"; then case " $ports " in *" 80 "*) ;; *) ports="$ports 80" ;; esac; fi
+			rm -f "${CONFIG_DIR:?}/${name:?}.pocketid-ports"
+		fi
 		for p in $ports; do fw_close_port tcp "$p" || true; done
 		: > "$CONFIG_DIR/$name.sub-ports"
 		for p in $(grep -E '^[0-9]{1,5}$' "$CONFIG_DIR/$name.ssh-port" 2>/dev/null || true); do
@@ -5944,11 +5958,24 @@ probe_info() {
 	cat "$f"
 }
 
-# addon_cmd SERVER catalog | list | install ID [--port N] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off
+# Pocket ID and TCP 80 in the provider's firewall. Its certificate comes over that port, when it is installed and at every
+# renewal, unless the subscriptions have it. CONFIG_DIR/NAME.pocketid-ports says "80" when VPN Sync opened it for Pocket ID,
+# and is empty when it was allowed before: then it isn't closed again. No file: it was set up elsewhere.
+pocketid_ports() { printf '%s\n' "$2" > "$CONFIG_DIR/$1.pocketid-ports"; }      # pocketid_ports NAME 80|""
+pocketid_opened() { case " $(cat "$1" 2>/dev/null) " in *" 80 "*) return 0 ;; esac; return 1; }      # pocketid_opened RECORD: it has 80
+# pocketid_on SUDO: 0 when the loaded server has Pocket ID, 1 when it hasn't, 2 when it can't be asked
+pocketid_on() {
+	local out rc=0
+	out=$(remote "${1}/usr/local/sbin/vpn-addon list" </dev/null 2>/dev/null) || rc=$?
+	[ $rc -eq 0 ] || [ $rc -eq 127 ] || return 2
+	grep -q "^ADDON	pocketid	" <<< "$out"
+}
+
+# addon_cmd SERVER catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off
 #           | count on|off|status | custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... (--file F | --url U)
 addon_cmd() {
 	local name="${1:-}" sub="${2:-}"
-	[ -n "$name" ] && [ -n "$sub" ] || die "usage: vpn-sync addon <server> catalog | list | install ID [--port N] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off | count on|off|status | custom ID --name N --kind vpn|service [--ports \"udp 1 tcp 2\"] [--unit U] (--file F | --url U)"
+	[ -n "$name" ] && [ -n "$sub" ] || die "usage: vpn-sync addon <server> catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off | count on|off|status | custom ID --name N --kind vpn|service [--ports \"udp 1 tcp 2\"] [--unit U] (--file F | --url U)"
 	shift 2
 	local range="${3:-20000-20199}"
 	if [ "$sub" = hop ]; then
@@ -5965,24 +5992,72 @@ addon_cmd() {
 	local id="${1:-}" out rc=0
 	case "$sub" in
 		catalog|list) remote "${sudo}/usr/local/sbin/vpn-addon $sub" </dev/null ;;
-		info) [[ "$id" =~ $ADDON_RE ]] || die "which add-on?"; remote "${sudo}/usr/local/sbin/vpn-addon info $id" </dev/null ;;
+		info) [[ "$id" =~ $ADDON_RE ]] || die "which add-on?"
+			if [ "$id" != pocketid ]; then remote "${sudo}/usr/local/sbin/vpn-addon info $id" </dev/null
+			else          # (shown, and written nowhere)
+				remote "${sudo}/usr/local/sbin/vpn-addon info $id" </dev/null | awk '/^SIGNIN=/ {print "  one-time sign-in link, a secret (whoever opens it is signed in as the admin):"} {print}'
+			fi ;;
 		install)
 			[[ "$id" =~ $ADDON_RE ]] || die "which add-on? (vpn-sync addon $name catalog)"
-			local args="install $id"; shift
+			local args="install $id" tos=0; shift
 			while [ $# -gt 0 ]; do
 				case "$1" in
 					--port) [[ "${2:-}" =~ ^[0-9]{1,5}$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || die "--port: 1-65535"; args="$args --port $((10#$2))"; shift ;;
 					--no-snapshot) export VPNSYNC_NO_SNAPSHOT=1 ;;
+					--accept-tos) tos=1 ;;          # (only Pocket ID gets a certificate)
 					*) die "unknown option: $1" ;;
 				esac
 				shift
 			done
+			# Pocket ID gets a certificate while it is installed: with the subscriptions off that takes Let's Encrypt's terms,
+			# and TCP 80 open at the provider before the server starts
+			local new=0 need80=0 record="$CONFIG_DIR/$name.pocketid-ports"
+			FW_OPENED=""
+			if [ "$id" = pocketid ]; then
+				[ $tos -eq 0 ] || args="$args --accept-tos"
+				remote "test -f /usr/local/lib/vpn-sync/addons/pocketid.sh" </dev/null || rc=$?
+				[ $rc -ne 255 ] || die "lost the connection to $name"
+				[ $rc -eq 0 ] || too_old "$name"
+				pocketid_on "$sudo" || rc=$?
+				[ $rc -ne 2 ] || die "couldn't read which add-ons $name has; nothing was changed"
+				new=$rc; rc=0
+				if [ $new -eq 1 ]; then
+					case "$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null)" in
+						SUB$'\t'on*) ;;
+						SUB$'\t'off*) need80=1
+							[ $tos -eq 1 ] || die "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos" ;;
+						*) die "couldn't read $name's subscription status" ;;
+					esac
+				fi
+				# (a firewall that guards other servers too is asked about before anything, the snapshot included)
+				if [ $need80 -eq 1 ] && [ -n "$S_PROVIDER" ] && have_key "$S_PROVIDER"; then fw_check_for "$name" tcp 80; fi
+			fi
 			snapshot_before "addon"
+			if [ $need80 -eq 1 ]; then
+				if [ -n "$S_PROVIDER" ] && have_key "$S_PROVIDER"; then fw_open_for "$name" tcp 80 pocketid
+				else info "  allow TCP 80 in $name's provider firewall first (Pocket ID's certificate needs it)"; fi
+			fi
 			remote "${sudo}/usr/local/sbin/vpn-addon $args" </dev/null 2>&1 | prefix_stream || rc=$?
-			[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether $id was installed; when it answers: vpn-sync addon $name list, and vpn-sync ports open $name if it's there"
-			[ $rc -eq 0 ] || die "$id wasn't installed on $name"
+			if [ $rc -eq 255 ]; then          # (it may be installed: TCP 80 stays open, and is known to be its)
+				[ -z "$FW_OPENED" ] || pocketid_ports "$name" 80
+				die "lost the connection to $name, so it isn't known whether $id was installed; when it answers: vpn-sync addon $name list, and vpn-sync ports open $name if it's there"
+			fi
+			if [ $rc -ne 0 ]; then
+				if [ $need80 -eq 1 ] && [ -n "$S_PROVIDER" ]; then
+					if [ -n "$FW_OPENED" ]; then fw_undo_open tcp 80
+					elif pocketid_opened "$record"; then fw_close_port tcp 80 || true; fi      # (a try whose answer was lost)
+					rm -f "${CONFIG_DIR:?}/${name:?}.pocketid-ports"
+				fi
+				die "$id wasn't installed on $name"
+			fi
+			# (without a key nothing is known about that 80, and nothing noted)
+			if [ $need80 -eq 1 ] && [ -n "$S_PROVIDER" ] && have_key "$S_PROVIDER"; then
+				if [ -n "$FW_OPENED" ] || pocketid_opened "$record" || pocketid_opened "$CONFIG_DIR/$name.sub-ports"; then pocketid_ports "$name" 80
+				else pocketid_ports "$name" ""; fi
+			fi
 			fw_open_all
 			"$0" "$name" >/dev/null 2>&1 || true     # its device links to the Desktop
+			[ $new -eq 0 ] || info "  its one-time sign-in link, to add your passkey with: vpn-sync addon $name info pocketid"
 			echo "INSTALLED=$id"
 			;;
 		uninstall)
@@ -5991,12 +6066,30 @@ addon_cmd() {
 			if ! out=$(remote "${sudo}/usr/local/sbin/vpn-status" </dev/null 2>/dev/null); then
 				[ -z "$S_PROVIDER" ] || die "couldn't read which ports $id has on $name, and they're to be closed in the $(fw_name) with it; nothing was removed"
 			else before=$(fw_ports <<< "$out" | awk -v id="$id" '$1==id {print $2, $3}') || true; fi
+			# Pocket ID's TCP 80 is closed only when VPN Sync opened it for it. It isn't among its ports while the
+			# subscriptions are on: the 80 is theirs then, and closes with them
+			local record="$CONFIG_DIR/$name.pocketid-ports" keep80="" theirs=0
+			if [ "$id" = pocketid ] && [ -n "$before" ]; then
+				if ! grep -qx "tcp 80" <<< "$before"; then theirs=1
+				elif ! pocketid_opened "$record"; then
+					if [ -f "$record" ]; then keep80="TCP 80 stays open: it was allowed before Pocket ID was installed"
+					else keep80="close TCP 80 $(fw_where) if nothing else uses it"; fi
+					before=$(grep -vx "tcp 80" <<< "$before" || true)
+				fi
+			fi
 			remote "${sudo}/usr/local/sbin/vpn-addon uninstall $id" </dev/null 2>&1 | prefix_stream || rc=$?
 			if [ $rc -eq 255 ]; then
 				[ -z "$before" ] || [ -z "$S_PROVIDER" ] || info "  ! if it says then that $id isn't installed, close this in the $(fw_name) yourself: $(upper "$(paste -sd, - <<< "$before" | sed 's/,/, /g')")"
 				die "lost the connection to $name, so it isn't known whether $id was removed; when it answers, run this again"
 			fi
 			[ $rc -eq 0 ] || die "$id wasn't removed from $name"
+			if [ "$id" = pocketid ]; then
+				[ -z "$keep80" ] || [ -z "$S_PROVIDER" ] || info "  $(fw_name): $keep80"
+				if [ $theirs -eq 1 ] && pocketid_opened "$record" && ! pocketid_opened "$CONFIG_DIR/$name.sub-ports"; then
+					printf '%s\n' "$(cat "$CONFIG_DIR/$name.sub-ports" 2>/dev/null) 80" > "$CONFIG_DIR/$name.sub-ports"
+				fi
+				rm -f "${CONFIG_DIR:?}/${name:?}.pocketid-ports"
+			fi
 			if [ -n "$before" ] && [ -n "$S_PROVIDER" ]; then
 				local proto port
 				while read -r proto port; do fw_close_port "$proto" "$port" || true; done <<< "$before"
@@ -6284,11 +6377,24 @@ if not said: print("Nothing: no message and no address to ask at.")' <<< "$OUT"
 			local was record="$CONFIG_DIR/$name.sub-ports"
 			was=$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null) || die "couldn't read $name's subscription status"
 			if [[ "$was" == SUB$'\t'off* ]]; then info "subscriptions are already off for $name"; return 0; fi
+			# (Pocket ID, when it's there, has TCP 80 for its own certificate from now on)
+			local pid=1
+			if [ -n "$S_PROVIDER" ]; then
+				pid=0; pocketid_on "$sudo" || pid=$?
+				[ $pid -ne 2 ] || die "couldn't read which add-ons $name has; nothing was changed"
+			fi
 			remote "${sudo}/usr/local/sbin/vpn-sub disable" </dev/null 2>&1 | prefix_stream || die "couldn't turn it off"
 			if [ -n "$S_PROVIDER" ]; then
 				local ports="8446"
 				if [ -s "$record" ]; then ports=$(cat "$record")
-				else info "  $(fw_name): close TCP 80 $(fw_where) if nothing else uses it"; fi
+				elif [ $pid -ne 0 ]; then info "  $(fw_name): close TCP 80 $(fw_where) if nothing else uses it"; fi
+				if [ $pid -eq 0 ]; then
+					# what was opened for the subscriptions is Pocket ID's now, and closes when it is removed
+					if pocketid_opened "$record"; then pocketid_ports "$name" 80
+					elif [ -s "$record" ] && ! pocketid_opened "$CONFIG_DIR/$name.pocketid-ports"; then pocketid_ports "$name" ""; fi
+					ports=$(tr ' ' '\n' <<< "$ports" | grep -vx 80 || true)
+					info "  $(fw_name): TCP 80 stays open (Pocket ID's certificate needs it)"
+				fi
 				for p in $ports; do fw_close_port tcp "$p" || true; done
 			fi
 			: > "$record" ;;      # empty: nothing open that this opened
@@ -6546,7 +6652,25 @@ restore_cmd() {
 	out=$(mktemp "${TMPDIR:-/tmp}/vpn-sync.XXXXXX"); STAGES+=("$out")
 	# (the alerts in it are then sent under this server's name)
 	local label=""; if [[ "$name" =~ $SERVER_RE ]]; then label=" --label $name"; fi
+	# Pocket ID in it is installed by the restore, and gets a certificate then: TCP 80 is open at the provider before that,
+	# unless the subscriptions have it
+	local need80=0 opened80=0 asked80=0 pid=0
+	if grep -q '^addon pocketid ' <<< "$m" && ! grep -q '/addons/pocketid\.conf' <<< "$have"; then
+		case "$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null 2>/dev/null || true)" in SUB$'\t'on*) ;; *) need80=1 ;; esac
+	fi
+	if [ $need80 -eq 1 ]; then
+		if [ -n "$S_PROVIDER" ] && have_key "$S_PROVIDER" && fw_open_port tcp 80 pocketid; then
+			asked80=1
+			if [ $FW_OPENED_PORT -eq 1 ]; then opened80=1; info "  $(fw_name): opened TCP 80"; fi
+		else info "  Pocket ID's certificate needs TCP 80 open in $name's provider firewall"; fi
+	fi
 	backup_crypt open < "$file" | remote "${sudo}/usr/local/sbin/vpn-backup restore$label" 2>&1 | tee "$out" | prefix_stream || rc=1
+	if [ $need80 -eq 1 ] && [ -n "$S_PROVIDER" ]; then
+		pocketid_on "$sudo" || pid=$?
+		if [ $pid -eq 1 ]; then [ $opened80 -eq 0 ] || fw_close_port tcp 80 || true      # (it isn't there: nothing needs it)
+		elif [ $opened80 -eq 1 ]; then pocketid_ports "$name" 80
+		elif [ $asked80 -eq 1 ]; then pocketid_ports "$name" ""; fi      # (it was allowed before)
+	fi
 	[ $rc -eq 0 ] && grep -q '^RESTORED=' "$out" || die "the restore didn't finish on $name (once that's fixed: vpn-sync restore $name FILE --replace)"
 	if [ -f "$CONFIG_DIR/$name.probe" ]; then ( probe_info "$name" ) >/dev/null 2>&1 || true; fi     # the keys the checks use are others now
 	fw_open_all
@@ -6769,18 +6893,18 @@ for line in sys.stdin:
 	elif k == "UPDATE" and len(f) >= 6: out["updates"].append({"id": f[1], "name": f[2], "installed": v(f[3]), "newest": v(f[4]), "newer": f[5] == "1", "urgent": len(f) > 6 and f[6] == "urgent"})
 print(json.dumps(out, indent=2))' "$1" "$2"
 }
-# update_cmd SERVER [status | check [--now] | apply xray|sing-box|all | security | tools]: vpn-update on the server. Its
+# update_cmd SERVER [status | check [--now] | apply xray|sing-box|pocketid|all | security | tools]: vpn-update on the server. Its
 # lines as they are (for the apps), and what they mean.
 update_cmd() {
 	json_flag "$@"; set -- ${REST[@]+"${REST[@]}"}
 	[ $JSON = 0 ] || [ "${2:-status}" = status ] || die "--json works with: vpn-sync update <server> status"
 	local name="${1:-}" sub="${2:-status}" what="${3:-}" rc=0 line
-	local use="usage: vpn-sync update <server> [status | check [--now] | apply xray|sing-box|all | security | tools]" mine theirs did="" left="" boot=""
+	local use="usage: vpn-sync update <server> [status | check [--now] | apply xray|sing-box|pocketid|all | security | tools]" mine theirs did="" left="" boot=""
 	[ -n "$name" ] || die "$use"
 	case "$sub" in
 		status) [ $# -le 2 ] || die "$use" ;;
 		check) [ $# -le 2 ] || { [ $# -eq 3 ] && [ "$what" = --now ]; } || die "$use" ;;
-		apply) [ $# -eq 3 ] && [[ "$what" =~ ^(xray|sing-box|all)$ ]] || die "$use" ;;
+		apply) [ $# -eq 3 ] && [[ "$what" =~ ^(xray|sing-box|pocketid|all)$ ]] || die "$use" ;;
 		security) [ $# -eq 2 ] || die "$use" ;;
 		tools) [ $# -eq 2 ] || die "$use"; server_install "$name" --no-openvpn --no-wireguard; return ;;
 		*) die "$use" ;;
@@ -8651,6 +8775,7 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )) && [[ $b == hop ]]; then compadd hysteria2
 			elif (( CURRENT == 6 )) && [[ $b == hop ]]; then compadd on off
 			elif (( CURRENT == 5 )) && [[ $b == count ]]; then compadd on off status
+			elif [[ $b == install && $words[5] == pocketid ]]; then compadd -- --port --accept-tos --no-snapshot --yes
 			elif [[ $b == install ]]; then compadd -- --port --no-snapshot --yes
 			elif [[ $b == custom ]]; then compadd -- --name --kind --ports --unit --file --url --no-snapshot --yes
 			elif [[ $b == hop && $words[6] == on ]]; then compadd -- --yes
@@ -8682,7 +8807,7 @@ _vpn_sync() {
 			elif (( CURRENT == 5 )); then compadd start stop restart status; fi ;;
 		update)
 			if (( CURRENT == 4 )); then compadd status check apply security tools
-			elif (( CURRENT == 5 )) && [[ $b == apply ]]; then compadd xray sing-box all
+			elif (( CURRENT == 5 )) && [[ $b == apply ]]; then compadd xray sing-box pocketid all
 			elif (( CURRENT == 5 )) && [[ $b == check ]]; then compadd -- --now
 			elif (( CURRENT == 5 )) && [[ $b == status ]]; then compadd -- --json; fi ;;
 		ssh-port)
@@ -11172,7 +11297,7 @@ menu_server() {
 	S "Disguise" "for networks that block VPNs: which devices use the stronger one" 'tui_menu menu_disguise'
 	S "Two Servers" "in through this one, out through another" 'tui_menu menu_two'
 	S "Reach Home" "files, a printer or a camera at home, through the VPN" 'tui_menu menu_at_home'
-	S "Updates" "restarts, security updates, newer Xray and sing-box" 'tui_menu menu_update'
+	S "Updates" "restarts, security updates, newer Xray, sing-box and Pocket ID" 'tui_menu menu_update'
 	S "Alerts" "messages the server sends by itself" 'tui_menu menu_alerts'
 	S "Backup" "an encrypted file of its VPNs, and a server set up from one" 'tui_menu menu_backup'
 	S "Lightsail" "start, stop, static IP, snapshots, data allowance" 'tui_menu menu_aws'
@@ -11315,7 +11440,8 @@ menu_addons() {
 	M_HEAD="VPN Sync › $SRV › Add-ons"
 	E "What there is" "and what is installed" 'addon "$SRV" catalog'
 	E "What is installed" "" 'addon "$SRV" list'
-	E "Install…" "" 'addon "$SRV" install; among ID "Which one?" $TUI_ADDONS; opt --port N "Its port. Empty: the one it has by itself"'
+	# shellcheck disable=SC1112  # (the apostrophes in what it asks are meant)
+	E "Install…" "" 'addon "$SRV" install; among ID "Which one?" $TUI_ADDONS; opt --port N "Its port. Empty: the one it has by itself"; flags --accept-tos "Pocket ID: you accept Let’s Encrypt’s terms (needed while subscriptions are off)"'
 	E "Remove…" "takes out what it installed" 'addon "$SRV" uninstall; among ID "Which one?" $TUI_ADDONS; sure "Remove it? Devices that use it stop working on it."'
 	E "About an installed one…" "its port, its page and login, what it reports" 'addon "$SRV" info; among ID "Which one?" $TUI_ADDONS'
 	H "Hysteria2"
@@ -11359,7 +11485,7 @@ menu_update() {
 	E "What waits" "a restart, security updates, newer versions, as last found" 'update "$SRV" status'
 	E "Look for updates" "" 'update "$SRV" check'
 	E "Look for updates, and ask for versions now" "otherwise newer versions are asked for every 6 hours" 'update "$SRV" check --now'
-	E "Install a newer version…" "one that does not start is taken back" 'update "$SRV" apply; pick "Of what?" all xray sing-box'
+	E "Install a newer version…" "one that does not start is taken back" 'update "$SRV" apply; pick "Of what?" all xray sing-box pocketid'
 	E "Install the security updates now" "fetched first; nothing else is upgraded and the server is not rebooted" 'update "$SRV" security'
 	E "Update the server tools" "to this Mac's version; the VPNs stay as they are" 'update "$SRV" tools'
 }
@@ -11664,7 +11790,7 @@ tui_zh() {
 	'Subscriptions') REPLY='订阅' ;;
 	'one address for each device') REPLY='每台设备一个地址' ;;
 	'Updates') REPLY='更新' ;;
-	'restarts, security updates, newer Xray and sing-box') REPLY='重启、安全更新、较新的 Xray 和 sing-box' ;;
+	'restarts, security updates, newer Xray, sing-box and Pocket ID') REPLY='重启、安全更新、较新的 Xray、sing-box 和 Pocket ID' ;;
 	'Alerts') REPLY='提醒' ;;
 	'messages the server sends by itself') REPLY='服务器自己发出的消息' ;;
 	'Backup') REPLY='备份' ;;
@@ -11882,6 +12008,7 @@ tui_zh() {
 	'Your own') REPLY='你自己的' ;;
 	'Install a script of your own…') REPLY='安装你自己的脚本…' ;;
 	'it runs as root; VPN Sync then manages its services and ports') REPLY='它以 root 身份运行；之后由 VPN Sync 管理它的服务和端口' ;;
+	"Pocket ID: you accept Let’s Encrypt’s terms (needed while subscriptions are off)") REPLY="Pocket ID：表示你接受 Let’s Encrypt 的服务条款（订阅未开启时需要）" ;;
 	'Its port. Empty: the one it has by itself') REPLY='它的端口。留空：它默认的那个' ;;
 	'Remove it? Devices that use it stop working on it.') REPLY='移除它？用它的设备将无法再通过它连接。' ;;
 	'The range of UDP ports. Empty: 20000-20199') REPLY='UDP 端口范围。留空：20000-20199' ;;
