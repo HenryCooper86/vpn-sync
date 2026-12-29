@@ -869,7 +869,9 @@ signed in), and `wireguard.dll`, WireGuard's own signed driver. The driver is pa
   "Another person on this computer installed the part that connects, so only they can connect here." The connection is the whole
   computer's, though: while it's up, what others signed in to the PC send goes through it too. For
   someone else to use it, the first person removes it first, with **Stop Using the VPN on This Computer…**.
-- **Connect when this computer starts:** if it was connected when it was turned off, it connects before anyone signs in.
+- **Connect when this computer starts:** if it was connected when it was turned off, it connects before anyone signs in. On some
+  work computers your Windows account's folder isn't on the computer when it starts. There it doesn't connect at start-up, and
+  nothing is blocked then: press **Connect** after you sign in.
 - **Block the internet without the VPN:** while you're connected, nothing leaves the computer outside the VPN, for everyone on it,
   also when the connection drops or the app is closed. **Disconnect** (or **Stop Using**) ends it. Printers and other devices at home
   can't be reached either, nobody on your home network can reach this computer, and a hotel's sign-in page won't open.
@@ -896,11 +898,15 @@ signed in), and `wireguard.dll`, WireGuard's own signed driver. The driver is pa
 Windows asks for permission to remove the part that connects. Say no, and it stays installed, with no profile. Removing the last server
 or device that this computer was set up with leaves the part installed too.
 
-Press **Stop Using the VPN on This Computer…** before you uninstall VPN Sync. Uninstalling the app alone leaves the service and its
-folder on the computer. The service removes itself the next time Windows restarts, and files still in use then go at the restart after
-that; WireGuard's driver stays in Windows, unused. **But if it was connected with Connect when this computer starts on, it goes on
-connecting at every start, with its block, and doesn't remove itself.** To remove it then, open **Command Prompt** as an
-administrator and run:
+Press **Stop Using the VPN on This Computer…** before you uninstall VPN Sync. Uninstalling the app alone doesn't end the
+connection: it stays, with its block, until Windows restarts. At that restart the service sees that the app is gone. It doesn't
+connect, also with **Connect when this computer starts** on, so nothing is blocked. It removes itself, and WireGuard's driver with
+it unless another WireGuard is connected. Its program file is deleted at the restart after that. Choose **Restart**: with Windows'
+fast startup, **Shut down** and switching on again may not count.
+
+In one rare case the service can't tell whether the app is gone: your Windows account's folder isn't on the computer when it
+starts, as on some work computers. Then it doesn't connect at start-up, removes nothing, and may stay on the computer after you
+uninstall VPN Sync, connecting nothing. To remove it then, open **Command Prompt** as an administrator and run:
 
 ```
 "C:\Program Files\VPN Sync Tunnel\vpn-sync-tunnel.exe" remove
@@ -912,8 +918,9 @@ What it can't do:
   two devices at once makes both drop.
 - **Not on Windows:** connecting away from Wi-Fi you trust, and choosing which apps use the VPN.
 - **What was tried, and what wasn't:** this was tried only on GitHub's Windows Server machine (windows-2025), with a test server on
-  the same machine: installing, connecting, the block, a second account and removing. It was never tried on a real PC. Not tried:
-  Windows' permission question, a real restart, sleep, Windows 10 and 11, ARM computers (the part is built for them, never run),
+  the same machine: installing, connecting, the block, a second account, removing, and deleting the app. A restart was only
+  imitated there. It was never tried on a real PC. Not tried:
+  Windows' permission question, a real restart, a work computer that keeps your account's folder elsewhere, sleep, Windows 10 and 11, ARM computers (the part is built for them, never run),
   antivirus programs, a real server far away, another VPN beside it, and Windows' fast startup, which may bring a connection back
   after **Shut down** even with **Connect when this computer starts** off.
 
