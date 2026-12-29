@@ -6412,6 +6412,14 @@ class MacApp(unittest.TestCase):
         self.assertIn('add-generic-password -U -s %s -a passphrase', cli); self.assertIn('find-generic-password -s "$KC_BACKUPS" -a passphrase', cli)
         self.assertIn('kSecAttrService as String: service, kSecAttrAccount as String: "passphrase"', swift)
 
+    def test_the_pocket_id_sign_in_link_is_copied_as_a_secret(self):
+        # (clipboard histories leave out what is marked so: the one-time link signs in whoever opens it, and the password is one)
+        app, addons = self.read(os.path.join(HERE, "..", "app", "VPNSync.swift")), self.read(os.path.join(HERE, "..", "app", "Addons.swift"))
+        secret = app[app.index("static func copySecret("):].split("\n    }\n")[0]
+        self.assertIn('"org.nspasteboard.ConcealedType"', secret)
+        self.assertIn("Outside.copySecret(p) } label: { LucideIcon(\"copy\", size: 12, label: String(localized: \"Copy the sign-in link\"))", addons)
+        self.assertIn("Outside.copySecret(pw)", addons)
+
     def test_every_option_is_in_the_app(self):
         options = sorted(set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", "\n".join(self.head))) - {"--hostkey-line"})
         self.check(options, lambda o: '"%s"' % o in self.app, self.OPTIONS)

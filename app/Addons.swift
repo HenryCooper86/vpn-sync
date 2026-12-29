@@ -306,7 +306,7 @@ struct AddonsSheet: View {
                 HStack(spacing: 8) {
                     Text("Sign-in link").foregroundStyle(.secondary)
                     Button("Open Sign-In Link") { Outside.open(u) }.controlSize(.small)
-                    Button { Outside.copy(p) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the sign-in link")) }
+                    Button { Outside.copySecret(p) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the sign-in link")) }
                         .buttonStyle(.borderless).iconInk().help("Copy the sign-in link")
                 }
             }
@@ -314,7 +314,7 @@ struct AddonsSheet: View {
                 HStack(spacing: 6) {
                     Text("Login").foregroundStyle(.secondary)
                     Text("\(u) / \(pw)").textSelection(.enabled).font(.system(.callout, design: .monospaced))
-                    Button { Outside.copy(pw) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
+                    Button { Outside.copySecret(pw) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
                         .buttonStyle(.borderless).iconInk().help("Copy the password")
                 }
             }

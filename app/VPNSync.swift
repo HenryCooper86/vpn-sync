@@ -39,6 +39,12 @@ enum Outside {
         if recorded { note("COPIED", text); return }
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
     }
+    /// A password, or a link that signs in: marked so that clipboard histories don't keep it (nspasteboard.org).
+    static func copySecret(_ text: String) {
+        if recorded { note("COPIED", text); return }
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+        NSPasteboard.general.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    }
     static func open(_ url: URL) {
         if recorded { note("OPENED", url.isFileURL ? url.path : url.absoluteString); return }
         NSWorkspace.shared.open(url)
