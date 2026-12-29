@@ -439,6 +439,39 @@ sub_userinfo() {
 # after links changed: the subscriptions again. The tool that was called first does it, once, at its end.
 sub_refresh() { if outermost && sub_on; then /usr/local/sbin/vpn-sub render || echo "! the subscriptions weren't updated" >&2; fi; return 0; }
 
+# ---- Let's Encrypt certificates, with lego: the subscriptions' (vpn-sub), and Pocket ID's (addons/pocketid.sh) while
+# there are none for its name. Each keeps its own in a folder DIR: lego's files in DIR/lego, and DIR/lego-ours when the
+# program was put on the server for it
+LEGO=/usr/local/bin/lego
+# shellcheck disable=SC2034  # (vpn-sub and the add-on say it)
+LEGO_TERMS="needs --accept-tos: read https://letsencrypt.org/repository/ first"
+lego_get() { # lego_get DIR: the program, when it isn't here
+	local a t tag
+	[[ ! -x "$LEGO" ]] || return 0
+	case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; *) echo "unsupported CPU" >&2; return 1 ;; esac
+	t=$(mktemp -d) || return 1
+	tag=$(gh_download go-acme/lego "lego_v[0-9.]+_linux_$a\.tar\.gz" "$t/l.tgz") || { rm -rf "${t:?}"; return 1; }
+	tar xzf "$t/l.tgz" -C "$t" lego || { rm -rf "${t:?}"; echo "couldn't unpack lego" >&2; return 1; }
+	install -m 755 "$t/lego" "$LEGO" || { rm -rf "${t:?}"; return 1; }
+	rm -rf "${t:?}"; touch "$1/lego-ours"; echo "installed lego $tag"
+}
+lego_run() { # lego_run DIR ADDRESS: issue, or renew when due (lego 5: `run` does both); short-lived is the only profile for IPs
+	local p=(--profile shortlived --renew-days 3); [[ ! "$2" =~ $HOST_RE ]] || p=(--renew-days 30)
+	"$LEGO" run --accept-tos --path "$1/lego" --domains "$2" --http "${p[@]}" \
+		--server https://acme-v02.api.letsencrypt.org/directory
+}
+cert_of() { echo "$1/lego/certificates/$2.crt"; }          # cert_of DIR ADDRESS (its key: the same, with .key)
+cert_ends() { # cert_ends FILE: when the certificate stops being good (0: there's none)
+	local e; e=$(openssl x509 -enddate -noout -in "$1" 2>/dev/null) || { echo 0; return; }
+	date -d "${e#*=}" +%s
+}
+cert_due() { if [[ "$1" =~ $HOST_RE ]]; then echo $((30 * 86400)); else echo $((3 * 86400)); fi; }      # cert_due ADDRESS: renewed this long before it ends
+
+# ---- Pocket ID (addons/pocketid.sh): the name it is set up for, which its passkeys belong to
+pocketid_name() { sed -n 's/^name=//p' "$ADDON_DIR/pocketid/conf" 2>/dev/null || true; }
+# pocketid_again: it looks at its name and certificate again, in the background (after vpn-sub or dynamic DNS changed them)
+pocketid_again() { if addon_on pocketid; then systemctl start --no-block vpnsync-pocketid-renew.service >/dev/null 2>&1 9>&- || true; fi; }
+
 # the server's public IPv4 (as vpn-endpoint-sync last saw it), or the one given
 public_ipv4() {
 	[[ -z "${1:-}" ]] || { echo "$1"; return; }
@@ -709,9 +742,9 @@ upkeep_line() { # UPKEEP <reboot> <security|-> <updates> <tools' version|-> <of 
 	local r=0; ! reboot_needed || r=1
 	[[ -f "$UPKEEP" ]] || { printf 'UPKEEP\t%s\t-\t0\t%s\t0\n' $r "$(tools_version)"; return; }
 	# (a count from days ago says nothing; nor does a newer version of what's no longer here)
-	awk -F'\t' -v r=$r -v tools="$(tools_version)" -v now="$(date +%s)" -v x="$(have_reality && echo 1)" -v s="$([[ -f "$ADDON_DIR/.sing-box" ]] && echo 1)" '
+	awk -F'\t' -v r=$r -v tools="$(tools_version)" -v now="$(date +%s)" -v x="$(have_reality && echo 1)" -v s="$([[ -f "$ADDON_DIR/.sing-box" ]] && echo 1)" -v pid="$(addon_on pocketid && echo 1)" '
 		$1=="LOCAL" && now - $2 < 2*86400 { sec=$4 }
-		$1=="UPDATE" && $6==1 && (($2=="xray" && x) || ($2=="sing-box" && s)) { n++; if ($7=="urgent") u++ }
+		$1=="UPDATE" && $6==1 && (($2=="xray" && x) || ($2=="sing-box" && s) || ($2=="pocketid" && pid)) { n++; if ($7=="urgent") u++ }
 		END { printf "UPKEEP\t%s\t%s\t%d\t%s\t%d\n", r, (sec == "" ? "-" : sec), n, tools, u }' "$UPKEEP"
 }
 
