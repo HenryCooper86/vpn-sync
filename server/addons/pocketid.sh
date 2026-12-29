@@ -10,6 +10,7 @@
 # something new is tried, the data from before it: data.old (a restore), data.before (an update).
 # Besides what every add-on has:
 #   run | started        (its unit) Pocket ID itself, unless it has no user; and what is noted once it's up
+#   may PORTS            (vpn-addon) 0 when it can be installed here; else why not
 #   renew                (vpnsync-pocketid-renew.timer, vpn-sub, vpn-endpoint-sync, install.sh) the certificate when it's due,
 #                        the name, the unit and settings as these tools write them, and what a restore or an update that was
 #                        cut off left
@@ -338,6 +339,16 @@ set_up() {
 	write_env
 }
 
+may() { # may PORT: it can be installed here; else why not
+	[[ -n "$(ddns_name)" ]] || { echo "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one" >&2; return 1; }
+	[[ "$1" != 80 ]] || { echo "TCP 80 is for the certificate's checks; choose another port for Pocket ID" >&2; return 1; }
+	# (with the subscriptions on they have been accepted)
+	sub_on || [[ "${VPNSYNC_ACCEPT_TOS:-}" == 1 ]] || { echo "$LEGO_TERMS" >&2; return 1; }
+	if ! sub_on && addon_on adguard && [[ "$(cat "$ADDON_DIR/adguard/web-port" 2>/dev/null)" == 80 ]]; then
+		echo "AdGuard Home's panel has TCP 80, which the certificate checks need: remove AdGuard Home and install it again after this (its panel then uses 3001)" >&2; return 1
+	fi
+}
+
 take_out() {
 	systemctl disable --now "$RENEW.timer" "$UNIT" >/dev/null 2>&1 || true
 	systemctl stop "$RENEW.service" "$FAILED" >/dev/null 2>&1 || true
@@ -355,19 +366,17 @@ case "${1:-}" in
 meta) # (with the subscriptions on, TCP 80 is theirs already)
 	printf 'NAME=Pocket ID\nKIND=service\nPORTS=tcp %s%s\nUNITS=%s\nLINKS=0\nDESC=%s\n' "$PORT" "$(sub_on || echo " tcp 80")" "$UNIT" \
 		"Sign in to your own apps with a passkey instead of a password (OpenID Connect). Needs dynamic DNS, and TCP 80 for its certificate. Uses about 70 MB of memory." ;;
+may) # (the ports as vpn-addon has them: tcp 8449 tcp 80)
+	require_root
+	# shellcheck disable=SC2086
+	set -- $2; may "${2:-$PORT}" ;;
 started) # (as root, each time it's up)
 	loaded > "$STATE/loaded" || true
 	rm -f "$UNTRIED"; on_disk ;;
 install)
 	require_root
 	port="${3:-$PORT}"; name=$(ddns_name)
-	[[ -n "$name" ]] || { echo "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one" >&2; exit 1; }
-	[[ "$port" != 80 ]] || { echo "TCP 80 is for the certificate's checks; choose another port for Pocket ID" >&2; exit 1; }
-	# (with the subscriptions on they have been accepted)
-	sub_on || [[ "${VPNSYNC_ACCEPT_TOS:-}" == 1 ]] || { echo "$LEGO_TERMS" >&2; exit 1; }
-	if ! sub_on && addon_on adguard && [[ "$(cat "$ADDON_DIR/adguard/web-port" 2>/dev/null)" == 80 ]]; then
-		echo "AdGuard Home's panel has TCP 80, which the certificate checks need: remove AdGuard Home and install it again after this (its panel then uses 3001)" >&2; exit 1
-	fi
+	may "$port" || exit 1
 	case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) echo "unsupported CPU" >&2; exit 1 ;; esac
 	[[ ! -d "$STATE" ]] || take_out          # (what an install that was cut off left)
 	[[ ! -e "$D" ]] || { echo "there's a Pocket ID in $D already; leaving it alone" >&2; exit 1; }
