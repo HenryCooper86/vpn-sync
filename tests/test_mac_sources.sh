@@ -3,10 +3,12 @@
 # (tests/OlderXcode.swift). Nothing is built or installed.
 #   tests/test_mac_sources.sh
 #   DEVELOPER_DIR=/Applications/Xcode_26.0.app tests/test_mac_sources.sh      with that Xcode
+#   VPNSYNC_TUNNEL=1 tests/test_mac_sources.sh      as app/build.sh compiles them with what connects this Mac
 set -euo pipefail
 cd "$(dirname "$0")/../app"
 SRC=()
 for f in *.swift; do [ "$f" = make-icon.swift ] || SRC+=("$f"); done
+if [ "${VPNSYNC_TUNNEL:-}" = 1 ]; then SRC+=(-DVPNSYNC_TUNNEL ../apple/Link/*.swift ../apple/Engine/*.swift); fi
 rc=0
 out=$(xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -typecheck \
 	"${SRC[@]}" ../shared/*.swift ../tests/OlderXcode.swift 2>&1) || rc=$?

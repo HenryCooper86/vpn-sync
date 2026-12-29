@@ -68,8 +68,15 @@ while IFS= read -r f; do
 	case "$kind" in *Mach-O*)
 		codesign --force --sign "$sign_id" ${kc[@]+"${kc[@]}"} --options runtime --timestamp "$f" ;;
 	esac
-done < <(find "$app/Contents" -type f ! -path "$app/Contents/MacOS/VPNSync" )
-codesign --force --sign "$sign_id" ${kc[@]+"${kc[@]}"} --options runtime --timestamp "$app"
+done < <(find "$app/Contents" -type f ! -path "$app/Contents/MacOS/VPNSync" ! -path "$app/Contents/Library/SystemExtensions/*" )
+# (a build with VPNSYNC_TUNNEL=1 has entitlements, its own and its system extension's: app/build.sh put them in, and they stay)
+keep=()
+for ext in "$app/Contents/Library/SystemExtensions/"*.systemextension; do
+	[ -d "$ext" ] || continue
+	keep=(--preserve-metadata=entitlements)
+	codesign --force --sign "$sign_id" ${kc[@]+"${kc[@]}"} "${keep[@]}" --options runtime --timestamp "$ext"
+done
+codesign --force --sign "$sign_id" ${kc[@]+"${kc[@]}"} ${keep[@]+"${keep[@]}"} --options runtime --timestamp "$app"
 codesign --verify --deep --strict --verbose=1 "$app"
 details=$(codesign -dvv "$app" 2>&1)
 case "$details" in *"flags=0x"*runtime*) ;; *) die "the signature has no hardened runtime" ;; esac

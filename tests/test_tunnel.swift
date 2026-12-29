@@ -375,6 +375,11 @@ func states() {
         check("a build without it", await failure { try await e.ask() }, TunnelFailed(why: .missing))
     }
     check("no part in this program", TunnelPart.inside() == nil, true)
+    if let app = CommandLine.arguments.dropFirst().first.flatMap({ Bundle(path: $0) }) {
+        let part = TunnelPart.inside(app)
+        check("the part in the app", part?.id, (app.bundleIdentifier ?? "") + ".tunnel")
+        check("has the app's version", part?.version, app.infoDictionary?["CFBundleVersion"] as? String)
+    }
 }
 
 /// What is written into the system's own object. It's made here and never saved: nothing on this Mac changes.

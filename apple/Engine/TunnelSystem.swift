@@ -51,14 +51,13 @@ struct TunnelPart {
 
     static func inside(_ app: Bundle = .main) -> TunnelPart? {
         #if os(macOS)
-        let folder = app.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions"), ending = "systemextension"
+        let folder = app.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions")
+        let name = (app.bundleIdentifier ?? "") + ".tunnel.systemextension"
         #else
         guard let folder = app.builtInPlugInsURL else { return nil }
-        let ending = "appex"
+        let name = "VPNSyncTunnel.appex"
         #endif
-        let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        guard let b = all.first(where: { $0.pathExtension == ending && $0.lastPathComponent.contains("tunnel") || $0.lastPathComponent == "VPNSyncTunnel.appex" }).flatMap(Bundle.init(url:)),
-              let id = b.bundleIdentifier else { return nil }
+        guard let b = Bundle(url: folder.appendingPathComponent(name)), let id = b.bundleIdentifier else { return nil }
         return TunnelPart(id: id, version: b.infoDictionary?["CFBundleVersion"] as? String ?? "", group: b.infoDictionary?[TunnelKey.group] as? String)
     }
 }
@@ -183,7 +182,7 @@ final class AppleTunnel: TunnelSystem {
     /// What `ask` is answered with, or nil: an extension that is ended meanwhile never answers.
     private func answer<T>(within seconds: Double = 40, _ ask: (@escaping @Sendable (T) -> Void) -> Void) async -> T? {
         await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
-            let once = Once(c)
+            let once = FirstAnswer(c)
             ask { once.answer($0) }
             DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.answer(nil) }
         }
@@ -191,7 +190,7 @@ final class AppleTunnel: TunnelSystem {
 }
 
 /// The first answer counts.
-private final class Once<T>: @unchecked Sendable {
+private final class FirstAnswer<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: CheckedContinuation<T?, Never>?
     init(_ c: CheckedContinuation<T?, Never>) { waiting = c }

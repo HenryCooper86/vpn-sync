@@ -1,5 +1,6 @@
 // This device's own tunnel, from the app's side: what LinkEngine is in the Android, Windows and Linux apps (LinkModel.kt).
-// It knows nothing of servers, devices or words for the screen: the model above it does. Only in builds with VPNSYNC_TUNNEL.
+// It knows nothing of servers, devices or words for the screen: the model above it does. One thing at a time: whoever calls
+// `ask`, `up`, `down` or `forget` waits for the one before (LinkModel's worker does). Only in builds with VPNSYNC_TUNNEL.
 import Foundation
 import NetworkExtension
 
