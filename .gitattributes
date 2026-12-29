@@ -4,3 +4,7 @@ server/** text eol=lf
 *.sh text eol=lf
 vpn-sync text eol=lf
 gradlew text eol=lf
+# WireGuard's licence, passed on as it is: compared byte by byte with the one the driver comes with
+wintunnel/wireguard-dll-LICENSE.txt -text
+# The same bytes wherever the program is built, which carries it (the app compares the installed one with its own)
+wintunnel/vpn-sync-tunnel-LICENSES.txt -text

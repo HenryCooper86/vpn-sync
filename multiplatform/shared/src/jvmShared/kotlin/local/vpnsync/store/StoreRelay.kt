@@ -5,6 +5,8 @@ package local.vpnsync.store
 
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
+import local.vpnsync.link.KeysChange
+import local.vpnsync.link.changingKeys
 import local.vpnsync.model.ServerPort
 import local.vpnsync.model.StoreError
 import local.vpnsync.model.TwoServers
@@ -55,16 +57,34 @@ suspend fun Store.followRelayed(server: String, devices: List<String>, rekey: Bo
         val other = f[2]
         // (the name is a server's word: only ever looked up among this app's own, and what goes to a shell is quoted)
         val known = server(other) != null
-        val done = known && made && attempt {
-            if (rekey) newTool(other, "vpn-rekey", shellQuoted(device), timeout = 180).lines().any { it == "REKEYED=$device" }
-            // (HERE: one that was there for itself stays there, keys and all, and only its owner can say whether it goes)
-            else rows(relay(other, "unvia", listOf(device), timeout = 180)).none { it.size >= 2 && it[0] == "HERE" && it[1] == device }
-        } == true
+        val done = known && made && if (rekey) rekeyed(other, device) else letGo(other, device) == true
         if (done && !rekey) attempt { relay(server, "settled", listOf(device), timeout = 60) }
         if (known && made) live[other]?.let { it.refreshDevices(); it.refreshUsage() }
         if (!done) left += tr("%@ also comes out of %@, where its keys still work. Do the same there.", device, other)
     }
     left.joinToString(" ").ifEmpty { null }
+}
+
+private suspend fun Store.rekeyed(exit: String, device: String): Boolean {
+    var done = false
+    changingKeys(exit, listOf(device), removes = false) {
+        done = attempt { newTool(exit, "vpn-rekey", shellQuoted(device), timeout = 180).lines().any { it == "REKEYED=$device" } } == true
+        if (done) KeysChange.Done else KeysChange.Unsure
+    }
+    return done
+}
+
+/**
+ * The way out lets go of [device]: true when it isn't there any more, null when it couldn't be asked. False (HERE): one that
+ * was there for itself stays there, keys and all, and only its owner can say whether it goes.
+ */
+private suspend fun Store.letGo(exit: String, device: String): Boolean? {
+    var gone: Boolean? = null
+    changingKeys(exit, listOf(device), removes = true) {
+        gone = attempt { rows(relay(exit, "unvia", listOf(device), timeout = 180)).none { it.size >= 2 && it[0] == "HERE" && it[1] == device } }
+        if (gone == true) KeysChange.Done else KeysChange.Unsure
+    }
+    return gone
 }
 
 private suspend fun <T> attempt(what: suspend () -> T): T? =
@@ -152,7 +172,7 @@ suspend fun Store.relayOff(way: TwoServers.Way): RelayChange = withContext(main)
     val before = relay(entry, "status")
     val exit = rows(before).firstOrNull { it[0] == "FIRST" && it.size >= 3 && it[1] == device }?.get(2) ?: way.exit
     // (a way out that can't be reached keeps its profile, which leads nowhere once the way in has let go: it's said)
-    val gone = server(exit) != null && attempt { relay(exit, "unvia", listOf(device), timeout = 180) } != null
+    val gone = server(exit) != null && letGo(exit, device) != null
     val stays = if (gone) null else tr("%@ stays as it is on %@: remove it there later.", device, exit)
     try { relay(entry, "unpass", listOf(device), timeout = 180) } catch (e: Exception) {
         if (e is CancellationException || !answerLost(e)) throw e

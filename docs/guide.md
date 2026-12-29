@@ -5,7 +5,7 @@ English | [简体中文](guide.zh-CN.md)
 [See](#see) · [Control](#control) · [Profiles](#profiles-and-ip-changes) ·
 [Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Subscriptions](#subscriptions) ·
 [Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [Hetzner, DigitalOcean, Vultr and others](#hetzner-digitalocean-and-vultr) ·
-[iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
+[The VPN on your Android phone](#the-vpn-on-your-android-phone) · [The VPN on your Linux computer](#the-vpn-on-your-linux-computer) · [The VPN on your Windows computer](#the-vpn-on-your-windows-computer) · [iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
 [Command line](#command-line) · [Three ways in](#three-ways-in) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
 [Limits](#limits-worth-knowing)
 
@@ -790,6 +790,194 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 - `auto on` is a LaunchAgent on a Mac and a systemd user timer on Linux; without a user manager it prints the one
   crontab line that does it. What it said is in `~/.config/vpn-sync/idle.log`.
 
+## The VPN on your Android phone
+
+The Android app connects the phone it is on, with WireGuard, so it needs no other app for that. (The Linux
+app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so does the
+[Windows app](#the-vpn-on-your-windows-computer). On the iPhone and iPad and the Mac, devices still connect with
+[the apps made for it](https://vpnsync.bionicloud.net/apps/).)
+
+- **Set it up:** on the first screen, **Use the VPN on This Phone → Set Up…**. Choose which of the server's devices
+  this phone is, or make a **New Device…**. Its WireGuard profile is fetched over SSH and kept on the phone. With more
+  than one server, the card's sheet, **This Phone**, chooses which to connect through, or **Best Server Now**.
+- **Connect** and **Disconnect** are on the card. Android asks once whether VPN Sync may be the VPN. While it's
+  connected a notification says how the connection is and has **Disconnect**, and you can put the tile **VPN Sync**
+  among Android's quick settings. It stays connected when the app is closed. **No Answer** means the server has gone
+  quiet: what goes into the VPN stays there, so those apps have no internet until it answers or you disconnect.
+  **Get Its Profile Again** helps when its keys were replaced.
+- **Connect when this phone starts:** it comes back after a restart, if it was connected.
+- **Connect away from Wi-Fi you trust:** on mobile data and on every Wi-Fi you haven't trusted it connects, and on a
+  trusted one it disconnects. Add the Wi-Fi you're on with **Trust “…”**. It acts once each time the network changes,
+  so a press of yours holds until then. Android calls a Wi-Fi's name a location: the app asks for the precise location
+  when you turn this on, uses it only to recognise your networks, and doesn't ask for it in the background. So a Wi-Fi
+  whose name it can't see counts as untrusted: that includes every network after a restart, until you open VPN Sync
+  once, and any time the phone's location switch is off. It leaves another VPN app's connection alone. A Wi-Fi is
+  known by its name alone, so don't trust a common one like "Free WiFi".
+- **Apps That Use the VPN:** **All apps**, **Only these apps** or **All except these**, from the apps on your home
+  screen. VPN Sync itself always uses the VPN. With nothing ticked under **Only these apps**, all apps use it. A change
+  applies when you close the list, by connecting again.
+- **Block the internet without the VPN:** this is Android's own switch. **Open VPN Settings**, tap the gear beside VPN
+  Sync, and turn on **Always-on VPN** and **Block connections without VPN**. Android then connects by itself, also
+  after a restart, and lets nothing out past the VPN: with the server down, the phone has no internet. Apps you left
+  out of the VPN have none either. The app says "Android keeps this on" instead of offering **Disconnect**; turn it off
+  in the same place. **Get Its Profile Again** works with the block on too: the app takes the connection down to fetch
+  it, and Android lets the VPN app itself reach the server.
+
+What it can't do:
+
+- **Only WireGuard.** AmneziaWG (also its stronger disguise), Reality, Hysteria2, Shadowsocks, TUIC and OpenVPN
+  stay with their own apps, so on a network that blocks WireGuard use one of those.
+- **One device, one place.** A WireGuard profile used on two devices at once makes both drop. Give the phone a
+  device of its own.
+- Android runs one VPN at a time: connecting here takes over from another VPN app.
+- Some phone makers stop apps in the background to save battery. If the connection doesn't last, allow VPN Sync to run
+  in the background in the phone's battery settings.
+
+## The VPN on your Linux computer
+
+The Linux app connects the computer it is on, with the WireGuard that is in Linux's kernel, so it needs no other app for that. It
+works with NetworkManager, which most desktops have (GNOME, KDE and others), and without it with `wg-quick`, from the package
+`wireguard-tools`. Blocking the internet needs `nft`, from the package `nftables`. The `.deb` and `.rpm` bring `nftables` with them, so
+that the block can always be lifted, and recommend `wireguard-tools`, which usually comes along.
+
+- **Set it up:** on the first screen, **Use the VPN on This Computer → Set Up…**. Choose which of the server's devices this
+  computer is, or make a **New Device…**. Its WireGuard profile is fetched over SSH and kept in the desktop's keyring or, without one,
+  in a file only you can read. With more than one server, the card's sheet, **This Computer**, chooses which to connect through, or **Best Server Now**.
+- **Connect** and **Disconnect** are on the card. The connection stays when the app is closed. **No Answer** means the server has
+  gone quiet: what goes into the VPN stays there, so there's no internet until it answers or you disconnect.
+  **Get Its Profile Again** helps when its keys were replaced.
+  After networking was switched off and on it can say **No Answer** for a moment, or longer; **Disconnect** is there the whole time.
+- **When your password is asked:** connecting changes the computer's network, so a small part of VPN Sync runs with administrator
+  rights: `/usr/lib/vpn-sync-link/vpn-sync-link`. The `.deb` and `.rpm` bring it. From the `.tar.gz` the app installs it the
+  first time you connect, and asks for your password once; an update of the app that brings a new one asks once more. After that,
+  an administrator (in the group `sudo` or `wheel`) who sits at the computer connects and disconnects without a password. Anyone
+  else is asked for an administrator's password: what the part does holds for everyone who uses the computer. At the screen it's
+  asked once in a few minutes; over SSH, or in a session that isn't the one on the screen, each time.
+- **Connect when this computer starts:** if it was connected when it was turned off, it connects before anyone signs in.
+- **Connect away from Wi-Fi you trust** (only with NetworkManager, which says when the network is another; without it the switch
+  isn't there): on every Wi-Fi you haven't trusted it connects, and on a trusted one it disconnects, also while the app is closed. Add
+  the Wi-Fi you're on with **Trust “…”**. A cable or mobile data isn't a Wi-Fi you trust, so it connects there too, also at home: a
+  cable has no name to know it by. With several networks at once, the one your traffic goes out by counts. It acts
+  once on each network, so a press of yours holds until the network is another: after **Disconnect** in a cafe it stays off there,
+  and connects again on the next network. It leaves another VPN's connection alone. A Wi-Fi is known by its name alone, so don't
+  trust a common one like "Free WiFi".
+- **Block the internet without the VPN:** while you're connected, nothing leaves the computer outside the VPN, also when the
+  connection drops or the app is closed; only **Disconnect** (or **Stop Using**) ends it. With **Connect when this computer starts** it's there before any
+  network is; without it, restarting the computer ends the block. Printers and other devices at home can't be reached either. With it on, the computer stays connected on a Wi-Fi you
+  trust too. It doesn't cover containers and virtual machines: what they send past the VPN isn't blocked.
+  Until you disconnect, it also stops this computer reaching its own containers, its replies to someone connected to it over SSH
+  from the home network, and a hotel's sign-in page. A server whose address changed isn't found again while it's blocked, because
+  names can't be looked up: press **Disconnect**, then **Connect**.
+- **Changing things on the server while the block is on:** **Get Its Profile Again**, **Replace Keys** and **Lost Device** for this
+  computer's own device tell you first that the block is lifted for a moment while the new profile is fetched, and it's put back
+  afterwards; **Cancel** changes nothing. If the profile doesn't get here, the old one stays, with the block. Removing this
+  computer's device, or its server from the app, leaves the block on: there's no internet until you disconnect. If the card then has
+  no profile to show, it says that VPN Sync is still on and has a **Disconnect**.
+- **The check for blocked ports** waits while you're connected: it would go through the VPN.
+- When networking is switched off and on, or NetworkManager starts again, the connection comes back by itself, unless you had
+  disconnected. Use **Disconnect** in VPN Sync for that: a connection you turn off in the desktop's own network menu may come back
+  after sleep, and the block stays.
+
+**Removing it:** **Stop Using the VPN on This Computer…** disconnects, ends the block and deletes the profile from the computer;
+if the connection can't be taken down, nothing is deleted and the card says why. Removing the `.deb` or
+`.rpm` ends the connection and takes away everything it installed; what the app itself keeps (your servers, keys and the profile in the
+keyring) stays, so press **Stop Using the VPN on This Computer…** first when the profile is to go too. With the `.tar.gz`, press **Stop Using the VPN on This
+Computer…** before you delete the folder: that also removes the part with administrator rights. If the folder is gone already:
+
+```
+sudo /usr/lib/vpn-sync-link/vpn-sync-link remove
+```
+
+What it can't do:
+
+- **Only WireGuard**, as on [the phone](#the-vpn-on-your-android-phone), and a device of its own for this computer: a profile used on
+  two devices at once makes both drop. It can't choose which apps use the VPN.
+- **What was never tried:** the part that runs as root is tested in containers with Ubuntu 24.04 (NetworkManager) and Debian 12
+  (`wg-quick`). The app is tested against a stand-in for that part, and was tried once by hand with the real one and `wg-quick`.
+  Nothing has been tried on a real desktop or another distribution: the password window, a computer that sleeps and wakes, and a
+  real Wi-Fi's name. If it doesn't come back after sleep, press **Disconnect**, then **Connect**.
+
+## The VPN on your Windows computer
+
+The Windows app connects the computer it is on, with WireGuard, so it needs no other app for that. Two things that come with the app
+do the connecting: a small Windows service, **VPN Sync Tunnel** (a service is a program that Windows runs by itself, also with nobody
+signed in), and `wireguard.dll`, WireGuard's own signed driver. The driver is passed on unchanged, under
+[its own licence](../wintunnel/wireguard-dll-LICENSE.txt), whose text comes with it; VPN Sync itself is under the MIT licence.
+
+- **Set it up:** on the first screen, **Use the VPN on This Computer → Set Up…**. Choose which of the server's devices this
+  computer is, or make a **New Device…**. Its WireGuard profile is fetched over SSH and kept in Windows' Credential Manager. With
+  more than one server, the card's sheet, **This Computer**, chooses which to connect through, or **Best Server Now**.
+- **Connect** and **Disconnect** are on the card, with the time, and what was received and sent. The connection stays when the app
+  is closed. **No Answer** means the server has gone quiet: what goes into the VPN stays there, so there's no internet until it
+  answers or you disconnect. **Get Its Profile Again** helps when its keys were replaced.
+- **When Windows asks for permission:** connecting changes the computer's network, so the service has to be installed by an
+  administrator. The card says first: "Windows asks once for permission to install the part that connects." At your first
+  **Connect** Windows shows its permission question (Windows calls this User Account Control). Say yes, and it installs and
+  connects. If your account isn't an administrator's, an administrator types their password there; the service is still installed
+  for you. Say no, and nothing changes. After that, connecting and disconnecting ask nothing. Windows asks once more when an update
+  of the app brings a changed part, and once when you remove it.
+- **"Unknown publisher":** the part that connects isn't signed, so Windows' question says its publisher is unknown, and an
+  antivirus program may warn about it or stop it. Then the card says: "Windows didn't let the part that connects run. An antivirus
+  program may have stopped it."
+- **Who can use it:** only the person who installed it. Another person on the same PC can't connect with it; their card says:
+  "Another person on this computer installed the part that connects, so only they can connect here." The connection is the whole
+  computer's, though: while it's up, what others signed in to the PC send goes through it too. For
+  someone else to use it, the first person removes it first, with **Stop Using the VPN on This Computer…**.
+- **Connect when this computer starts:** if it was connected when it was turned off, it connects before anyone signs in. On some
+  work computers your Windows account's folder isn't on the computer when it starts. There it doesn't connect at start-up, and
+  nothing is blocked then: press **Connect** after you sign in.
+- **Block the internet without the VPN:** while you're connected, nothing leaves the computer outside the VPN, for everyone on it,
+  also when the connection drops or the app is closed. **Disconnect** (or **Stop Using**) ends it. Printers and other devices at home
+  can't be reached either, nobody on your home network can reach this computer, and a hotel's sign-in page won't open.
+  - **It ends if Windows stops the VPN service**, for example when someone stops it in Services, or when it fails and can't be
+    started again.
+  - **It isn't there between Windows starting and the service starting.** It's also gone for about a second if the service is ended
+    by force, until Windows has started it again.
+  - With **Connect when this computer starts** off, restarting the computer ends it. With it on, the block comes back with the
+    connection; if the connection can't be brought up at all, nothing is blocked.
+  - A profile that doesn't send everything through the VPN can't use it: "This profile doesn't send everything through the VPN, so
+    nothing outside it can be blocked. Switch the block off."
+  - If connecting again fails while it blocks, the card says why, then: "The block is off now: until you connect, this computer can
+    use the internet outside the VPN."
+  - A server whose address changed may not be found while it blocks: press **Disconnect**, then **Connect**.
+  - Virtual machines, WSL (Linux inside Windows) and containers may not be covered.
+- **Changing the server while the block is on:** **Get Its Profile Again**, **Replace Keys** or **Lost Device** for this computer's own
+  device say so first: the block is lifted for a moment while the new profile is fetched, then put back. **Cancel** leaves
+  everything as it was. If the new profile doesn't get here, the old one stays, and so does the block. Removing this computer's
+  device, or its server from the app, leaves the block on: the computer has no internet until you disconnect. If the card then has no
+  profile to show, it says VPN Sync's block is still there and offers **Disconnect**.
+- **The check for blocked ports** waits while you're connected: it would go through the VPN.
+
+**Removing it:** **Stop Using the VPN on This Computer…** disconnects, ends the block and deletes the profile from the computer. Then
+Windows asks for permission to remove the part that connects. Say no, and it stays installed, with no profile. Removing the last server
+or device that this computer was set up with leaves the part installed too.
+
+Press **Stop Using the VPN on This Computer…** before you uninstall VPN Sync. Uninstalling the app alone doesn't end the
+connection: it stays, with its block, until Windows restarts. At that restart the service sees that the app is gone. It doesn't
+connect, also with **Connect when this computer starts** on, so nothing is blocked. It removes itself, and WireGuard's driver with
+it unless another WireGuard is connected. Its program file is deleted at the restart after that. Choose **Restart**: with Windows'
+fast startup, **Shut down** and switching on again may not count.
+
+In one rare case the service can't tell whether the app is gone: your Windows account's folder isn't on the computer when it
+starts, as on some work computers. Then it doesn't connect at start-up, removes nothing, and may stay on the computer after you
+uninstall VPN Sync, connecting nothing. To remove it then, open **Command Prompt** as an administrator and run:
+
+```
+"C:\Program Files\VPN Sync Tunnel\vpn-sync-tunnel.exe" remove
+```
+
+What it can't do:
+
+- **Only WireGuard**, as on [the phone](#the-vpn-on-your-android-phone), and a device of its own for this computer: a profile used on
+  two devices at once makes both drop.
+- **Not on Windows:** connecting away from Wi-Fi you trust, and choosing which apps use the VPN.
+- **What was tried, and what wasn't:** this was tried only on GitHub's Windows Server machine (windows-2025), with a test server on
+  the same machine: installing, connecting, the block, a second account, removing, and deleting the app. A restart was only
+  imitated there. It was never tried on a real PC. Not tried:
+  Windows' permission question, a real restart, a work computer that keeps your account's folder elsewhere, sleep, Windows 10 and 11, ARM computers (the part is built for them, never run),
+  antivirus programs, a real server far away, another VPN beside it, and Windows' fast startup, which may bring a connection back
+  after **Shut down** even with **Connect when this computer starts** off.
+
 ## iPhone and iPad
 
 The same app runs on both. The same servers over SSH, without the Mac: live view, the 24-hour report, ports, data allowance, server health, speed
@@ -1183,6 +1371,9 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | Things at home, through the VPN | **Tools → Reach Home…** | *server* → Reach Home | `vpn-sync at-home` |
 | In through one server, out through another | the device's **…** menu → **Two Servers in a Row…** | *server* → Two Servers | `vpn-sync two-servers` |
 | Its profile to a TV | the device's **…** menu → **Send to TV…** | *device* → Send to TV… | `vpn-sync to-tv` |
+| This Android phone itself on the VPN | Not on the Mac: the Android app, **Use the VPN on This Phone** | | |
+| This Linux computer itself on the VPN | Not on the Mac: the Linux app, **Use the VPN on This Computer** | | |
+| This Windows computer itself on the VPN | Not on the Mac: the Windows app, **Use the VPN on This Computer** | | |
 | AmneziaWG's stronger disguise | **Tools → Stronger Disguise…** | *server* → Disguise | `vpn-sync disguise` |
 | Which sites use the VPN on a device | the device's **…** menu → **Choose Sites…** | *server* → Subscriptions | `sub sites` |
 | Security audit, safe hardening | **Tools → Privacy & Protection… → Security** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |

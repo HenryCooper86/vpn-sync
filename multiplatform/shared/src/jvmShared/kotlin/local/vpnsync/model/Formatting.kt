@@ -109,6 +109,10 @@ fun formatBytes(b: Long): String {
     return byteCount(b, 6)
 }
 
+/** How long something has lasted, as a clock shows it: "4:05", "1:02:09". */
+fun formatLasted(seconds: Long): String =
+    if (seconds < 3600) "%d:%02d".format(seconds / 60, seconds % 60) else "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+
 /** A speed in bytes or bits per second, following the MB/s / Mbit/s choice in the Traffic tab. */
 fun formatRate(bytesPerSec: Double): String {
     if (rateUnit == "bits") {

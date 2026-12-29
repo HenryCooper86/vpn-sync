@@ -1,0 +1,499 @@
+package local.vpnsync.link
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import local.vpnsync.platform.Prefs
+import local.vpnsync.platform.Secrets
+import local.vpnsync.tv.WireGuardConf
+
+/** What connecting needs of the system: one WireGuard tunnel. Each platform has its own; the tests have a made-up one. */
+interface LinkEngine {
+    /** Whether the system lets this app be the VPN. */
+    fun allowed(): Boolean
+    /** Asks the person, with the system's own question; whether they said yes. */
+    suspend fun ask(): Boolean
+    /**
+     * Puts [profile] (a WireGuard .conf) up in place of what's there. That goes down first, and it's the engine that does it:
+     * an engine that blocks what goes past the VPN keeps the block meanwhile. Throws [LinkFailed], and nothing else.
+     */
+    suspend fun up(profile: String, options: LinkOptions)
+    /**
+     * Everything as it was before [up], the block too. Works without a network, without the server, and when nothing is up.
+     * May throw [LinkFailed] when it couldn't and [isUp] or [blocked] still says so: it then stays shown as connected.
+     * With nothing left there, what it threw is dropped, unless it's one to [LinkFailed.tell].
+     */
+    suspend fun down()
+    /** null when no tunnel is up (another VPN app took over, or the system ended it) and nothing blocks or holds it in its place. */
+    suspend fun stats(): LinkStats?
+
+    // The rest is for an engine whose tunnel and block outlive the app (the Linux computer's).
+
+    /** Whether there is a tunnel now. */
+    fun isUp(): Boolean = false
+    /** Whether a block of the engine's own holds now, tunnel or not: only [down], which the person asks for, takes it away. */
+    fun blocked(): Boolean = false
+    /** The tunnel went by itself; what is kept for it may stay (connecting when the computer starts). */
+    suspend fun lost() = down()
+    /** Whether a tunnel that is gone was taken down on purpose (on a Wi-Fi the person trusts, or by a command): nothing went wrong then. */
+    fun ended(): Boolean = false
+    /** [LinkOptions.atStart] was switched, and nothing is put up again for it. Throws [LinkFailed] when it couldn't. */
+    suspend fun startAtBoot(yes: Boolean) {}
+    /** Whether the port checks would now go through this VPN instead of the network itself. */
+    fun probesInside(): Boolean = false
+}
+
+/** What a person chose about the tunnel. An engine that can't do one of these leaves it. */
+data class LinkOptions(
+    /** Only these apps use the VPN (Android's package names); empty: all. */
+    val only: Set<String> = emptySet(),
+    /** All but these. */
+    val except: Set<String> = emptySet(),
+    /** Nothing leaves outside the VPN while it's up. */
+    val block: Boolean = false,
+    /** The system itself brings it up when the computer starts. */
+    val atStart: Boolean = false,
+)
+
+/** Bytes since the tunnel is up, and when the server last answered (ms since 1970, 0: not yet). */
+data class LinkStats(
+    val received: Long, val sent: Long, val answered: Long,
+    /** The system itself keeps this VPN on (Android's Always-on VPN): disconnecting it here wouldn't hold. */
+    val keptOn: Boolean = false,
+    /** And lets nothing past it (Android's Block connections without VPN). */
+    val blocks: Boolean = false,
+    /** The tunnel isn't there just now, though the engine still holds the connection (a Linux computer's, after networking was off). */
+    val gone: Boolean = false,
+)
+
+open class LinkFailed(
+    val why: Why, cause: Throwable? = null,
+    /** What to say instead of the usual words for [why]. */
+    val sentence: String? = null,
+    /** A tunnel that is still there after this is one the engine left as it was: it isn't to be taken down. */
+    val kept: Boolean = false,
+    /** From [LinkEngine.down]: its sentence is to be said also when nothing is left there. */
+    val tell: Boolean = false,
+) : Exception(why.name, cause) {
+    enum class Why {
+        NotAllowed, NoName, Other,
+        /** The person closed the system's password window: nothing is wrong, and nothing is said. */
+        Dismissed,
+    }
+}
+
+enum class LinkState { Off, Connecting, Connected, NoAnswer }
+/** Why it's off though it was wanted, or what else to say once. */
+enum class LinkNote { NotAllowed, NoName, Failed, TakenOver, NotReadable }
+
+/** A profile on this device, without its key. */
+data class LinkEntry(val server: String, val device: String) { val id: String get() = "$server/$device" }
+
+/**
+ * Connecting, for the TV and for the other apps. Everything here runs on the main thread ([scope]'s); the tunnel goes to
+ * threads of its own. What is up follows what is wanted: presses only change [wanted], and one worker brings the tunnel to
+ * it, so quick presses can't leave it half way.
+ */
+open class LinkModel(
+    protected val prefs: Prefs, protected val secrets: Secrets, private val engine: LinkEngine, protected val scope: CoroutineScope,
+    /** What its settings' names begin with, and its profiles' ("tv."). */
+    protected val kept: String,
+    protected val now: () -> Long = System::currentTimeMillis,
+    /** Told when it's to be connected and when no longer (the Android service that keeps the app alive meanwhile). */
+    private val keepAlive: (Boolean) -> Unit = {},
+    /** Asked each time the tunnel goes up. */
+    private val options: () -> LinkOptions = { LinkOptions() },
+    /** Where profiles are read and written: a desktop's keyring may take its time. */
+    protected val io: CoroutineContext = EmptyCoroutineContext,
+) {
+    val profiles = mutableStateListOf<LinkEntry>()
+    var chosen: LinkEntry? by mutableStateOf(null); private set
+    var link: LinkState by mutableStateOf(LinkState.Off); private set
+    var note: LinkNote? by mutableStateOf(null); private set
+    /** The engine's own words for [note] ([LinkFailed.sentence]). */
+    var detail: String? by mutableStateOf(null); private set
+    var stats: LinkStats? by mutableStateOf(null); private set
+    /** Since when it's connected, on [now]'s clock. */
+    var since: Long? by mutableStateOf(null); private set
+    var endpoint: String? by mutableStateOf(null); private set
+    /** [LinkStats.keptOn] and [LinkStats.blocks], as the engine last said while the tunnel was up; false once it's off. */
+    var keptOn: Boolean by mutableStateOf(false); private set
+    var blocks: Boolean by mutableStateOf(false); private set
+
+    /** Connect again when the device starts, if it was connected when it was turned off. */
+    var atStart: Boolean by mutableStateOf(prefs.bool(kept + AT_START) ?: false); private set
+
+    /** What is to be up; [link] says how far that is. */
+    protected var wanted: LinkEntry? = null; private set
+    /** Whether a person is there, waiting for it; else it was the device that started, and nobody would try again. */
+    private var pressed = false
+    /** How many of [off] run now. */
+    private var holds = 0
+    /** The person closed the password window when [off] was to take the tunnel down. */
+    private var refused = false
+    /** What the tunnel was last put up with, while it is. */
+    private var running: LinkEntry? = null
+    private val work = Channel<Unit>(Channel.CONFLATED)
+    private val worker: Job
+    /** How often the worker was asked, and up to which of those it's done. */
+    private var asked = 0
+    private val brought = MutableStateFlow(0)
+
+    init {
+        profiles.addAll(read())
+        chosen = profiles.firstOrNull { it.id == prefs.string(kept + CHOSEN) } ?: profiles.firstOrNull()
+        // (asked twice at once, the first time does for both: no second reconnect right after the first)
+        worker = scope.launch { for (x in work) if (brought.value < asked) { val n = asked; bring(); brought.value = n } }
+    }
+
+    /**
+     * What it would connect with is another now: another server, a new profile, connecting at the start. For a computer that
+     * also connects while the app is closed, and has a copy for that.
+     */
+    var changed: () -> Unit = {}
+
+    val on: Boolean get() = link != LinkState.Off
+
+    /** Nothing is on its way up or down. */
+    val atRest: Boolean get() = holds == 0 && brought.value >= asked
+
+    /** What [e]'s profile is kept under. Two with the same take each other's place. */
+    protected open fun account(e: LinkEntry): String = kept + e.id
+
+    // MARK: connecting
+
+    fun press() { if (on) disconnect() else connect() }
+
+    open fun connect() {
+        val p = chosen ?: return
+        quiet()
+        scope.launch {
+            try {
+                if (!engine.allowed() && !engine.ask()) { note = LinkNote.NotAllowed; return@launch }
+            } catch (e: LinkFailed) {
+                if (e.why != LinkFailed.Why.Dismissed) { note = LinkNote.Failed; detail = e.sentence }
+                return@launch
+            }
+            want(p)
+        }
+    }
+
+    open fun disconnect() { quiet(); want(null) }
+
+    private fun quiet() { note = null; detail = null }
+
+    fun choose(p: LinkEntry) {
+        if (p !in profiles) return
+        chosen = p
+        prefs.setString(kept + CHOSEN, p.id)
+        if (on && wanted != p) want(p)
+        changed()
+    }
+
+    /** What [options] says is another now: a tunnel that is up is put up again with it. */
+    fun optionsChanged() { if (on && wanted != null && holds == 0) begin() }
+
+    /** Connect, on the card of a connection that is wanted but has no tunnel: up again, with a block staying meanwhile. */
+    fun tryAgain() { if (on) { quiet(); pressed = true; optionsChanged() } }
+
+    fun connectAtStart(yes: Boolean) {
+        val was = atStart
+        keepAtStart(yes)
+        scope.launch {
+            try { engine.startAtBoot(yes) } catch (e: LinkFailed) {
+                // (the switch says what is so)
+                if (was != yes && atStart == yes) { keepAtStart(was); changed() }
+                if (e.why != LinkFailed.Why.Dismissed) { note = LinkNote.Failed; detail = e.sentence }
+            }
+        }
+        changed()
+    }
+
+    private fun keepAtStart(yes: Boolean) { atStart = yes; prefs.setBool(kept + AT_START, yes) }
+
+    /**
+     * A tunnel or a block that is there already (put up when the computer started, or left from before the app was closed),
+     * with [e]'s profile: shown as connected, without putting it up again.
+     */
+    fun adopt(e: LinkEntry, since: Long? = null) {
+        if (on || holds > 0 || brought.value < asked || e !in profiles) return
+        keep(e, null, null)
+        this.since = since
+    }
+
+    /** What the port checks would go through ([LinkEngine.probesInside]). */
+    fun probesInside(): Boolean = engine.probesInside()
+
+    /** After the device started ([started]), or the system started the app again: up again if it was, without asking anything. */
+    fun connectAgain(started: Boolean) {
+        if (on || prefs.bool(kept + WAS_ON) != true) return
+        // (turned off with the device, then: opening the app later doesn't connect either)
+        if (started && !atStart) { prefs.setBool(kept + WAS_ON, false); return }
+        if (chosen != null && engine.allowed()) want(chosen, pressed = false)
+    }
+
+    /** The system started the app to be its VPN (Android's Always-on): up, as after the device's start, and again and again. */
+    fun systemAsks() { if (!on && chosen != null) { quiet(); want(chosen, pressed = false) } }
+
+    /** On a network where it's to connect by itself: up, without asking anything, and again and again. */
+    fun connectAway() { if (!on && chosen != null && engine.allowed()) { quiet(); want(chosen, pressed = false) } }
+
+    /** No longer wanted, with the tunnel and a block of the engine's own left as they are: only Disconnect ends those. */
+    protected fun leave() {
+        watching?.cancel(); watching = null
+        wanted = null; running = null; pressed = false
+        link = LinkState.Off; since = null; stats = null; endpoint = null; note = null; detail = null; keptOn = false; blocks = false
+        prefs.setBool(kept + WAS_ON, false)
+        keepAlive(false)
+    }
+
+    private fun want(p: LinkEntry?, pressed: Boolean = true) {
+        wanted = p; this.pressed = pressed
+        if (p == null) { keptOn = false; blocks = false }
+        prefs.setBool(kept + WAS_ON, p != null)
+        keepAlive(p != null)
+        begin()
+    }
+
+    /** Has the worker look at what's wanted. */
+    private fun begin() {
+        link = if (wanted == null) LinkState.Off else LinkState.Connecting
+        since = null; stats = null
+        asked++
+        work.trySend(Unit)
+    }
+
+    /** Waits until the tunnel is as it was wanted when this was called: up (answered or not), or down. */
+    suspend fun settled() { val n = asked; brought.first { it >= n } }
+
+    /**
+     * Runs [what] with the tunnel down, and puts it up again after it if it's still wanted then. Meanwhile it stays wanted:
+     * [link] says Connecting, the app is kept alive, and an app that is ended on the way connects again when it's back.
+     */
+    protected suspend fun <T> off(what: suspend () -> T, refusedThen: (() -> T)? = null): T {
+        holds++
+        try {
+            begin(); settled()
+            // (the password window was closed: the tunnel is as it was, and [what] isn't done)
+            return if (refused && refusedThen != null) refusedThen() else what()
+        } finally {
+            holds--
+            val w = wanted
+            if (holds == 0 && w != null) { if (refused) keep(w, null, null) else begin() }
+            if (holds == 0) refused = false
+        }
+    }
+
+    /** Whether [p] is what the tunnel is to be brought to now. */
+    private fun due(p: LinkEntry) = wanted == p && holds == 0
+
+    private var watching: Job? = null
+
+    private suspend fun bring() {
+        watching?.cancel(); watching = null
+        val p = wanted
+        if (p == null || holds > 0) {
+            val failed = down()
+            if (holds > 0 && p != null && failed?.why == LinkFailed.Why.Dismissed) refused = true
+            // (Disconnect didn't happen: what is still there is still shown)
+            val still = running ?: chosen
+            val there = failed != null && (failed.kept || engine.isUp() || engine.blocked())
+            if (there && p == null && wanted == null && still != null && still in profiles) keep(still, failed?.note, failed?.sentence)
+            else {
+                endpoint = null
+                // (it's gone, and there is still something to say about it)
+                if (!there && failed != null && p == null && wanted == null) { note = failed.note; detail = failed.sentence }
+            }
+            return
+        }
+        val conf = conf(p)
+        if (!due(p)) return
+        if (conf == null) { gaveUp(p, LinkNote.NotReadable); return }
+        endpoint = WireGuardConf.endpoint(conf)
+        clockIsRight(p)
+        if (!due(p)) return
+        try { up(p, conf) } catch (e: LinkFailed) {
+            gaveUp(p, e.note, e.sentence, e.kept)
+            return
+        }
+        if (due(p)) watching = scope.launch { watch(p) }
+    }
+
+    private val LinkFailed.note: LinkNote? get() = when (why) {
+        LinkFailed.Why.NotAllowed -> LinkNote.NotAllowed
+        LinkFailed.Why.NoName -> LinkNote.NoName
+        LinkFailed.Why.Other -> LinkNote.Failed
+        LinkFailed.Why.Dismissed -> null
+    }
+
+    /** Goes up each time the tunnel goes up or down: a connection from before that is dead. */
+    var turns = 0; private set
+    private var isUp = false
+
+    /** Why it couldn't, when something is still there, or when that is to be said all the same. */
+    private suspend fun down(): LinkFailed? {
+        try { engine.down() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if ((e as? LinkFailed)?.kept == true || engine.isUp() || engine.blocked()) return e as? LinkFailed ?: LinkFailed(LinkFailed.Why.Other, e)
+            gone()
+            return (e as? LinkFailed)?.takeIf { it.tell }
+        }
+        gone()
+        return null
+    }
+
+    private fun gone() { running = null; if (isUp) { isUp = false; turns++ } }
+
+    /** [e] stays wanted with what is there now, and is watched; nothing is put up. */
+    private fun keep(e: LinkEntry, why: LinkNote?, said: String?) {
+        watching?.cancel()
+        wanted = e; running = e; pressed = false
+        chosen = e; prefs.setString(kept + CHOSEN, e.id); prefs.setBool(kept + WAS_ON, true)
+        keepAlive(true)
+        link = LinkState.Connecting; since = null; stats = null; note = why; detail = said
+        if (!isUp) { isUp = true; turns++ }
+        scope.launch { conf(e)?.let { if (wanted == e) endpoint = WireGuardConf.endpoint(it) } }
+        // (an answer from a while ago counts, and without one it says so at once)
+        watching = scope.launch { watch(e, began = now() - STALE_MS) }
+    }
+
+    /**
+     * A device without a clock of its own starts with an old time until the network tells it. A WireGuard server refuses who
+     * comes from before their last visit, and with the VPN up the right time couldn't come in: so the clock is waited for.
+     */
+    private suspend fun clockIsRight(p: LinkEntry) {
+        val last = prefs.string(kept + CLOCK)?.toLongOrNull() ?: return
+        var waited = 0L
+        while (due(p) && now() < last && waited < CLOCK_MS) { delay(LOOK_MS); waited += LOOK_MS }
+    }
+
+    /**
+     * Up. A server's name that isn't found is looked up again, since the network may be only just coming: after a power cut a
+     * TV is there long before the router, so with nobody waiting it goes on for as long as it's wanted. A busy device that has
+     * only just started can also be too slow for the tunnel's own service, so that is tried again then too.
+     */
+    private suspend fun up(p: LinkEntry, conf: String) {
+        var names = 0; var others = 0
+        val began = now()
+        while (due(p)) try { engine.up(conf, options()); isUp = true; running = p; turns++; return } catch (e: LinkFailed) {
+            // (nor by itself where the engine left what was up as it was: a switch of a choice isn't tried over and over)
+            val alone = !pressed && !(e.kept && engine.isUp())
+            val again = when (e.why) {
+                LinkFailed.Why.NoName -> ++names < NAME_TRIES && now() - began < NAMES_MS || alone
+                LinkFailed.Why.Other -> alone && ++others < OTHER_TRIES
+                LinkFailed.Why.NotAllowed, LinkFailed.Why.Dismissed -> false
+            }
+            if (!again || !due(p)) throw e
+            // (the tunnel to the server before may be a dead one, and names are asked for through it)
+            // (not for the same profile again, as with a switch: what is up stays up)
+            if (names == 1 && e.why == LinkFailed.Why.NoName && !engine.blocked() && !(running == p && engine.isUp())) {
+                down()?.let { if (it.why == LinkFailed.Why.Dismissed) throw it }
+            }
+            val pause = if (names >= NAME_TRIES) LATER_MS else NAME_MS
+            var waited = 0L
+            while (due(p) && waited < pause) { delay(LOOK_MS); waited += LOOK_MS }
+        }
+    }
+
+    /** Off, and why; not when something else is wanted by now. (An engine may have put back the tunnel that was there before.) */
+    private suspend fun gaveUp(p: LinkEntry, why: LinkNote?, said: String? = null, left: Boolean = false) {
+        // A block that holds stays until Disconnect, and so does what was up when the password window was closed, or what the
+        // engine left as it was.
+        if (due(p) && (engine.blocked() || (why == null || left) && engine.isUp())) {
+            keep(running?.takeIf { engine.isUp() && it in profiles } ?: p, why, said)
+            return
+        }
+        // (with no reason there is nothing to take down, and asking would open the password window again)
+        if (why == LinkNote.TakenOver) { try { engine.lost() } catch (e: CancellationException) { throw e } catch (_: Exception) {}; gone() }
+        else if (why == null) gone() else down()
+        if (!due(p)) return
+        // (what may work the next time is tried again when the device starts the next time)
+        wanted = null; prefs.setBool(kept + WAS_ON, why == LinkNote.NoName || why == LinkNote.Failed)
+        link = LinkState.Off; since = null; stats = null; endpoint = null; note = why; detail = said; keptOn = false; blocks = false
+        keepAlive(false)
+    }
+
+    /** What the server says: it answered, not yet, or not for a while. */
+    private suspend fun watch(p: LinkEntry, began: Long = now()) {
+        while (due(p)) {
+            val s = engine.stats()
+            if (!due(p)) return
+            if (s == null) { gaveUp(p, if (engine.ended()) null else LinkNote.TakenOver); return }
+            stats = s; keptOn = s.keptOn; blocks = s.blocks
+            // (an answer from before this tunnel isn't one; a second's room: the library rounds)
+            val fresh = s.answered >= began - 1_000 && now() - s.answered < STALE_MS
+            link = when {
+                fresh -> LinkState.Connected
+                link == LinkState.Connected || now() - began >= PATIENCE_MS -> LinkState.NoAnswer
+                else -> link
+            }
+            since = if (fresh) since ?: now() else null
+            if (fresh && s.answered - (prefs.string(kept + CLOCK)?.toLongOrNull() ?: 0) !in 0..60_000) prefs.setString(kept + CLOCK, s.answered.toString())
+            delay(LOOK_MS)
+        }
+    }
+
+    // MARK: profiles
+
+    /** [e]'s profile is kept now ([account]), in place of one that was there: it's in the list, and what is up gets it. */
+    protected fun took(e: LinkEntry) {
+        val i = profiles.indexOfFirst { account(it) == account(e) }
+        val old = profiles.getOrNull(i)
+        if (old != e) { if (old == null) profiles.add(e) else profiles[i] = e; write() }
+        quiet()
+        if (chosen == null || chosen == old || !on) { chosen = e; prefs.setString(kept + CHOSEN, e.id) }
+        if (on && wanted == (old ?: e)) want(e)          // (its new keys)
+        changed()
+    }
+
+    open fun remove(e: LinkEntry) {
+        if (wanted == e) want(null) else if (chosen == e && !on) prefs.setBool(kept + WAS_ON, false)
+        profiles.remove(e); write()
+        try { secrets.remove(account(e)) } catch (_: Exception) {}
+        if (chosen == e) { chosen = profiles.firstOrNull(); prefs.setString(kept + CHOSEN, chosen?.id); changed() }
+    }
+
+    private suspend fun conf(e: LinkEntry): String? = try { withContext(io) { secrets.get(account(e)) } } catch (x: CancellationException) { throw x } catch (_: Exception) { null }
+
+    // (a device's name has no "/"; a server's could)
+    private fun read(): List<LinkEntry> = try {
+        Json.decodeFromString(LIST, prefs.string(kept + PROFILES) ?: "[]").filter { '/' in it }.map { LinkEntry(it.substringBeforeLast('/'), it.substringAfterLast('/')) }
+    } catch (_: IllegalArgumentException) { emptyList() }
+
+    private fun write() = prefs.setString(kept + PROFILES, Json.encodeToString(LIST, profiles.map { it.id }))
+
+    companion object {
+        const val PATIENCE_MS = 15_000L
+        /** WireGuard shakes hands every 2 minutes; the profiles' keepalive sees to it that there's always something to send. */
+        const val STALE_MS = 180_000L
+        const val LOOK_MS = 1_000L
+        const val CLOCK_MS = 120_000L
+        const val NAME_MS = 3_000L
+        const val NAME_TRIES = 12
+        const val NAMES_MS = 45_000L
+        const val OTHER_TRIES = 5
+        const val LATER_MS = 30_000L
+        // the settings, after [kept]
+        private const val WAS_ON = "on"
+        /** When the server last answered: the clock was right then. */
+        private const val CLOCK = "clock"
+        private const val AT_START = "atStart"
+        private const val CHOSEN = "chosen"
+        private const val PROFILES = "profiles"
+        private val LIST = ListSerializer(String.serializer())
+    }
+}
