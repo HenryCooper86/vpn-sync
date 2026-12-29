@@ -13,7 +13,7 @@ T=vpnsync-reality
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
-wipe() { docker rm -f $T-srv $T-cli $T-web >/dev/null 2>&1; docker network rm $T-a $T-b >/dev/null 2>&1; }
+wipe() { docker rm -f $T-srv $T-cli $T-cli2 $T-web >/dev/null 2>&1; docker network rm $T-a $T-b $T-c >/dev/null 2>&1; }
 trap 'wipe; docker rmi -f $T-img-debian $T-img-debian13 $T-img-alma $T-img-alma10 $T-img-fedora >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 s() { docker exec -i $T-srv bash -c "$1"; }
 c() { docker exec -i $T-cli bash -c "$1"; }
@@ -71,6 +71,75 @@ hlink() { s "cat /root/vpn-setup/addons/hysteria2/phone.txt"; }
 hopping() { sed 's/&insecure=1/\&insecure=1\&mport=20000-20199/' <<< "$1"; }          # (the link with port hopping in it; not ${l/…/…}: bash 5.2 reads & there as "what matched")
 pid() { s 'systemctl show -p MainPID --value xray'; }
 fw() { s "iptables-save 2>/dev/null | grep -c -- '--dport $1 -j ACCEPT'; firewall-cmd --list-ports 2>/dev/null | tr ' ' '\n' | grep -cx '$1/tcp'" | awk '{ n+=$1 } END { print n+0 }'; }
+
+# older SECONDS: time passes for what's kept of where devices were seen. Places at once takes 10 minutes of looks to be
+# sure, and what a look sees has to be from now (vpn-report compares it with Xray's and sing-box's own times, so
+# VPN_REPORT_NOW can't stand in): every time in places.json goes back by that much between two looks
+older() {
+	s "python3 - <<'P'
+import json
+p, n = '/var/lib/vpn-sync/report/places.json', $1
+s = json.load(open(p))
+s['last'] -= n; s['looks'] = [t - n for t in s['looks']]; s['began'] = {k: t - n for k, t in s['began'].items()}
+for v in s['seen'].values():
+    for x in v: x[0] -= n
+for v in list(s['bytes'].values()): v[1] -= n
+for v in s['noted'].values(): v[0] -= n
+json.dump(s, open(p, 'w'))
+P"
+}
+counted() { s 'cat /var/lib/vpn-sync/report/places.tsv' | awk -F'\t' '$1=="DEV" && $2=="phone" { print $3 }'; }
+inuse() { s 'vpn-usage report' | awk -F'\t' '$1=="INUSE" && $2=="phone" { print $3; gsub(/,/, "\n", $4); print $4 }' | LC_ALL=C sort | paste -sd' ' -; }
+paused() { s 'vpn-usage report' | awk -F'\t' '$1=="PAUSED" && $2=="phone" { print $3 }'; }
+two() { printf '2\n%s\n%s\n' "$1" "$2" | LC_ALL=C sort | paste -sd' ' -; }          # (as inuse says two networks)
+# up CLIENT SERVER_ADDRESS: both of the phone's links on it at once, started afresh; a request through each, and then a slow
+# download through each, so that the connections are still there when the server looks
+up() {
+	local l h p
+	l=$(link); h=$(hlink)
+	docker cp -q "$tmp/link.py" $1:/link.py
+	docker exec -i $1 bash -c "pkill curl; pkill xray; pkill sing-box; sleep 0.5; python3 /link.py '${l/@$IP:/@$2:}' > /c.json && python3 /link.py '${h/@$IP:/@$2:}' > /h.json"
+	docker exec -d $1 /usr/local/bin/xray run -c /c.json; docker exec -d $1 /usr/local/bin/sing-box run -c /h.json
+	sleep 2
+	docker exec -i $1 bash -c "for p in 1080 1081; do curl -s -m 25 -x socks5h://127.0.0.1:\$p -o /dev/null -w '%{size_download} ' http://$WEB:8000/100; done"
+	for p in 1080 1081; do docker exec -d $1 curl -s -m 60 --limit-rate 100k -x socks5h://127.0.0.1:$p -o /dev/null "http://$WEB:8000/60000000"; done
+}
+# look CLIENT...: they use it, and the server looks a moment later (the counter writes its file every 10 seconds)
+look() {
+	local x
+	for x in "$@"; do
+		[[ $x == $T-cli ]] && up $x $IP >> "$tmp/got" || up $x $IP2 >> "$tmp/got"
+	done
+	sleep 11
+	s 'vpn-usage collect >/dev/null 2>&1; vpn-report collect'
+}
+began() { s "python3 -c 'import json; print(*sorted(json.load(open(\"/var/lib/vpn-sync/report/places.json\"))[\"began\"]), sep=\"\\n\")'" | grep '|phone|' | LC_ALL=C sort | paste -sd' ' -; }
+# places at once, with the real Xray and sing-box: the address Xray gives for a connection just begun, and sing-box's
+# "source" of one, are where the client is
+places() {
+	local i n1 n2
+	docker network create --internal --subnet 11.55.66.0/24 $T-c >/dev/null; docker network connect $T-c $T-srv
+	docker run -d --name $T-cli2 --network $T-c $T-img-debian sleep 100000 >/dev/null
+	docker cp -q "$tmp/xray" $T-cli2:/usr/local/bin/xray; docker cp -q "$tmp/sb" $T-cli2:/usr/local/bin/sing-box
+	IP2=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$T-c\").IPAddress}}" $T-srv)
+	n1=${IP%.*}.0; n2=11.55.66.0
+	rm -f "$tmp/got"; s 'rm -f /var/lib/vpn-sync/report/places.json /var/lib/vpn-sync/report/places.tsv'
+	for i in 1 2 3 4 5 6; do [[ $i == 1 ]] || older 125; look $T-cli; done
+	ok "one client: its network, from Xray's list and from sing-box's source" "$(began)" "reality|phone|$n1 sb-hysteria2|phone|$n1"
+	ok "one place" "$(counted),$(inuse)" 1,
+	s 'vpn-usage places phone 1 --action pause' >/dev/null 2>&1; ok "within a limit of 1" "$(paused)" ""
+	s 'vpn-usage places phone none' >/dev/null 2>&1
+	for i in 1 2 3 4 5 6; do older 125; look $T-cli $T-cli2; done
+	ok "every request got through" "$(tr ' ' '\n' < "$tmp/got" | grep . | sort | uniq -c | awk '{ print $2 }')" 100
+	ok "two clients: both networks, on each VPN" "$(began)" \
+		"$(printf '%s\n' "reality|phone|$n1" "reality|phone|$n2" "sb-hysteria2|phone|$n1" "sb-hysteria2|phone|$n2" | LC_ALL=C sort | paste -sd' ' -)"
+	ok "in use from two places" "$(counted),$(inuse)" "2,$(two $n1 $n2)"
+	s 'vpn-usage places phone 1 --action pause' >/dev/null 2>&1; ok "over a limit of 1: paused" "$(paused)" places
+	ok "and out" "$(get "$(link)" 100 '-m 4'),$(get "$(hlink)" 100 '-m 4')" 0,0
+	s 'vpn-usage places phone none' >/dev/null 2>&1; ok "the limit gone: back" "$(paused),$(get "$(link)" 100),$(get "$(hlink)" 100)" ,100,100
+	c 'pkill curl; pkill xray; pkill sing-box; true' >/dev/null 2>&1
+	docker rm -f $T-cli2 >/dev/null; docker network disconnect $T-c $T-srv; docker network rm $T-c >/dev/null
+}
 
 run() {
 	local os=$1 a b l n
@@ -256,6 +325,7 @@ sleep 1; vpn-addon hop hysteria2 on 30000-30020' >/dev/null 2>&1; ok "a range in
 	s 'vpn-addon count off' >/dev/null 2>&1; ok "counting off: all of it goes" "$?,$(s 'ls /etc/systemd/system | grep -c vpnsync-count; grep -l vpnsync-api /etc/vpn-sync/addons/*/config.json | wc -l; ss -Hltn | grep -c ":298[0-9][0-9] "; pgrep -fc "[s]bcount\.py"; ls /etc/vpn-sync/addons/.count 2>/dev/null | wc -l' | paste -sd, -)" "0,0,0,0,0,0"
 	ok "they work as before, and say they're not counted" "$(get "$(slink shadowsocks)" 100),$(s 'vpn-usage report | grep UNCOUNTED | cut -f2 | paste -sd, -')" "100,hysteria2,shadowsocks,tuic"
 	s 'vpn-addon count on; vpn-addon uninstall shadowsocks; vpn-addon uninstall tuic' >/dev/null 2>&1
+	places
 	s 'vpn-addon hop hysteria2 on 20000-20199; vpn-addon uninstall hysteria2' >/dev/null 2>&1
 	ok "the last of them gone: no counter runs" "$(s 'systemctl is-active vpnsync-count; pgrep -fc "[s]bcount\.py"' | paste -sd, -)" "inactive,0"
 	ok "uninstalled with it on: nothing left" "$(s 'ls /etc/systemd/system | grep -c hysteria2; ls -d /etc/vpn-sync/addons/hysteria2 2>/dev/null | wc -l; iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --permanent --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0

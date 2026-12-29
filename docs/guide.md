@@ -123,6 +123,8 @@ check looks at how the device is set up now; it can't tell what a browser with a
 - **Speed cap:** the most a device gets, down and up, on WireGuard and OpenVPN.
 - **Internet hours:** when a device has internet, up to 7 times a week. Outside them it's paused, and back by
   itself. **Resume** gives it internet until its next hours begin.
+- **Places at once** and **Devices at once:** how many places may use a device's VPN at the same time, or how many of a
+  person's devices may be in use, against a shared link. See [below](#places-at-once).
 - **Replace Keys:** for a lost phone. The old profile stops working on every VPN at once, as do its
   subscription address and setup link; the limit, person, label and the rest stay.
 - **Lost Device — Revoke & Re-issue…** (right-click a device on the Mac; the device's menu on the iPhone and
@@ -137,7 +139,12 @@ check looks at how the device is set up now; it can't tell what a browser with a
   Telegram or a webhook, also while your Mac, iPhone and iPad are off: a VPN that failed or works again, a
   restart, a new IP, memory or disk over 90%, devices at 80% and 100% of a limit, or at their last day, a device that moved from
   one VPN to another (the first may be blocked where it is), and subscriptions that
-  stopped or whose certificate isn't renewed. Off until you set it up.
+  stopped or whose certificate isn't renewed, and a device in use from more places than its limit or a person with more
+  devices in use than theirs: "pixel-8 is in use from 3 places at once. Its limit is 2." or "Alex has 3 devices in use at
+  once. The limit is 2.", with "It's paused for at least an hour." or "It's paused until midnight at the earliest."
+  ("They're paused…" for a person) when it was paused. Each is sent once a day for each device or person, and once more
+  when a second pause lasts until midnight; a pause that goes on the next day isn't told again. The Mac app, with limit alerts on, also notifies once a day: for a device over its
+  limit or paused for it, and for a person when their devices are paused. Off until you set it up.
   A server that hangs or loses its network can't say so itself, so a server can **watch** another (a checkbox
   per server, "Also tell me when … stops answering", or `vpn-sync alerts <server> watch <other>`): every minute
   it knocks on the other's SSH port, and tells you through its own alerts when there was no answer 3 times in a
@@ -146,6 +153,52 @@ check looks at how the device is set up now; it can't tell what a browser with a
   5 minutes, for a service like healthchecks.io or an Uptime Kuma push monitor that tells you when the pings
   stop; it works without alerts being set up. `vpn-sync doctor` notices a watch at an address that is out of
   date, and when servers with alerts don't watch each other.
+
+### Places at once
+
+A profile or a link that was passed on works for anyone who has it. **Places at once** limits how many places may use a
+device's VPN at the same time, from 1 to 20. For a person, **Devices at once** limits how many of their devices may be
+in use at the same time; a device in use from two places counts as two. One that is connected counts, even when nobody is
+using it: many WireGuard profiles keep the connection alive by themselves. So a person can stay paused until the VPN is
+turned off on one of their devices.
+
+A **place** is a network, not an address: IPv4 addresses that begin with the same two numbers are one place, and IPv6
+addresses with the same first two groups. A device that has both IPv4 and IPv6 counts once: the larger of the two is used.
+So people behind one router are one place, and a phone that moves from Wi-Fi to mobile data isn't two. One that keeps
+switching back and forth can look like two, which is why the number starts at 2. The server watches what is really sent
+and takes 10 to 40 minutes to be sure. A device in use from two places or more says so on its row and its page, with
+their networks, also when it has no limit, and the 24-hour report says from up to how many places at once it was in
+use.
+
+Where to set it:
+
+| | For a device | For a person |
+|---|---|---|
+| Mac | the device's **…** menu → **Places at Once…** | **People…** → the person's **…** menu → **Devices at Once…** |
+| iPhone and iPad | the device's page → **Name and rules** → **Places at once** | the person's page → **Devices at Once…** |
+| Android, Windows, Linux | the device's page → **Name and rules** → **Places at once** | the person's page → **Devices at Once…** |
+| Android TV | the device's page → **Manage This Device…** → **Places at once** | **Manage This Server…** → **People** → the person → **Devices at Once…** |
+| Command | `vpn-sync places <server> <device> [N \| none] [--action alert\|pause]` | `vpn-sync person <server> places <person> N \| none [--action alert\|pause]` |
+
+`vpn-sync places <server> <device>` without a number says what is set and how many places it's in use from now. Without
+`--action`, another number leaves what happens as it was; a new limit only tells you.
+
+When there are more, it either only tells you (**Only tell me**, the default) or pauses (**Pause it**, or for a person
+**Pause their devices**, which pauses all of them):
+
+- A pause lasts at least an hour. A second one the same day lasts until midnight at the earliest.
+- It ends by itself. On WireGuard and OpenVPN, where a paused device stays connected, the server still sees it, so the
+  pause stays on while it's connected from too many places, or while too many of a person's devices are still switched
+  on: turn the VPN off where you don't need it. A paused device is taken out of AmneziaWG, Reality and the other add-on
+  VPNs, and can't be seen there, so for those only the time counts.
+- A device that is paused for another reason (by hand, a data limit, its last day, its internet hours) keeps that
+  reason, and doesn't count towards its person's number.
+- Raising the limit to what was seen, removing it or changing it to **Only tell me** lifts the pause at once.
+  Changing the limit starts the day's count of pauses again.
+- **Resume** gives the device (or the person's devices) internet, and this rule leaves them alone until midnight.
+
+The device's own page says why it's paused. The server does all this by itself, also while every app is closed; it
+needs the server tools of 1.23.0.
 
 ### Guest passes
 
@@ -493,7 +546,8 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 - **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
   Shadowsocks 2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, the server alerts with the
   servers watched and the heartbeat, dynamic DNS with its token, whether IPv6 is on, whether each device's data on
-  Hysteria2, Shadowsocks and TUIC is counted, and the limits, last days, pauses and usage.
+  Hysteria2, Shadowsocks and TUIC is counted, and the limits (of places and devices at once
+  too), last days, pauses and usage.
   Security updates, fail2ban, BBR and Netdata are installed again.
 - **Not in it:** subscription addresses (they have the server's address in them), your own scripts, the
   24-hour report, and AdGuard Home's statistics and query log. It says what you had, so you can set it up again.
@@ -1037,8 +1091,10 @@ vpn-sync alerts <server> watch <other server> | unwatch <other server>   tells w
 vpn-sync alerts <server> heartbeat [<https address>] | heartbeat off      fetched every 5 minutes
 vpn-sync label <server> <device> <text> | --clear         the name shown for it
 vpn-sync person <server> list | set | limit | expire | pause | resume …
+vpn-sync person <server> places <person> N | none [--action alert|pause]    how many of a person's devices at once
 vpn-sync cap <server> <device> --down 20 --up 5 | --clear    Mbit/s
 vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has internet
+vpn-sync places <server> <device> [N | none] [--action alert|pause]    from how many places at the same time it may be in use
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
@@ -1153,11 +1209,13 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
     `lightsail`, `hetzner`, `digitalocean`, `vultr` or `null`
   - `usage`: `{"servers": [{name, at, day, devices, people, uncounted}]}`, `at` the report's time and `day` the
     server's date. A device is `{name, label, person, today_down_bytes, today_up_bytes, month_down_bytes,
-    month_up_bytes, limit, paused, expires, expires_of_person, hours, cap}`: `limit` is `{daily_bytes,
+    month_up_bytes, limit, paused, expires, expires_of_person, hours, cap, places}`: `limit` is `{daily_bytes,
     monthly_bytes, action}` (0: none), `paused` is `{reason, since, person}`, `cap` is `{down_kbit, up_kbit}`,
     and `expires` is its last day or its person's, whichever is first (then `expires_of_person` says who).
-    A person is `{name, limit, expires}`; `uncounted` lists the VPNs whose data isn't in the numbers.
-    `limits` is the same for the devices with a limit, a pause, a last day, hours or a cap.
+    `places` is `{now, networks, limit, action}`: from how many places it's in use when that's two or more (else `null`
+    and `[]`), and its limit (`null`: none); the whole of `places` is `null` when there's neither.
+    A person is `{name, limit, expires, places}`, `places` being `{limit, action}` or `null`; `uncounted` lists the VPNs whose data isn't in the numbers.
+    `limits` is the same for the devices with a limit, a pause, a last day, hours, a cap or a limit of places.
   - `online`: `{online, paused, servers: [{name, online, paused}]}`
   - `ports`: `{"servers": [{name, listens, devices}]}`: `listens` is `{vpn, proto, from, to}` (one port: both the
     same), `devices` is `{name, vpn, from_ip, from_port}` for those connected now.
@@ -1295,6 +1353,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | A device's QR codes, links, files | the device's card | *device* → Its profiles, links and QR codes | `vpn-sync show` |
 | Limits, last day, hours, speed cap, pause | the device's settings | *device* | `limit`, `expire`, `hours`, `cap`, `pause` |
 | People | **People…** | *server* → People | `vpn-sync person` |
+| Places at once, and a person's devices at once | the device's **…** menu → **Places at Once…**; **People…** → a person's **…** menu → **Devices at Once…** | *device* → Places at once…; *server* → Devices at once for a person… | `vpn-sync places`, `vpn-sync person … places` |
 | The connection report, up to 7 days | **24-Hour Report…**, with 24 hours, 3 days or 7 | *server* → Reports | `vpn-sync report --hours N` |
 | Ports, and the cloud's firewall | **Ports** → Change Ports…, Allow Them in the Lightsail (Hetzner, DigitalOcean, Vultr) Firewall | *server* → Ports | `vpn-sync ports` |
 | Dynamic DNS: a name that follows the IP | **Manage servers** (the button beside the server's name) → Edit… → Dynamic DNS | *server* → Dynamic DNS | `vpn-sync ddns` |
@@ -1459,6 +1518,18 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   about 6 seconds, and their open downloads break off: Xray looks at its cover site first. So does adding or removing a device. A
   VPN from your own script isn't covered; remove the device to cut that off. Devices on Reality can't reach
   ports 29810 to 29899 on any host: the counter talks to sing-box there.
+- **Places at once** can miss sharing and can, more rarely, see it where there's none:
+  - People behind one router, or on one provider's nearby addresses, are one place.
+  - Someone who has the profile but isn't using it isn't seen.
+  - WireGuard and AmneziaWG remember one address per device: a second user who does little may be missed, and three can
+    look like two.
+  - A provider that moves a phone between distant address ranges can make it look like two places.
+  - Hysteria2, Shadowsocks and TUIC need **Count Data**. VPNs from your own scripts, and devices coming through another
+    server (**Two Servers in a Row**), aren't counted.
+  - A pause takes the device out of Reality and the add-on VPNs, which restarts them: everyone on them reconnects.
+
+  A device that's already paused for another reason doesn't count towards a person's number. The server has only been
+  tried against stand-in and test clients, not against real sharing on real carriers: start with **Only tell me**.
 - **Speed caps** cover WireGuard and OpenVPN only. **AmneziaWG** isn't capped or filtered by AdGuard Home;
   a pause does stop it.
 - **Removing a device** revokes its OpenVPN certificate, which can't be undone, and ends its

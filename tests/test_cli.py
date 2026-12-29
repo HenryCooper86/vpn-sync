@@ -4389,6 +4389,57 @@ class Devices(Calls):
             rc, out = self.run_cli("hours", "tokyo", "tv", bad); self.assertNotEqual(rc, 0, bad)
         self.assertEqual(self.log("ssh"), [])
 
+    def test_places(self):
+        for args, want in ((("2",), "tv 2"), (("20", "--action", "pause"), "tv 20 --action pause"), (("1", "--action", "alert"), "tv 1 --action alert"), (("none",), "tv none")):
+            self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("places", "tokyo", "tv", *args); self.assertEqual(rc, 0, out)
+            self.assertIn("/usr/local/sbin/vpn-usage places " + want, self.cmds()); self.assertIn("vpn-usage report", " ".join(self.cmds()))
+        # with no number: what the server says, and nothing else
+        self.ssh([["vpn-usage places tv$", 0, "places at once for tv: at most 2, pauses; in use from 3 places now (198.51.100.0/24,192.0.2.0/24)\n"]])
+        rc, out = self.run_cli("places", "tokyo", "tv"); self.assertEqual(rc, 0, out); self.assertTrue(out.endswith("in use from 3 places now (198.51.100.0/24,192.0.2.0/24)\n"), out)
+        # (a number alone goes as it is: vpn-usage keeps what the limit did)
+        for args, want in ((("2",), ["2"]), (("3", "--action", "pause"), ["3", "--action", "pause"]), (("none",), ["none"])):
+            self.put(self.fake + "/ssh.log", ""); rc, out = self.run_cli("person", "tokyo", "places", NASTY, *args); self.assertEqual(rc, 0, out)
+            self.assertEqual(self.words(self.cmds("vpn-usage person-places")[0], "vpn-usage"), ["person-places", NASTY] + want)
+
+    def test_places_bad_arguments(self):
+        # what vpn-usage wouldn't take is refused here, with its words and its exit code, and no server is asked
+        for args, why in ((("0",), "1 to 20"), (("21",), "1 to 20"), (("05",), "1 to 20"), (("2;id",), "1 to 20"), (("$(id)",), "1 to 20"), (("--action", "pause"), "1 to 20"), (("none", "--action", "pause"), "1 to 20"),
+                          (("2", "--actions", "pause"), "unknown option: --actions"), (("2", "pause"), "unknown option: pause"), (("2", "--action"), "alert or pause"), (("2", "--action", "stop"), "alert or pause"), (("2", "--action", "pause", "x"), "alert or pause")):
+            for before in (("places", "tokyo", "tv"), ("person", "tokyo", "places", "Al")):
+                rc, out = self.run_cli(*(before + args)); self.assertEqual(rc, 64, (before, args, out)); self.assertIn(why, out)
+        rc, out = self.run_cli("person", "tokyo", "places", "Al"); self.assertEqual(rc, 64, out); self.assertIn("1 to 20", out)
+        for bad in (("places",), ("places", "tokyo"), ("places", "tokyo", "t v"), ("places", "tokyo", "$(id)", "2"), ("person", "tokyo", "places"), ("person", "tokyo", "places", "@x", "2")):
+            rc, out = self.run_cli(*bad); self.assertEqual(rc, 1, (bad, out))
+        self.assertEqual(self.log("ssh"), [])
+
+    def test_places_on_older_tools_and_the_tools_own_errors(self):
+        commands = (("places", "tokyo", "tv"), ("places", "tokyo", "tv", "2"), ("person", "tokyo", "places", "Al", "2"))
+        self.ssh([["test -x", 0, ""], ["vpn-usage (places|person-places)", 64, OLD_HELP]])
+        for a in commands:
+            rc, out = self.run_cli(*a); self.assertEqual(rc, 1, out); self.assertIn("server tools are too old (run: vpn-sync server install tokyo)", out); self.assertNotIn("vpn-usage collect", out)
+        for code, text in ((64, "give a number from 1 to 20, or none\n"), (66, "no device named tv\n"), (75, "vpn-usage is busy; try again\n")):
+            self.ssh([["test -x", 0, ""], ["vpn-usage (places|person-places)", code, text]])
+            for a in commands: rc, out = self.run_cli(*a); self.assertEqual(rc, code, (a, out)); self.assertIn(text, out)
+
+    def test_places_in_the_tables_the_live_view_and_json(self):
+        report = self.REPORT + ("PLACES\ttv\t2\tpause\nPLACES\told\t1\talert\nPPLACES\tAlex 陈\t3\tpause\nINUSE\ttv\t3\t198.51.100.0/24,192.0.2.0/24,2001:db8:1::/48\n"
+                                "INUSE\tpc\t2\t198.51.100.0/24,192.0.2.0/24\nPAUSED\tphone\tplaces\t2026-11-30\nPAUSED\tmac\tplaces\t2026-11-30\tAlex 陈\n")
+        self.ssh([["vpn-usage report", 0, report]])
+        rc, out = self.run_cli("usage", "tokyo"); self.assertEqual(rc, 0, out); row = {l.split()[0]: l for l in out.splitlines()}
+        self.assertIn("in use from 3 places, at most 2 places at once (pauses)", row["tv"]); self.assertTrue(row["old"].endswith("active, at most 1 places at once"), row["old"])
+        self.assertIn("in use from 2 places", row["pc"]); self.assertNotIn("at most", row["pc"]); self.assertIn("paused, in use from too many places", row["phone"]); self.assertIn("paused, too many devices in use at once (Alex 陈)", row["mac"])
+        rc, out = self.run_cli("limits", "tokyo"); self.assertIn("old ", out)
+        rc, out = self.run_cli("person", "tokyo"); self.assertTrue(out.splitlines()[-1].endswith("Alex 陈: tv, phone; at most 3 devices at once (pauses)"), out)
+        t = self.json_of("usage", "tokyo")["servers"][0]; d = {x["name"]: x for x in t["devices"]}
+        self.assertEqual(d["tv"]["places"], {"now": 3, "networks": ["198.51.100.0/24", "192.0.2.0/24", "2001:db8:1::/48"], "limit": 2, "action": "pause"})
+        self.assertEqual(d["pc"]["places"], {"now": 2, "networks": ["198.51.100.0/24", "192.0.2.0/24"], "limit": None, "action": None})
+        self.assertEqual(d["old"]["places"], {"now": None, "networks": [], "limit": 1, "action": "alert"}); self.assertIsNone(d["phone"]["places"])
+        self.assertEqual(d["phone"]["paused"]["reason"], "places"); self.assertEqual(t["people"][0]["places"], {"limit": 3, "action": "pause"})
+        self.assertIn("old", [x["name"] for x in self.json_of("limits", "tokyo")["servers"][0]["devices"]])
+        self.ssh([["vpn-status$", 0, "SNAPSHOT\t100\n" + report + "END\n"]])
+        rc, out = self.run_cli("live", "tokyo", "--once"); self.assertEqual(rc, 0, out)
+        self.assertIn("phone (in use from too many places)", out); self.assertIn("mac (too many devices in use at once)", out); self.assertIn("In use from several places: tv (3), pc (2)\n", out)
+
     def test_old_tools_say_so_and_other_errors_keep_their_code(self):
         self.ssh([["test -x", 0, ""], ["vpn-usage (label|person|cap|hours)", 64, OLD_HELP]])
         for a in (("label", "tokyo", "tv", "x"), ("cap", "tokyo", "tv", "--clear"), ("hours", "tokyo", "tv", "always"), ("person", "tokyo", "pause", "Al")):
@@ -4422,7 +4473,7 @@ class Devices(Calls):
         self.assertEqual(d["phone"]["cap"], {"down_kbit": 20000, "up_kbit": 500}); self.assertEqual(d["pc"]["hours"], "1-5 07:00-22:00"); self.assertIsNone(d["old"]["cap"])
         # (the last day is its own or its person's, whichever comes first, as the text says)
         self.assertEqual((d["phone"]["expires"], d["phone"]["expires_of_person"], d["tv"]["expires"], d["tv"]["expires_of_person"]), ("2026-12-01", None, "2026-12-31", "Alex 陈"))
-        self.assertEqual(t["people"], [{"name": "Alex 陈", "limit": {"daily_bytes": 2147483648, "monthly_bytes": 0, "action": "pause"}, "expires": "2026-12-31"}])
+        self.assertEqual(t["people"], [{"name": "Alex 陈", "limit": {"daily_bytes": 2147483648, "monthly_bytes": 0, "action": "pause"}, "expires": "2026-12-31", "places": None}])
         # limits: those with a limit, a pause, a last day, hours or a cap
         self.assertEqual([x["name"] for x in self.json_of("limits", "tokyo")["servers"][0]["devices"]], ["pc", "phone", "tv"])
         # more servers: each in its own entry; one that doesn't answer says so, and the exit code is 1
@@ -5795,6 +5846,20 @@ class Menus(CLI_):
             self.assertIn("$ vpn-sync ports set tokyo wireguard 51821 --no-snapshot\n", t.expect("any key goes back"))
         finally: t.close()
 
+    def test_a_limit_of_places_always_says_what_happens(self):
+        """What happens when there are more is asked and sent each time, and removing the limit is an entry of its own."""
+        self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.9")
+        os.makedirs(self.home + "/Desktop/tokyo-203.0.113.9/WireGuard"); self.put(self.home + "/Desktop/tokyo-203.0.113.9/WireGuard/phone.conf", "")
+        self.ssh([["vpn-usage", 0, "OK\n"], ["vpn-status", 0, "SNAPSHOT\t1\nPORT\topenvpn\ttcp\t443\nEND\n"]])
+        t = Term(self)
+        try:
+            t.expect("q quit"); t.keys("enter"); t.expect("q quit"); t.keys("/", "d", "e", "v", "i", "enter", "enter"); t.expect("q quit"); t.keys("enter"); t.expect("q quit")
+            t.keys("/", "p", "l", "a", "c", "e", "s", " ", "a", "t", "enter", "enter"); self.assertIn(" At most how many places, 1 to 20?\n", t.expect("esc leave it"))
+            t.keys("3", "enter"); pick = t.expect("esc leave it"); self.assertIn("  ▸ alert \n", pick); self.assertIn("    pause\n", pick); self.assertNotIn("(as it is)", pick)
+            t.keys("down", "enter"); self.assertIn("$ vpn-sync places tokyo phone 3 --action pause\n", t.expect("any key goes back"))
+            self.assertIn("vpn-usage places phone 3 --action pause", " ".join(self.log("ssh")))
+        finally: t.close()
+
     def test_history_has_what_was_typed_and_no_more(self):
         """A command that runs others inside itself is one line of the history: the one that was typed."""
         self.server("tokyo", region="ap-northeast-1")
@@ -5915,10 +5980,13 @@ class Taken(CLI_):
                 lines.add(tuple(words))
             for words in sorted(lines): self.taken(list(words), where); ran += 1
         self.assertEqual(self.refused, [], "\n" + "\n".join(self.refused)); self.assertGreater(ran, 180)
+        plan = [l.split("\t")[1] for l in out.splitlines()]
+        for cmd in ("vpn-sync places SERVER DEVICE <N> --action alert|pause", "vpn-sync places SERVER DEVICE none", "vpn-sync person SERVER places <PERSON> <N> --action alert|pause", "vpn-sync person SERVER places <PERSON> none"):
+            self.assertIn(cmd, plan)
 
     # A list of words in the app that begins like a command and isn't one by itself: why.
     NOT_BY_ITSELF = {
-        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"': "the words an older vpn-sync doesn't know",
+        '"update", "ssh-port", "rekey", "label", "person", "cap", "hours", "places", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"': "the words an older vpn-sync doesn't know",
         '"ports", "fallback"': "compared with the first words of a step", '"ports", "set"': "compared with the first words of a step",
         '"ports", "open"': "compared with the first words of a command, for a shared firewall's question",
         '"server", "install"': "compared with the first words of a command, for a shared firewall's question",

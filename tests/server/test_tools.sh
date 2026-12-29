@@ -379,6 +379,15 @@ vpn-backup create > /run/c.tgz; vpn-remove-client kept >/dev/null; echo 'remote 
 ok "another server's profile by the same name is kept" "$(cat /root/vpn-sync-backups/replaced-*/kept.ovpn | grep -c 192.0.2.9)" 1
 # Reality is here and wasn't in the backup: who is paused there follows the restored pauses
 vpn-add-client pad >/dev/null; vpn-usage pause kept >/dev/null; vpn-backup create > /run/c.tgz; vpn-usage resume kept >/dev/null
+# limits of places at once
+ok "without them a backup is still format 1" "$(tar xzOf /run/c.tgz manifest | head -1)" "format 1"
+vpn-usage places pad 2 --action pause >/dev/null; vpn-backup create > /run/pl.tgz; ok "a limit of places at once: format 2" "$(tar xzOf /run/pl.tgz manifest | head -1),$(tar tzf /run/pl.tgz | grep -c 'usage/places.tsv$')" "format 2,1"
+vpn-usage person pad Ann >/dev/null; vpn-usage person-places Ann 3 >/dev/null; vpn-usage places pad none >/dev/null; vpn-backup create > /run/pp.tgz; ok "a person's alone too" "$(tar xzOf /run/pp.tgz manifest | head -1),$(tar tzf /run/pp.tgz | grep -c 'usage/places')" "format 2,0"
+vpn-usage places pad 2 --action pause >/dev/null; vpn-backup create > /run/pl.tgz; vpn-usage places pad none >/dev/null; vpn-usage person-places Ann none >/dev/null
+printf 'pad\t99999999999\t3\t2\t1\tx\n' > /var/lib/vpn-sync/usage/places-held.tsv; vpn-backup create > /run/ph.tgz; rm -f /var/lib/vpn-sync/usage/places-held.tsv; ok "who is paused for it now isn't in a backup" "$(tar tzf /run/ph.tgz | grep -c places)" 0
+vpn-backup restore --ip 203.0.113.9 < /run/pl.tgz >/dev/null 2>&1; ok "both are back after a restore" "$?,$(vpn-usage report | grep -E '^P?PLACES' | tr '\t\n' ' +')" "0,PLACES pad 2 pause+PPLACES Ann 3 alert+"
+vpn-usage places pad none >/dev/null; vpn-usage person-places Ann none >/dev/null; vpn-usage person pad none >/dev/null
+vpn-backup create > /run/pn.tgz; ok "and without one again, format 1" "$(tar xzOf /run/pn.tgz manifest | head -1)" "format 1"; vpn-usage resume kept >/dev/null
 vpn-usage guest pad >/dev/null; vpn-usage guest-cleanup 7 >/dev/null; vpn-backup create > /run/g.tgz; vpn-usage guest pad --clear >/dev/null; vpn-usage guest-cleanup off >/dev/null
 ok "guest passes are in a backup: format 2" "$(tar xzOf /run/g.tgz manifest | head -1)" "format 2"
 vpn-backup restore --ip 203.0.113.9 < /run/g.tgz >/dev/null 2>&1; ok "and back after a restore, with their cleanup" "$?,$(cut -f1 /var/lib/vpn-sync/usage/guests.tsv),$(vpn-usage guest-cleanup status)" "0,pad,on 7"

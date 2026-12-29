@@ -58,6 +58,9 @@ Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Speed 
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Speed Cap…;No Cap	vpn-sync cap Tokyo living-room-tv --clear
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Internet Hours…;Save	vpn-sync hours Tokyo living-room-tv "1-5 07:00-22:00;6-7 08:00-23:30"
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Internet Hours…;Always On	vpn-sync hours Tokyo living-room-tv always
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Places at Once…;Save	vpn-sync places Tokyo living-room-tv 2 --action alert
+Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Places at Once…;At most;choose:3;Pause it;Save	vpn-sync places Tokyo living-room-tv 3 --action pause
+Menu after Show QR code for pixel-8|More for pixel-8;choose:Places at Once…;No Limit	vpn-sync places Tokyo pixel-8 none
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Last 24 Hours…	vpn-sync report Tokyo --raw
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Replace Keys…;Replace Keys	vpn-sync rekey Tokyo living-room-tv
 Menu after Show QR code for living-room-tv|More for living-room-tv;choose:Remove Device…;Remove	vpn-sync --remove living-room-tv Tokyo
@@ -220,6 +223,8 @@ The ports Tokyo listens on|Ports;choose:Change Ports…;Port=1194;Leave the Ligh
 # a person
 Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Edit Usage Limit…;Remove Limit	vpn-sync person Tokyo limit Alex --clear
 Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Set Last Day…;30 days;Save	vpn-sync person Tokyo expire Alex {+30d}
+Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Devices at Once…;Pause their devices;Save	vpn-sync person Tokyo places Alex 2 --action pause
+Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Devices at Once…;No Limit	vpn-sync person Tokyo places Alex none
 Add or remove several devices|More;choose:People…;Menu after Pause All|More for Alex;choose:Remove Alex…;Remove	vpn-sync person Tokyo set alex-iphone none
 Add or remove several devices|More;choose:People…;Add Person…;Name=Sam;Device;choose:guest;Add	vpn-sync person Tokyo set guest Sam
 

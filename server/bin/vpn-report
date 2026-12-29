@@ -20,6 +20,16 @@
 # Kept in /var/lib/vpn-sync/report/ for 7 days, readable by root. Of a device's address only the
 # network (a /24, or a /48 for IPv6) is kept: enough for the country and to tell networks apart. (The whole
 # address of an OpenVPN connection is in state.json while it's open, and for 15 minutes after.)
+# How many places each device is in use from at the same time is worked out from the same networks (class Places):
+#   places.json   where each device was seen in the last 30 minutes, minute by minute: networks only
+#   places.tsv    what comes of it, for vpn-usage (limits and pauses) and vpn-notify, replaced whole every minute:
+#                   AT <epoch of the look>
+#                   DEV <name> <places> <network,network|-> <fresh>
+#                   PERSON <person> <devices in use at once> <fresh>
+#                 fresh: the same from WireGuard, OpenVPN and AmneziaWG alone. A paused device stays connected on
+#                 WireGuard and OpenVPN, so there this says whether it's still in use from too many. AmneziaWG takes
+#                 it out, as Reality and the sing-box add-ons do: it isn't seen any more, and only the time counts
+# "forget" takes a device out of both. The 7 days have only a number: that it was in use from 3 places, and when.
 # A device a network blocks never reaches the server, so that can't be seen here; the apps add it.
 #
 # show prints:
@@ -43,6 +53,7 @@
 #   --hours is; one per device, the <from> it used most. Not given when the owner or a fault explains it: <from> isn't
 #   installed or has no profile for the device, its service stopped or failed in the last 24 hours or isn't running,
 #   or a tool changed it (port, Reality's site, put in or taken out: changed.tsv, see report_mark) in the last 2 days)
+#   (ISSUE <name> warn places <n>: it was in use from up to n places at once. It takes the place of shared)
 #
 # networks prints, from the last 7 days (reads only, like show):
 #   HERE <network|->      only with --at: the /24 (IPv6: /48) of IP; - if it is private or not an address
@@ -79,6 +90,18 @@ STATUS = {OVPN_UNITS[0]: ["/run/openvpn-server/status-server.log", "/var/log/ope
                           "/etc/openvpn/server/openvpn-status.log"],
           OVPN_UNITS[1]: ["/run/openvpn-server/status-server-b.log"]}
 WG_UNIT = "wg-quick@wg0.service"
+USAGE = os.environ.get("VPN_REPORT_USAGE", "/var/lib/vpn-sync/usage")          # vpn-usage's files: whose device is whose, the add-ons' counts
+RELAYED = os.environ.get("RELAY_SECOND", "/etc/vpn-sync/relay/second.tsv")     # devices that come in through another server (vpn-relay)
+# places at once (class Places). Too many false counts: raise PLACE_MARKS
+PLACE_WINDOW = 1800      # what was seen this long ago still counts
+PLACE_MARKS = 5          # a place counts with this many marks,
+PLACE_SPAN = 600         # with this long from the first to the last,
+PLACE_LAST = 600         # and the last one less than this long ago
+PLACE_LOOKS = 10         # shown: the highest of this many looks. A person's devices: the lowest of them
+PLACE_IN_USE = 3         # a person's device is in use when it was seen in one of this many looks
+PLACE_PROOF = 90         # a connection that began longer ago than this says nothing about now
+PLACE_MOST = 64          # networks kept of a device in one look (as sbcount keeps)
+PLACE_GAP = 180          # looks further apart than this aren't in a row
 PEERS = {"wg": "wireguard", "awg": "amneziawg", "awg2": "amneziawg"}          # where the state of each is -> the VPN (awg2: its stronger disguise)
 M_STARTED = "39f53479d3a045ac8e11786248231fbf"
 M_STOPPED = "9d1aaa27d60140bd96365438aad20286"
@@ -238,6 +261,194 @@ def service_units():
     return u
 
 
+def began(answer):
+    """[(epoch, address)] from Xray's statsonlineiplist, oldest first: when a connection from there last began (not when
+    it was last used), and an address stays in the list after its last connection has ended."""
+    ips = (answer or {}).get("ips")
+    return sorted((t, a) for a, t in ips.items() if isinstance(t, int)) if isinstance(ips, dict) else []
+
+
+# ---------------------------------------------------------------- places at once
+
+def place(net):
+    """The place a network is in: the first two numbers of an IPv4 address (a /16), the first two groups of an IPv6
+    one (a /32)."""
+    if ":" not in net:
+        return ".".join(net.split(".")[:2])
+    try:
+        import ipaddress
+        return ":".join(ipaddress.IPv6Address(net).exploded.split(":")[:2])
+    except (ImportError, ValueError):
+        return ":".join(net.split(":")[:2])
+
+
+def marked(seen, now):
+    """The places that get a mark in this look, from what was seen in it and before: [epoch of the look, network, ...].
+    A place gets one when it's seen together with another place, or when it's back after another was seen. A device that
+    moves from one network to the next never comes back, so it gets none. IPv4 and IPv6 apart: a device often has both."""
+    out = set()
+    for six in (False, True):
+        mine = [x for x in seen if (":" in x[1]) == six]
+        here_, last = set(place(x[1]) for x in mine if x[0] == now), {}
+        for x in mine:
+            if x[0] < now:
+                last[place(x[1])] = max(x[0], last.get(place(x[1]), 0))
+        out |= {p for p in here_ if len(here_) > 1 or (p in last and any(u > last[p] for u in last.values()))}
+    return out
+
+
+def counted(marks, now):
+    """The places a device is in use from at the same time, as their networks (each place's newest), from its marks:
+    [epoch of the look, network]. A place counts with PLACE_MARKS of them, PLACE_SPAN from the first to the last, the
+    last less than PLACE_LAST ago. Of IPv4's and IPv6's, the longer list."""
+    best = []
+    for six in (False, True):
+        looks, newest = {}, {}
+        for t, net in sorted(marks):
+            if (":" in net) == six:
+                looks.setdefault(place(net), set()).add(t)
+                newest[place(net)] = net
+        got = sorted(newest[p] for p, m in looks.items() if len(m) >= PLACE_MARKS and max(m) - min(m) >= PLACE_SPAN and now - max(m) < PLACE_LAST)
+        if len(got) > len(best):
+            best = got
+    return best
+
+
+class Places:
+    """Where each device is in use from. Only fresh proof that a device sent something counts: its data grew since the
+    last look, or a connection from there began. So a VPN that can't be asked shows nothing, and never too many."""
+    def __init__(self, now):
+        self.now, self.path = now, os.path.join(DIR, "places.json")
+        try:
+            self.s = self.sound(json.loads(read(self.path) or "{}"))
+        except (AttributeError, KeyError, TypeError, ValueError, IndexError):
+            self.s = self.sound({})
+        self.relayed = set(l.split("\t")[0] for l in read(RELAYED).splitlines())      # they all have the other server's address
+        self.here = {n: {(x[1], x[2]) for x in v if x[0] == now} for n, v in self.s["seen"].items()}          # what this look has
+
+    def sound(self, s):
+        """What's kept, without what is over. Raises when it isn't what save() writes."""
+        last = int(s.get("last", 0))
+        if last > self.now:                       # the clock was put back: nothing in it can be placed in time
+            s, last = {}, 0
+        row = 0 <= self.now - last <= PLACE_GAP   # (one look missed is still a row)
+        young = lambda t, most: 0 <= self.now - int(t) < most
+        out = {"last": last,
+               "looks": [int(t) for t in s.get("looks", [])] if row else [],                    # when the last looks were
+               # name -> [look, network, 1: on WireGuard, OpenVPN or AmneziaWG, its mark, its mark among those]
+               "seen": {n: [[int(t), str(net), int(k), int(a), int(b)] for t, net, k, a, b in v if young(t, PLACE_WINDOW)] for n, v in s.get("seen", {}).items()},
+               "bytes": {k: [int(b), int(t)] for k, (b, t) in s.get("bytes", {}).items() if young(t, PLACE_WINDOW)},      # what each had received, and when that was asked
+               "began": {k: int(t) for k, t in s.get("began", {}).items() if young(t, 2 * PLACE_PROOF)},                  # the newest beginning counted, by VPN, device and network
+               # what each look made of it: name -> [places, networks, fresh], person -> [devices, fresh]
+               "shown": {n: [[int(c), list(nets), int(f)] for c, nets, f in v] for n, v in s.get("shown", {}).items() if v} if row else {},
+               "people": {p: [[int(c), int(f)] for c, f in v] for p, v in s.get("people", {}).items() if v} if row else {},
+               "noted": {n: [int(t), int(c)] for n, (t, c) in s.get("noted", {}).items() if young(t, 3600)}}              # what the day's file was told
+        out["seen"] = {n: v for n, v in out["seen"].items() if v}
+        return out
+
+    def sight(self, name, net, stays):
+        if net == "-" or net == "::" or net.startswith("127.") or name in self.relayed:
+            return
+        got = self.here.setdefault(name, set())
+        if (net, int(stays)) not in got and len(got) < PLACE_MOST:          # (no end of them would make every look slow)
+            got.add((net, int(stays)))
+            self.s["seen"].setdefault(name, []).append([self.now, net, int(stays), 0, 0])
+
+    def grew(self, vpn, name, addr, received, key=""):
+        """How much the server has received from a device over WireGuard, OpenVPN or AmneziaWG."""
+        k = "|".join((vpn, name) + ((key,) if key else ()))
+        was = self.s["bytes"].get(k)
+        self.s["bytes"][k] = [received, self.now]
+        # (less than before: the counter began again, and what's on it is new)
+        if was and received and received != was[0] and self.now - was[1] <= PLACE_GAP:
+            self.sight(name, network(addr), True)
+
+    def began(self, vpn, name, addr, t, stays=False):
+        """A connection from there began at t. Each beginning counts once, in however many looks it's reported."""
+        net = network(addr)
+        k = "|".join((vpn, name, net))
+        if abs(self.now - t) <= PLACE_PROOF and t > self.s["began"].get(k, 0):
+            self.s["began"][k] = int(t)
+            self.sight(name, net, stays)
+
+    def look(self):
+        """What comes of it. Returns (name, places) of what's worth a line in the day's file."""
+        s, news = self.s, []
+        s["last"] = self.now
+        s["looks"] = (s["looks"] + [self.now])[-PLACE_LOOKS:]
+        for n in set(s["seen"]) | set(s["shown"]):
+            seen = s["seen"].get(n, [])
+            staying = [x for x in seen if x[2]]
+            for rows, i in ((seen, 3), (staying, 4)):
+                got = marked(rows, self.now)
+                for x in rows:
+                    if x[0] == self.now and place(x[1]) in got:
+                        x[i] = 1
+            nets = counted([x[:2] for x in seen if x[3]], self.now)
+            # (in use at all is one place)
+            s["shown"][n] = (s["shown"].get(n, []) + [[max(len(nets), 1 if seen else 0), nets if len(nets) > 1 else [],
+                                                      max(len(counted([x[:2] for x in staying if x[4]], self.now)), 1 if staying else 0)]])[-PLACE_LOOKS:]
+        s["shown"] = {n: v for n, v in s["shown"].items() if any(x[0] for x in v)}
+        since, who = s["looks"][-PLACE_IN_USE:][0], people()
+        sums = {p: [0, 0] for p in who.values()}
+        # a device that's paused has no internet, though WireGuard stays connected and its data grows: it isn't one in use.
+        # The person's own pause for places is the exception: those count, or it would end while all are still connected.
+        # (vpn-usage gives that reason only to a device that nothing else pauses)
+        off = {f[0] for f in paused_rows() if not (f[1:2] == ["places"] and f[3:4] and f[3])}
+        for n, p in who.items():
+            if n in off:
+                continue
+            recent = [x for x in s["seen"].get(n, []) if x[0] >= since]
+            if recent:
+                c, _, f = self.number(n)
+                sums[p][0] += max(1, c)
+                sums[p][1] += max(1, f) if any(x[2] for x in recent) else 0
+        s["people"] = {p: (s["people"].get(p, []) + [x])[-PLACE_LOOKS:] for p, x in sums.items()}
+        for n in s["shown"]:
+            c = self.number(n)[0]
+            if c > 1 and (n not in s["noted"] or c > s["noted"][n][1]):
+                s["noted"][n] = [self.now, c]
+                news.append((n, c))
+        return news
+
+    def number(self, name):
+        """(places, their networks, fresh): the highest of the last looks."""
+        v = self.s["shown"][name]
+        top = max(v, key=lambda x: x[0])
+        return top[0], top[1], max(x[2] for x in v)
+
+    def forget(self, name):
+        self.s["seen"].pop(name, None)
+        self.s["shown"].pop(name, None)
+        self.s["noted"].pop(name, None)
+        for k in ("bytes", "began"):
+            self.s[k] = {x: v for x, v in self.s[k].items() if x.split("|")[1] != name}
+        here_ = set(people().values())
+        self.s["people"] = {p: v for p, v in self.s["people"].items() if p in here_}
+
+    def save(self):
+        """Both files, or what was there stays: vpn-usage takes nothing from a places.tsv that's older than 3 minutes."""
+        out = ["AT\t%d" % self.s["last"]]
+        for n in sorted(self.s["shown"]):
+            c, nets, f = self.number(n)
+            out.append("\t".join(("DEV", n, str(c), ",".join(nets) or "-", str(f))))
+        for p, v in sorted(self.s["people"].items()):
+            # over a limit only when it is in all of the last looks: the lowest of them. Under it again when none is over: the highest
+            c, f = min(x[0] for x in v) if len(v) >= PLACE_LOOKS else 0, max(x[1] for x in v)
+            if c or f:
+                out.append("\t".join(("PERSON", clean(p), str(c), str(f))))
+        try:
+            write(self.path, json.dumps(self.s))
+            write(os.path.join(DIR, "places.tsv"), "\n".join(out) + "\n")
+        except OSError as e:
+            sys.stderr.write("couldn't write %s: %s\n" % (self.path, e.strerror))
+
+
+def people():
+    """device -> its person (vpn-usage's people.tsv)."""
+    return {f[0]: f[1] for f in (l.split("\t") for l in read(os.path.join(USAGE, "people.tsv")).splitlines()) if len(f) == 2 and f[1]}
+
+
 # ---------------------------------------------------------------- recording
 
 class Recorder:
@@ -252,6 +463,7 @@ class Recorder:
         self.first = not self.s.get("since")
         self.known = None
         self.out = []
+        self.places = Places(self.now)
 
     def add(self, t, *fields):
         self.out.append((int(t), "\t".join([str(int(t))] + [clean(f) for f in fields])))
@@ -294,6 +506,7 @@ class Recorder:
         if c:
             if NAME_RE.match(c.group(1)):
                 self.up(t, unit, c.group(1), src)
+                self.places.began("openvpn", c.group(1), src, t, stays=True)
             return
         key = "%s|%s|%s" % (unit, name, src)
         fl = re.search(r"floated from .* to (?:\[AF_INET6?\])?(\S+)$", text)
@@ -409,6 +622,9 @@ class Recorder:
                         and self.s["closed"].get(key, 0) < int(f[8]):
                     # connected before recording began, or its log line is gone
                     self.up(int(f[8]), unit, f[1], src)
+                # (not one the log says is over: the file can be a minute old, and the device somewhere else by now)
+                if key in self.s["ovpn"] and f[5].isdigit():
+                    self.places.grew("openvpn", f[1], src, int(f[5]), unit + f[8])
             for key in [k for k in self.s["ovpn"] if k.startswith(unit + "|")]:
                 if key not in seen and self.s["ovpn"][key]["t"] < at - 5:
                     self.down(at, key, "unknown")
@@ -456,6 +672,8 @@ class Recorder:
             if len(f) < 5 or f[0] not in names or not NAME_RE.match(names[f[0]]):
                 continue
             name, net, hs = names[f[0]], network(f[2]), int(f[4]) if f[4].isdigit() else 0
+            if len(f) > 5 and f[5].isdigit():
+                self.places.grew(kind, name, f[2], int(f[5]))
             p = state.setdefault(name, {"hs": 0, "on": False, "t": 0, "net": "-"})
             if p["on"]:
                 if hs < p["hs"]:                    # the interface was restarted: counters begin again
@@ -533,9 +751,10 @@ class Recorder:
             name = f[1] if len(f) == 3 else ""
             if not NAME_RE.match(name):
                 continue
-            ips = (self.xray("statsonlineiplist", "-email", name) or {}).get("ips")
+            ips = began(self.xray("statsonlineiplist", "-email", name))
+            for t, a in ips:
+                self.places.began("reality", name, a, t)
             # where it came from last, as it may be on two networks for a moment
-            ips = sorted((t, a) for a, t in ips.items() if isinstance(t, int)) if isinstance(ips, dict) else []
             net = network(ips[-1][1]) if ips else "-"
             p = state.setdefault(name, {"on": False, "t": 0, "net": "-", "seen": 0})
             if not p["on"]:
@@ -548,6 +767,22 @@ class Recorder:
         for name, p in state.items():
             if p.get("on") and self.now - p["seen"] > WG_WINDOW:
                 self.peer_down("reality", name, p, p["seen"] + 60, "idle")
+
+    # -- the sing-box add-ons
+
+    def addons(self):
+        """Hysteria2, Shadowsocks and TUIC, while counting is on for them: the networks new connections came from, as
+        vpnsync-count wrote them down (server/lib/sbcount.py, "places")."""
+        for path in sorted(glob.glob(os.path.join(USAGE, "sb-*.json"))):
+            aid = os.path.basename(path)[3:-5]
+            try:
+                here_ = json.loads(read(os.path.join(conf("ADDON_DIR", "/etc/vpn-sync/addons"), aid, "config.json")))["inbounds"][0]["users"]
+                names = set(u["name"] for u in here_)          # (its numbers keep a device that was removed)
+                for name, nets in json.loads(read(path)).get("places", {}).items():
+                    for net, t in nets.items() if name in names and NAME_RE.match(name) else ():
+                        self.places.began("sb-" + aid, name, net, int(t))
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                continue
 
     # -- the server and its services
 
@@ -608,11 +843,11 @@ class Recorder:
 
     def pauses(self, since):
         for e in journal(["-t", "vpn-usage"], "usage", self.s, since):
-            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused until the next month|paused: daily|paused: monthly|paused: expired|paused: hours|resumed by hand|has internet again)", e["MESSAGE"])
+            m = re.match(r"^([A-Za-z0-9_-]{1,15}) (paused by hand|paused until the next month|paused: daily|paused: monthly|paused: expired|paused: hours|paused: places(?: \(\d+ at once by the devices of )?|resumed by hand|has internet again)", e["MESSAGE"])
             if not m:
                 continue
             kind = "pause" if m.group(2).startswith("paused") else "resume"
-            why = "hand" if "hand" in m.group(2) else "overage" if "next month" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "expired" if "expired" in m.group(2) else "hours" if "hours" in m.group(2) and "paused" in m.group(2) else "period"
+            why = "hand" if "hand" in m.group(2) else "overage" if "next month" in m.group(2) else "daily" if "daily" in m.group(2) else "monthly" if "monthly" in m.group(2) else "expired" if "expired" in m.group(2) else "devices" if "by the devices" in m.group(2) else "places" if "places" in m.group(2) else "hours" if "hours" in m.group(2) and "paused" in m.group(2) else "period"
             self.add(e["t"], kind, m.group(1), why)
         for e in journal(["-k"], "kernel", self.s, since):
             m = re.search(r"out of memory: Killed process \d+ \(([^)]{1,30})\)", e["MESSAGE"], re.I)
@@ -661,8 +896,12 @@ class Recorder:
         self.wireguard(gap)
         self.amneziawg(gap)
         self.reality()
+        self.addons()
         self.services(entries)
         self.pauses(since)
+        for name, n in self.places.look():
+            self.add(self.now, "places", name, n)
+        self.places.save()
         self.save()
 
 
@@ -757,16 +996,20 @@ def joined(ss):
         flush()
     return sorted(out)
 
+def paused_rows():
+    """paused.tsv's rows: name, reason, since yyyy-mm-dd, and the person when the pause is theirs."""
+    rows = (l.split("\t") for l in read(os.environ.get("VPN_REPORT_PAUSED", "/var/lib/vpn-sync/usage/paused.tsv")).splitlines())
+    return [f for f in rows if f[0]]
+
+
 def paused_now():
-    """device -> when it was paused (epoch; 0 if that can't be told), from paused.tsv: name, reason, since yyyy-mm-dd."""
+    """device -> when it was paused (epoch; 0 if that can't be told)."""
     out = {}
-    for line in read(os.environ.get("VPN_REPORT_PAUSED", "/var/lib/vpn-sync/usage/paused.tsv")).splitlines():
-        f = line.split("\t")
-        if f[0]:
-            try:
-                out[f[0]] = int(time.mktime(time.strptime(f[2], "%Y-%m-%d"))) - 86400
-            except (IndexError, ValueError, OverflowError):
-                out[f[0]] = 0
+    for f in paused_rows():
+        try:
+            out[f[0]] = int(time.mktime(time.strptime(f[2], "%Y-%m-%d"))) - 86400
+        except (IndexError, ValueError, OverflowError):
+            out[f[0]] = 0
     return out
 
 
@@ -1078,7 +1321,11 @@ def analyse(hours):
         # one profile on two devices: it keeps being replaced from another network within minutes
         o = [s for s in ss if s[2] == "openvpn"]
         swaps = sum(1 for s, t in zip(o, o[1:]) if s[3] == "replaced" and t[4] != s[4] and s[1] - s[0] < 900)
-        if swaps >= 4:
+        # (the most in this time: what's noted is at most an hour old while it goes on)
+        most = max([int(e[3]) for e in win if e[1] == "places" and e[2] == d and len(e) > 3 and e[3].isdigit()] or [0])
+        if most > 1:
+            iss.append(("warn", "places", most))
+        elif swaps >= 4:
             iss.append(("warn", "shared", swaps))
         loops, seen = looping(ss)
         if loops >= 10:
@@ -1118,7 +1365,7 @@ def analyse(hours):
             verdict = "problem"
         elif faults >= 3 or quiet >= 6 or swaps >= 4 or loops >= 10:
             verdict = "unstable"
-        elif not ss:
+        elif not ss and most < 2:
             verdict = "unused"
         else:
             verdict = "good"
@@ -1196,6 +1443,7 @@ def issue_text(code, a, b="", c="", d=""):
         "expired": "Its OpenVPN certificate has expired; it was refused %s. It needs a new profile." % times(a),
         "cert": "Its OpenVPN certificate was refused %s." % times(a),
         "shared": "The same profile may be in use on two devices: they replaced each other %s times." % a,
+        "places": "In use from up to %s places at once. If you didn't share it, replace its keys. Otherwise give each device its own profile." % a,
         "loop": "It was stuck reconnecting: %s connections lasted under a minute, and it was back within a minute (last at %s). %s" % (
             a, time.strftime("%H:%M", time.localtime(m)),
             "Another device from the same network range stayed connected, so the cause is probably on this one." if str(c) not in ("", "0") else ""),
@@ -1207,7 +1455,7 @@ def issue_text(code, a, b="", c="", d=""):
         "resets": "OpenVPN's connection was reset %s times, by the device or on the way." % a,
         "handshake": "%s OpenVPN handshakes from this device or its network started but never finished: packets may be dropped on the way." % a,
         "server": "It was dropped %s because its VPN or the server stopped." % times(a),
-        "paused": "It was paused (%s)." % {"hand": "by hand", "daily": "daily limit", "monthly": "monthly limit", "hours": "outside internet hours", "expired": "expired", "overage": "until the next month"}.get(str(a), a),
+        "paused": "It was paused (%s)." % {"hand": "by hand", "daily": "daily limit", "monthly": "monthly limit", "hours": "outside internet hours", "expired": "expired", "overage": "until the next month", "places": "in use from too many places", "devices": "too many devices of its person in use at once"}.get(str(a), a),
         "notrecording": "Nothing has been recorded for %s." % span(n) if n else "Nothing has been recorded yet.",
         "since": "Recording began %s; the report covers less than it asks for. OpenVPN before that comes from its log." % time.strftime("%F %H:%M", time.localtime(n)),
         "svcdown": "%s isn't running (%s)." % (VPN.get(str(a), a), b),
@@ -1325,6 +1573,9 @@ def main(argv):
                 r.s[kind].pop(rest[0], None)
             if not r.first:
                 write(os.path.join(DIR, "state.json"), json.dumps(r.s))
+            if os.path.exists(r.places.path):
+                r.places.forget(rest[0])
+                r.places.save()
         return 0
     return usage()
 

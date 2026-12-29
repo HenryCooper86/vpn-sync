@@ -56,12 +56,41 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 - **标签：** 为设备起一个自己的名字。设备的真实名称和配置文件不变。
 - **限速：** 设备在 WireGuard 和 OpenVPN 上的最高下载和上传速度。
 - **上网时段：** 设备可以上网的时间，每周最多 7 段。时段之外会暂停，到时间自动恢复。**恢复**可让它上网到下一个时段开始。
+- **同时使用的地方**和**同时使用的设备：** 设备的 VPN 最多可以同时在几个地方使用，或者一个人最多可以有几台设备同时在使用，用来防止分享链接。见[下文](#同时使用的地方)。
 - **更换密钥：** 手机丢失时使用。旧配置文件、订阅地址和设置链接会立即在所有 VPN 上失效；限额、人员、标签等保留。
 - **设备丢失 — 吊销并重新签发…**（Mac 上右键点按设备；iPhone 和 iPad 上在设备的菜单里）：同样的事，一步完成，并为替换的设备生成新的订阅地址和新的设置链接。丢失的那台设备立即被切断，且无法恢复。
 - **服务：** 启动、停止或重启每种 VPN，或重启服务器。每次都会先询问。
 - **端口：** 将 OpenVPN、WireGuard 或 Reality 换到其他端口。服务器、防火墙、所有配置文件和云服务商的防火墙（Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云）会一并修改。
 - **OpenVPN 第二个端口：** 例如在 TCP 443 之外再加 UDP 1194。新的配置文件会同时列出两个端口，第一个没有响应时，客户端可以尝试第二个。旧的配置文件仍然可用。
-- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac、iPhone 和 iPad 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备用到限额的 80% 和 100%、设备到了最后一天、设备从一个 VPN 换到另一个（前一个在它所在的网络可能被封锁），以及订阅停止或其证书未能续期。设置之前保持关闭。服务器挂起或断网时无法自己说一声，所以一台服务器可以**监视**另一台（每台服务器一个勾选框，“… 停止响应时也通知我”，或 `vpn-sync alerts <server> watch <other>`）：它每分钟敲一次对方的 SSH 端口，连续 3 次没有响应时，通过自己的提醒告诉你，恢复响应时也会说。私有网络上的服务器由它所经由的那台来监视。**心跳**（`vpn-sync alerts <server> heartbeat <https address>`）让服务器每 5 分钟获取一次某个地址，适合 healthchecks.io 或 Uptime Kuma 推送监控这类在心跳停止时通知你的服务；不设置提醒也能用。`vpn-sync doctor` 会发现地址已过期的监视，以及设有提醒的服务器之间没有互相监视的情况。
+- **服务器提醒**（设置 → 提醒）：每台服务器可以自行通过 ntfy、Telegram 或 Webhook 给你发消息，Mac、iPhone 和 iPad 关机时也可以：VPN 故障或恢复、服务器重启、IP 变化、内存或磁盘超过 90%、设备用到限额的 80% 和 100%、设备到了最后一天、设备从一个 VPN 换到另一个（前一个在它所在的网络可能被封锁），以及订阅停止或其证书未能续期；还有设备同时在太多地方使用，或某人同时使用的设备太多：“pixel-8 同时在 3 个地方使用，上限是 2 个。”或“Alex 有 3 台设备同时在使用，上限是 2 台。”，被暂停时后面还有“已暂停至少一小时。”或“已暂停，最早午夜恢复。”（对人员是“这些设备已暂停……”）。每台设备或每个人每天发一次，第二次暂停持续到午夜时再发一次；延续到第二天的暂停不再重复提醒。开启了限额提醒的 Mac 应用每天也会通知一次：设备超出上限或因此被暂停时，以及某人的设备因此被暂停时。设置之前保持关闭。服务器挂起或断网时无法自己说一声，所以一台服务器可以**监视**另一台（每台服务器一个勾选框，“… 停止响应时也通知我”，或 `vpn-sync alerts <server> watch <other>`）：它每分钟敲一次对方的 SSH 端口，连续 3 次没有响应时，通过自己的提醒告诉你，恢复响应时也会说。私有网络上的服务器由它所经由的那台来监视。**心跳**（`vpn-sync alerts <server> heartbeat <https address>`）让服务器每 5 分钟获取一次某个地址，适合 healthchecks.io 或 Uptime Kuma 推送监控这类在心跳停止时通知你的服务；不设置提醒也能用。`vpn-sync doctor` 会发现地址已过期的监视，以及设有提醒的服务器之间没有互相监视的情况。
+
+### 同时使用的地方
+
+配置文件或链接一旦转给别人，拿到的人都能用。**同时使用的地方**限制一台设备的 VPN 最多可以同时在几个地方使用（1 到 20）。对人员来说，**同时使用的设备**限制他最多可以有几台设备同时在使用；一台设备同时在两个地方使用，算两台。只要连着 VPN，没有人在用的设备也算：很多 WireGuard 配置会自动保持连接。所以在其中一台设备上关掉 VPN 之前，此人的设备可能一直处于暂停状态。
+
+一个**地方**指一个网络，而不是一个地址：前两段数字相同的 IPv4 地址算一个地方，前两组相同的 IPv6 地址也算一个地方。同时有 IPv4 和 IPv6 的设备只算一次：取两者中较大的数。所以同一个路由器后面的人算一个地方，手机从 Wi-Fi 换到移动数据不会算成两个。总是来回切换的手机可能看起来像两个地方，因此默认值是 2。服务器只看实际发出的数据，要 10 到 40 分钟才能确定。设备同时在两个或更多地方使用时，它那一行和它的页面上会写明，并列出这些网络，没有设上限时也一样；24 小时报告会写明它最多同时在几个地方使用过。
+
+在哪里设置：
+
+| | 设备 | 人员 |
+|---|---|---|
+| Mac | 设备的 **…** 菜单 → **同时使用的地方…** | **人员…** → 此人的 **…** 菜单 → **同时使用的设备…** |
+| iPhone 和 iPad | 设备页面 → **名称与规则** → **同时使用的地方** | 人员页面 → **同时使用的设备…** |
+| Android、Windows、Linux | 设备页面 → **名称与规则** → **同时使用的地方** | 人员页面 → **同时使用的设备…** |
+| Android TV | 设备页面 → **管理此设备…** → **同时使用的地方** | **管理此服务器…** → **人员** → 该人员 → **同时使用的设备…** |
+| 命令 | `vpn-sync places <server> <device> [N \| none] [--action alert\|pause]` | `vpn-sync person <server> places <person> N \| none [--action alert\|pause]` |
+
+`vpn-sync places <server> <device>` 不带数字时，会说出现在的设置，以及它正在几个地方使用。不写 `--action` 时，只改数字，超出时的处理方式保持原样；新设的上限只提醒你。
+
+超出上限时，可以只提醒你（**只提醒我**，默认），或者暂停（**暂停它**；对人员是**暂停这些设备**，会暂停此人的全部设备）：
+
+- 一次暂停至少一小时。同一天的第二次最早到午夜才解除。
+- 暂停会自动解除。在 WireGuard 和 OpenVPN 上，被暂停的设备保持连接，服务器仍能看到它，所以只要它还从太多地方连着，或者此人还有太多设备开着 VPN，暂停就会继续：请在不需要的地方关掉 VPN。被暂停的设备会从 AmneziaWG、Reality 和其他附加 VPN 中移出，在那里看不到它，所以对它们只看时间。
+- 因其他原因暂停的设备（手动暂停、流量限额、最后一天、上网时段）保留原来的原因，也不计入此人同时使用的设备数。
+- 把上限提高到看到的数量、移除上限，或改成**只提醒我**，会立即解除暂停。修改上限会让当天的暂停次数重新计算。
+- **恢复**让这台设备（或此人的设备）重新上网，并且这条规则到午夜前不再管它们。
+
+设备自己的页面会说明暂停原因。这一切都由服务器自己完成，应用全部关闭时也一样；需要 1.23.0 的服务器工具。
 
 ### 访客通行证
 
@@ -210,7 +239,7 @@ vpn-sync backup tokyo ~/tokyo.vpnbackup
 vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
-- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，IPv6 是否开启，Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量是否统计，以及限额、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
+- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，IPv6 是否开启，Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量是否统计，以及限额（包括同时使用的地方和设备的上限）、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
 - **不包含：** 订阅地址（其中带有服务器的地址）、你自己的脚本、24 小时报告，以及 AdGuard Home 的统计和查询日志。它会列出你原来用过哪些，方便重新设置。
 - **口令**不会保存在服务器或文件中（如果在“设置”里使用，Mac 的钥匙串中有一份），没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
 - **恢复**需要一台已添加到 VPN Sync 的服务器。它会在相同端口上安装相同的 VPN，放回密钥和设备，并把新 IP 写入每个配置文件。如果有 VPN 无法启动，服务器会恢复原状。
@@ -489,8 +518,10 @@ vpn-sync alerts <server> watch <other server> | unwatch <other server>   tells w
 vpn-sync alerts <server> heartbeat [<https address>] | heartbeat off      fetched every 5 minutes
 vpn-sync label <server> <device> <text> | --clear         the name shown for it
 vpn-sync person <server> list | set | limit | expire | pause | resume …
+vpn-sync person <server> places <person> N | none [--action alert|pause]    此人最多几台设备同时在使用
 vpn-sync cap <server> <device> --down 20 --up 5 | --clear    Mbit/s
 vpn-sync hours <server> <device> "1-5 07:00-22:00" | always  when it has internet
+vpn-sync places <server> <device> [N | none] [--action alert|pause]    最多同时在几个地方使用（1 到 20）
 vpn-sync rekey <server> <device>           new keys on every VPN, settings kept
 vpn-sync networks <server>                 what worked on each network, 7 days
 vpn-sync split <server> <device>           profiles with Chinese addresses direct
@@ -575,7 +606,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 - **`--json`** 与 `server list`、`usage`、`limits`、`online`、`ports`、`doctor`、`version` 和 `update <server> status` 一起使用时，会在标准输出打印一个 JSON 文档，供脚本使用：名称用 snake_case，大小以字节为单位，时间用纪元秒，未知的内容为 `null`。消息和进度输出到 stderr，退出码与不加该选项时相同：有多台服务器时，没有响应的那台在原位显示为 `{"name", "error"}`，退出码为 1。
   - `server list`：`{"servers": [{name, host, last_ip, user, jump, provider, provider_id}]}`：`provider` 是
     `lightsail`、`hetzner`、`digitalocean`、`vultr` 或 `null`
-  - `usage`：`{"servers": [{name, at, day, devices, people, uncounted}]}`，`at` 是报告的时间，`day` 是服务器的日期。设备是 `{name, label, person, today_down_bytes, today_up_bytes, month_down_bytes, month_up_bytes, limit, paused, expires, expires_of_person, hours, cap}`：`limit` 是 `{daily_bytes, monthly_bytes, action}`（0：没有），`paused` 是 `{reason, since, person}`，`cap` 是 `{down_kbit, up_kbit}`，`expires` 是它的最后一天或其所属人员的最后一天，以先到者为准（此时 `expires_of_person` 说明是谁的）。人员是 `{name, limit, expires}`；`uncounted` 列出流量不在数字中的 VPN。`limits` 相同，只包含有限额、暂停、最后一天、上网时段或限速的设备。
+  - `usage`：`{"servers": [{name, at, day, devices, people, uncounted}]}`，`at` 是报告的时间，`day` 是服务器的日期。设备是 `{name, label, person, today_down_bytes, today_up_bytes, month_down_bytes, month_up_bytes, limit, paused, expires, expires_of_person, hours, cap, places}`：`limit` 是 `{daily_bytes, monthly_bytes, action}`（0：没有），`paused` 是 `{reason, since, person}`，`cap` 是 `{down_kbit, up_kbit}`，`expires` 是它的最后一天或其所属人员的最后一天，以先到者为准（此时 `expires_of_person` 说明是谁的）。`places` 是 `{now, networks, limit, action}`：正在几个地方使用（两个或更多时才有，否则为 `null` 和 `[]`），以及它的上限（`null`：没有）；两者都没有时，整个 `places` 是 `null`。人员是 `{name, limit, expires, places}`，其中 `places` 是 `{limit, action}` 或 `null`；`uncounted` 列出流量不在数字中的 VPN。`limits` 相同，只包含有限额、暂停、最后一天、上网时段、限速或地点数上限的设备。
   - `online`：`{online, paused, servers: [{name, online, paused}]}`
   - `ports`：`{"servers": [{name, listens, devices}]}`：`listens` 是 `{vpn, proto, from, to}`（单个端口：两者相同），`devices` 是当前已连接设备的 `{name, vpn, from_ip, from_port}`。
   - `doctor`：`{ok, problems, sections: [{name, checks: [{status, text}]}]}`：`status` 是 `ok`、`problem`（标有 `!!` 的行）或 `note`（`--`）；第一个部分是这台 Mac，其余是服务器。
@@ -636,6 +667,7 @@ cd vpn-sync
 | 设备的二维码、链接和文件 | 设备卡片 | *设备* → 它的配置文件、链接和二维码 | `vpn-sync show` |
 | 限额、最后一天、上网时段、限速、暂停 | 设备的设置 | *设备* | `limit`、`expire`、`hours`、`cap`、`pause` |
 | 人员 | **人员…** | *服务器* → 人员 | `vpn-sync person` |
+| 同时使用的地方，以及某人同时使用的设备 | 设备的 **…** 菜单 → **同时使用的地方…**；**人员…** → 此人的 **…** 菜单 → **同时使用的设备…** | *设备* → 同时使用的地点数…；*服务器* → 某人同时使用的设备数… | `vpn-sync places`、`vpn-sync person … places` |
 | 连接报告，最长 7 天 | **24 小时报告…**，可选 24 小时、3 天或 7 天 | *服务器* → 报告 | `vpn-sync report --hours N` |
 | 端口和云服务商的防火墙 | **端口** → 更改端口…、在 Lightsail（Hetzner、DigitalOcean、Vultr）防火墙中放行这些端口 | *服务器* → 端口 | `vpn-sync ports` |
 | 动态 DNS：随 IP 变化的域名 | **管理服务器**（服务器名称旁边的按钮） → 编辑… → 动态 DNS | *服务器* → 动态 DNS | `vpn-sync ddns` |
@@ -734,6 +766,15 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 ## 需要知道的限制
 
 - **用量和限额**统计 OpenVPN、WireGuard、Reality 和 AmneziaWG 的流量。Hysteria2、Shadowsocks 和 TUIC 在为服务器开启统计后计算（**+** 中的 **统计流量**），它们重启时每个打开的连接会漏掉最后一秒。你自己脚本安装的 VPN 不计算在内。设置限额的窗口会列出服务器上没有统计的 VPN。Xray 重启时（添加或删除设备、暂停），Reality 上最多一分钟的流量不会计入。暂停（手动、达到限额或过了最后一天）也会把设备从 Reality 和附加 VPN 中移出，这会让它们重启。这时所有使用 Reality 的设备会中断约 6 秒，正在进行的下载也会断开：Xray 启动时要先查看它的伪装网站。添加或删除设备时也一样。Reality 上的设备无法访问任何主机的 29810 到 29899 端口：统计程序在那里与 sing-box 通信。你自己的脚本安装的 VPN 不受影响；要切断它，请删除该设备。
+- **同时使用的地方**可能漏掉分享，也可能（较少见）在没有分享时认为有：
+  - 同一个路由器后面的人，或者使用同一服务商相近地址的人，算一个地方。
+  - 拿到配置文件但没有在用的人看不到。
+  - WireGuard 和 AmneziaWG 每台设备只记一个地址：用得很少的第二个人可能被漏掉，三个人可能看起来像两个。
+  - 服务商如果让手机在相距很远的地址段之间切换，它可能看起来像两个地方。
+  - Hysteria2、Shadowsocks 和 TUIC 需要开启**统计流量**。你自己脚本安装的 VPN，以及经另一台服务器进来的设备（**两台服务器串联**），不计算在内。
+  - 暂停会把设备从 Reality 和附加 VPN 中移出，这会让它们重启：上面的所有人都会重新连接。
+
+  已经因别的原因暂停的设备，不计入此人的设备数。服务器只用模拟环境和测试客户端试过，没有在真实运营商网络上对真实的分享试过：请先用**只提醒我**。
 - **限速**只适用于 WireGuard 和 OpenVPN。**AmneziaWG** 不限速，也不经 AdGuard Home 过滤；暂停对它有效。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销，并立即停用它的订阅地址。如果它正通过 OpenVPN 连接，OpenVPN 会重启几秒以立即切断它；其他设备会自动重连。
 - **原有的内容保持不变：** 不是由 VPN Sync 安装的 Xray 或 AdGuard Home，以及同一文件夹中其他服务器的配置文件，都不会改动。

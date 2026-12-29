@@ -126,6 +126,20 @@ struct ReportSheet: View {
     // MARK: one device
 
     @ViewBuilder private func deviceBody(_ d: DeviceReport, _ r: ConnectionReport) -> some View {
+        if let inUse = m.usageByServer[target.server]?.inUse[d.name] {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(inUse.label).font(.headline).foregroundStyle(.orange)
+                ForEach(inUse.networks, id: \.self) { n in
+                    HStack(spacing: 8) {
+                        if let cc = GeoDB.shared.country(n) { Text(flagEmoji(cc)).help(countryName(cc)) }
+                        Text(verbatim: n).monospacedDigit()
+                        Spacer()
+                    }
+                    .font(.callout)
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading).glassPanel(16)
+        }
         let mine = blocked.filter { d.vpns.isEmpty || d.vpns.contains($0.vpn) }
         VStack(alignment: .leading, spacing: 8) {
             ReportTimeline(segments: d.segments, blocked: mine, from: r.from, to: r.now, height: 22)

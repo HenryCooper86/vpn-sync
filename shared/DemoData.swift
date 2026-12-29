@@ -52,6 +52,10 @@ enum DemoData {
 
     static func server(_ name: String) -> Server? { servers.first { $0.name == name } }
 
+    /// The device that's in use from several places, and their networks (of the GeoIP test addresses).
+    static let placesDevice = "pixel-8"
+    static let placesNetworks = ["216.160.83.0", "89.160.20.0", "81.2.69.0"]
+
     /// Counters start at midnight (UTC), so they only reset once a day.
     private static func origin(_ t: Double) -> Double { floor(t / 86_400) * 86_400 }
 
@@ -184,7 +188,12 @@ enum DemoData {
             // two of them belong to one person, with a limit together; one has a label, a cap and hours
             let a = s.devices[0].name, b = s.devices[1].name, c = s.devices[3].name
             out += ["PERSON\t\(a)\tAlex", "PERSON\t\(b)\tAlex", "PLIMIT\tAlex\t0\t\(107_374_182_400)\talert",
-                    "LABEL\t\(c)\tLiving room", "CAP\t\(c)\t20000\t5000", "HOURS\t\(c)\t1-5 07:00-22:00;6-7 08:00-23:30"]
+                    "LABEL\t\(c)\tLiving room", "CAP\t\(c)\t20000\t5000", "HOURS\t\(c)\t1-5 07:00-22:00;6-7 08:00-23:30",
+                    "PPLACES\tAlex\t2\talert"]
+            // one is in use from three places, within a limit that would pause it at a fourth
+            if let d = s.devices.first(where: { $0.name == placesDevice }) {
+                out += ["PLACES\t\(d.name)\t3\tpause", "INUSE\t\(d.name)\t3\t\(placesNetworks.joined(separator: ","))"]
+            }
         }
         // today by the hour, quiet at night and busiest in the evening (Traffic by hour)
         let hourNow = Calendar.current.component(.hour, from: now)
@@ -216,6 +225,7 @@ enum DemoData {
                         (936, 1_120, "timeout"), (1_123, 1_440, "open")]
                 verdict = "unstable"; networks = 3
                 issues = ["warn\tinterrupted\t4", "warn\ttimeouts\t4", "info\tserver\t1"]
+                if d.name == placesDevice { issues.append("warn\tplaces\t3") }
             case (6, "WireGuard"): segs = i % 2 == 0 ? [(0, 1_440, "open")] : [(0, 488, "quiet"), (521, 1_440, "open")]; networks = 2 - i % 2
             case (6, _): segs = [(0, 640, "server"), (641, 1_440, "open")]; issues = ["info\tserver\t1"]
             default: segs = [(0, 95, "quiet"), (610, 702, "quiet"), (1_090, 1_440, online(d, at: Double(t)) ? "open" : "quiet")]

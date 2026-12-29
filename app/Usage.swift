@@ -157,6 +157,27 @@ extension Model {
                 Notifier.shared.postInfo(id: "\(s)/usage/\(id)/\(period)", title: title, subtitle: s, body: body, sound: level == 100, cooldown: 3600)
             }
         }
+        // places at once, once a day for each device or person: over its limit, or paused for it. The report doesn't say
+        // how many of a person's devices are in use, so for a person only a pause is told here (vpn-notify tells both)
+        func once(_ id: String) -> Bool {
+            let key = "\(s)/\(id)/\(u.day)/places"
+            guard !sent.contains(key) else { return false }
+            sent.append(key); changed = true
+            return limitAlerts
+        }
+        for (device, lim) in u.places {
+            let n = u.inUse[device]?.count ?? 0
+            let paused = u.paused[device].map { $0.reason == "places" && $0.person == nil } ?? false
+            guard n > lim.max || paused, once(device) else { continue }
+            let name = deviceTitle(device, server: s)
+            var body = n > lim.max ? String(localized: "\(name) is in use from \(n) places at once. Its limit is \(lim.max).") : ""
+            if paused { body = body.isEmpty ? String(localized: "It's paused for now.") : sentences(body, String(localized: "It's paused for now.")) }
+            Notifier.shared.postInfo(id: "\(s)/places/\(device)", title: String(localized: "\(name) is in use from too many places"), subtitle: s, body: body, sound: paused, cooldown: 3600)
+        }
+        for p in Set(u.paused.values.filter { $0.reason == "places" }.compactMap(\.person)) where once("@\(p)") {
+            let body = u.paused.values.first { $0.reason == "places" && $0.person == p }?.label ?? ""
+            Notifier.shared.postInfo(id: "\(s)/places/@\(p)", title: String(localized: "\(p)'s devices: too many in use at once"), subtitle: s, body: body, sound: true, cooldown: 3600)
+        }
         if changed {
             if sent.count > 300 { sent.removeFirst(sent.count - 300) }
             UserDefaults.standard.set(sent, forKey: Self.alertKey)
@@ -331,13 +352,15 @@ struct LimitTarget: Identifiable {
     let device: String
     var lastDay = false           // the sheet for its last day instead of its data limit
     var person = false            // "device" is a person: their devices together
-    var id: String { "\(server)/\(device)/\(lastDay)/\(person)" }
+    var places = false            // a person's sheet for how many devices at once
+    var id: String { "\(server)/\(device)/\(lastDay)/\(person)/\(places)" }
 }
 
 struct LimitSheet: View {
     let target: LimitTarget
     var body: some View {
-        if target.lastDay { LastDaySheet(target: target) } else { DataLimitSheet(target: target) }
+        if target.places { PlacesSheet(server: target.server, device: target.device, person: true) }
+        else if target.lastDay { LastDaySheet(target: target) } else { DataLimitSheet(target: target) }
     }
 }
 

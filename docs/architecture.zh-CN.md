@@ -143,7 +143,7 @@ UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 
 | 单元 | 何时 | 做什么 |
 |---|---|---|
-| `vpn-usage.timer` | 每分钟 | `vpn-usage collect`（统计、执行限额、暂停和上网时段），然后 `vpn-report collect`（连接和掉线），再 `vpn-notify check`（提醒） |
+| `vpn-usage.timer` | 每分钟 | `vpn-usage collect`（统计、执行限额、暂停和上网时段），然后 `vpn-report collect`（连接和掉线，以及每台设备正在几个地方使用），再 `vpn-notify check`（提醒） |
 | `vpn-endpoint-sync.timer` | 每 15 分钟 | 服务器的公网 IP 变化时重写配置文件里的地址，并更新动态 DNS |
 | `vpn-upkeep.timer` | 每天 | `vpn-update check`：Xray 和 sing-box 是不是最新，有没有待装的安全更新或待重启。不做任何更改 |
 | `vpnsync-sub.service` | 一直运行，订阅开启时 | 订阅和页面的 HTTPS 文件服务器 |
@@ -172,8 +172,9 @@ flowchart LR
 ```
 
 - 统计数据在 `/var/lib/vpn-sync/usage/`：每天一个文件（`day-YYYY-MM-DD.tsv`），每小时一个，每台设备每小时一个，另有 `seen.tsv`（设备上次用的是哪种 VPN，从什么时候开始）。小时文件 2 天后删除，日文件 400 天后删除。`vpn-usage history` 把日文件加总：每一天，以及每台设备的每个月。应用据此算出趋势（`UsageHistory`），Swift、Kotlin 和命令三处算法相同（`tests/parity/history.txt`）。
-- 限额按天或按月，按设备或按人员（其所有设备之和），超过时提醒或暂停。最后一天、上网时段（最多 7 条规则，按所有者的时区）和手动暂停的工作方式相同。每次运行都重新计算，顺序是：手动暂停、最后一天、限额、上网时段。
-- 暂停不会吊销任何东西：设备的 VPN 地址会被放进 `VPNSYNC-BLOCK` 链丢弃，这条链在 `FORWARD` 中排第一，IPv4 和 IPv6 都是如此。在 Reality 和 sing-box 附加组件上，设备会从运行中的配置里移除，直到恢复。
+- 限额按天或按月，按设备或按人员（其所有设备之和），超过时提醒或暂停。最后一天、上网时段（最多 7 条规则，按所有者的时区）和手动暂停的工作方式相同。每次运行都重新计算，顺序是：手动暂停、最后一天、限额、上网时段、同时使用的地方。
+- 同时使用的地方：`vpn-report collect` 把最近 30 分钟里看到每台设备的情况（只有网络）记在 `/var/lib/vpn-sync/report/places.json`，并每分钟用计数结果替换旁边的 `places.tsv`。下一分钟的 `vpn-usage collect` 把它和上限（`/var/lib/vpn-sync/usage/` 中的 `places.tsv` 和 `pplaces.tsv`）比较，进行中的暂停记在 `places-held.tsv`，超出上限的记在 `places-over.tsv`（`vpn-notify` 读它）。超过 3 分钟的旧计数不会暂停任何人。Reality 的时间来自 Xray 的在线列表，附加组件的网络来自 `vpnsync-count`。
+- 暂停不会吊销任何东西：设备的 VPN 地址会被放进 `VPNSYNC-BLOCK` 链丢弃，这条链在 `FORWARD` 中排第一，IPv4 和 IPv6 都是如此。在 Reality、AmneziaWG 和 sing-box 附加组件上，设备会从运行中的配置里移除，直到恢复。
 - 限速是 WireGuard 和 OpenVPN 上的 `tc` policer。
 - `vpn-notify` 通过 ntfy、Telegram 或 Webhook 发送提醒：VPN 故障或恢复、重启、新 IP、内存或磁盘超过 90%、暂停、最后一天临近、证书或动态 DNS 问题、被监视的服务器停止响应。发送失败的会重试一天。一台服务器可以监视其他服务器（`vpn-notify watch`），也可以发送心跳。
 

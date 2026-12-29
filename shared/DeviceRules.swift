@@ -76,3 +76,25 @@ enum ServerText {
         return t
     }
 }
+
+/// How many places at once a device may be in use from, or how many of a person's devices at once (vpn-usage places /
+/// person-places). A place is a network, so people behind one router are one.
+struct PlacesLimit: Equatable {
+    static let most = 20
+    var max: Int
+    var pauses = false            // false: tell only
+
+    /// "At most 2, pauses"
+    var summary: String {
+        pauses ? String(localized: "At most \(max), pauses") : String(localized: "At most \(max), tells you")
+    }
+}
+
+/// From how many places a device is in use now (two or more), and their networks (/24 or /48).
+struct InUse: Equatable {
+    var count: Int
+    var networks: [String]
+
+    /// "In use from 3 places"
+    var label: String { String(localized: "In use from \(count) places") }
+}
