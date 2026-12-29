@@ -180,6 +180,11 @@ case "sub":
         for line in DemoData.sites((try? String(contentsOfFile: kept, encoding: .utf8)) ?? "") { say(line) }
         break
     }
+    // (turned off or on again: remembered, as the server would)
+    let off = securedMark("sub-off-" + s)
+    if args[2] == "off" { FileManager.default.createFile(atPath: off, contents: nil) }
+    else if args[2] == "on" { try? FileManager.default.removeItem(atPath: off) }
+    if FileManager.default.fileExists(atPath: off), args[2] == "status" { say("SUB\toff"); break }
     for line in DemoData.subscription(args[2], args.count > 3 ? args[3] : "", server: s) { say(line) }
 case "alerts":
     // (on, watching Oregon, and sending a heartbeat from when one was set; the other commands only answer)
@@ -202,6 +207,7 @@ case "addon":
                   "CATALOG\tfail2ban\tservice\t0\t\tfail2ban\tBans addresses that keep failing SSH logins for 10 minutes.",
                   "CATALOG\thysteria2\tvpn\t1\tudp 8444\tHysteria2\tQUIC with obfuscation, fast on long or lossy connections.",
                   "CATALOG\tnetdata\tservice\t0\t\tNetdata\tDetailed live charts of CPU, memory, disk, network and services.",
+                  "CATALOG\tpocketid\tservice\t\(FileManager.default.fileExists(atPath: securedMark("pocketid-" + args[1])) ? 1 : 0)\ttcp 8449\tPocket ID\tSign in to your own apps with a passkey instead of a password (OpenID Connect). Needs dynamic DNS, and TCP 80 for its certificate. Uses about 70 MB of memory.",
                   "CATALOG\tshadowsocks\tvpn\t0\ttcp 8388 udp 8388\tShadowsocks 2022\tLight and widely supported; the 2022 edition resists replay and probing.",
                   "CATALOG\tswap\tservice\t0\t\tSwap file\t1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.",
                   "CATALOG\ttuic\tvpn\t0\tudp 8445\tTUIC v5\tQUIC with BBR congestion control, low latency."] { say(l) }
@@ -218,8 +224,13 @@ case "addon":
             for l in ["COUNT\t\(on ? "on" : "off")", "COUNTER\t\(on ? "active\t19300000" : "none\t0")",
                       "COUNTED\thysteria2\t\(on ? "yes\t\(Int(Date().timeIntervalSince1970) - 86400)" : "no\t0")\t0\t0"] { say(l) }
         }
+    } else if args.count > 3 && args[2] == "install" && args[3] == "pocketid" {
+        // (kept, so the catalog then says it's there and its sign-in link can be shown)
+        FileManager.default.createFile(atPath: securedMark("pocketid-" + args[1]), contents: nil); say("INSTALLED=pocketid")
+    } else if args.count > 3 && args[2] == "uninstall" && args[3] == "pocketid" {
+        try? FileManager.default.removeItem(atPath: securedMark("pocketid-" + args[1]))
     } else if args.count > 3 && args[2] == "info" {
-        for l in ["PANEL=http://10.7.0.1", "USER=admin", "PASSWORD=demo-password", "NOTE=Open the panel while connected to this server's VPN."] { say(l) }
+        for l in DemoData.serviceInfo(args[3] == "pocketid" ? "pocketid" : "adguard", server: args[1]) { say(l) }
     }
 case "aws":
     if server(after: 1) == "allowance" {

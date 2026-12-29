@@ -288,6 +288,17 @@ enum DemoData {
         return ways.map { "TWO\t\($0[0])\t\($0[1])\tok\t\($0[0] == new ? 0 : now - 40)" }
             + exits.enumerated().map { "RELAY\t\(51841 + $0)\t\(self.server($1)?.ip ?? "198.51.100.1")\t51820\t\($1)" } + ways.map { "FIRST\t\($0[0])\t\($0[1])" }
     }
+    /// vpn-addon info's answers for the services with a panel. Pocket ID's admin has no passkey yet.
+    static func serviceInfo(_ id: String, server: String) -> [String] {
+        switch id {
+        case "adguard": return ["PANEL=http://10.7.0.1", "USER=admin", "PASSWORD=demo-password", "NOTE=Open the panel while connected to this server's VPN."]
+        case "pocketid":
+            let name = server.lowercased() + ".duckdns.org"
+            return ["PANEL=https://\(name):8449", "SIGNIN=https://\(name):8449/lc/demoSignInLink",
+                    "NOTE=Open the sign-in link and add a passkey within 10 minutes. It signs you in as admin, works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown."]
+        default: return []
+        }
+    }
     /// vpn-sub's answers: subscriptions are on, and every device has an address.
     static func subscription(_ what: String, _ device: String, server: String) -> [String] {
         let ip = DemoData.server(server)?.ip ?? "198.51.100.1"

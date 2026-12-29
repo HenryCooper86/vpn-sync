@@ -229,10 +229,81 @@ enum AddonText {
         case "fail2ban": String(localized: "Bans addresses that keep failing SSH logins for 10 minutes. VPN Sync's own connections use keys and aren't affected.")
         case "hysteria2": String(localized: "QUIC with obfuscation, fast on long or lossy connections. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
         case "netdata": String(localized: "Detailed live charts of CPU, memory, disk, network and services. The dashboard opens only through the VPN. Uses 100-200 MB of memory.")
+        case "pocketid": String(localized: "Sign in to your own apps with a passkey instead of a password (OpenID Connect). Needs dynamic DNS, and TCP 80 for its certificate. Uses about 70 MB of memory.")
         case "shadowsocks": String(localized: "Light and widely supported; the 2022 edition resists replay and probing. A link per device for Shadowrocket, Streisand, V2Box or Outline-style apps.")
         case "swap": String(localized: "1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.")
         case "tuic": String(localized: "QUIC with BBR congestion control, low latency. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
         default: given
         }
+    }
+
+    /// A NOTE= line of vpn-addon info. The names in it (the admin, the addresses) are the server's.
+    static func note(_ given: String) -> String {
+        switch given {
+        case "Open the panel while connected to this server's VPN.": return String(localized: "Open the panel while connected to this server's VPN.")
+        case "Open the dashboard while connected to this server's VPN.": return String(localized: "Open the dashboard while connected to this server's VPN.")
+        case "Pocket ID isn't running.": return String(localized: "Pocket ID isn't running.")
+        default: break
+        }
+        if let m = given.wholeMatch(of: #/Open the sign-in link and add a passkey within 10 minutes\. It signs you in as (.+?), works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown\./#) {
+            return String(localized: "Open the sign-in link and add a passkey within 10 minutes. It signs you in as \(String(m.1)), works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown.")
+        }
+        if let m = given.wholeMatch(of: #/Dynamic DNS is off\. Pocket ID and its passkeys work only while (\S+) still leads to this server: turn dynamic DNS on again with that name\./#) {
+            return String(localized: "Dynamic DNS is off. Pocket ID and its passkeys work only while \(String(m.1)) still leads to this server: turn dynamic DNS on again with that name.")
+        }
+        if let m = given.wholeMatch(of: #/Pocket ID moves to (\S+) once there is a certificate for it\. The passkeys made for (\S+) stop working then\./#) {
+            return String(localized: "Pocket ID moves to \(String(m.1)) once there is a certificate for it. The passkeys made for \(String(m.2)) stop working then.")
+        }
+        return given
+    }
+
+    /// Why the server didn't install Pocket ID, from what vpn-sync printed: the server's own sentence, in the app's
+    /// language when it's one of the known ones. nil: vpn-addon didn't get to refuse (no connection, say).
+    static func pocketIDRefusal(_ out: String) -> String? {
+        let said = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("server: ") }.map { String($0.dropFirst("server: ".count)) }
+        guard let end = said.last(where: { $0.hasPrefix("vpn-addon: ") }) else { return nil }
+        let why = said.last { !$0.hasPrefix("vpn-addon: ") } ?? String(end.dropFirst("vpn-addon: ".count))
+        if why.hasPrefix("Pocket ID needs dynamic DNS on this server first") {
+            return String(localized: "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one")
+        }
+        if why.hasPrefix("AdGuard Home's panel has TCP 80") {
+            return String(localized: "AdGuard Home's panel has TCP 80, which the certificate checks need: remove AdGuard Home and install it again after this (its panel then uses 3001)")
+        }
+        if let m = why.wholeMatch(of: #/Let's Encrypt didn't give a certificate for (\S+) \(is TCP 80 open\?\)/#) {
+            return String(localized: "Let's Encrypt didn't give a certificate for \(String(m.1)) (is TCP 80 open?)")
+        }
+        return why
+    }
+}
+
+/// What vpn-addon info says about a service with a panel (Pocket ID, AdGuard Home, Netdata). The sign-in link and the
+/// password are secrets: asked for when they're shown, and kept nowhere.
+struct ServiceInfo: Equatable {
+    var panel: String?
+    /// Pocket ID's one-time link, which signs its admin in; only while the admin has no passkey.
+    var signIn: String?
+    var user: String?, password: String?
+    var note: String?
+
+    /// The add-ons that have something to show.
+    static let shown: Set<String> = ["adguard", "netdata", "pocketid"]
+
+    static func parse(_ out: String) -> ServiceInfo {
+        var i = ServiceInfo()
+        for line in out.split(separator: "\n") {
+            guard let eq = line.firstIndex(of: "=") else { continue }
+            let value = String(line[line.index(after: eq)...]).trimmingCharacters(in: .whitespaces)
+            guard !value.isEmpty else { continue }
+            switch line[..<eq] {
+            case "PANEL": if value.hasPrefix("https://") || value.hasPrefix("http://") { i.panel = value }
+            case "SIGNIN": if value.hasPrefix("https://") { i.signIn = value }
+            case "USER": i.user = value
+            case "PASSWORD": i.password = value
+            case "NOTE": i.note = AddonText.note(value)
+            default: break
+            }
+        }
+        return i
     }
 }
