@@ -37,6 +37,8 @@ struct TunnelFailed: Error, Equatable {
     let why: Why
     /// What was there before is as it was: a tunnel that was up is still up.
     var kept = false
+    /// The system has this profile now, in place of the one before, though it isn't up. With rules (`ruled`) it goes on trying.
+    var handed = false
 }
 
 /// How far the connection is, as the apps show it.
@@ -131,10 +133,19 @@ final class TunnelEngine {
         }
         s.onDemand = []
         let start = try handOver(profile, s)
-        // (the block is in there: it's set before the start)
-        try await save(s)
-        do { try system.start(start) } catch { throw TunnelFailed(why: Self.why(error)) }
-        try await started()
+        do {
+            // (the block is in there: it's set before the start)
+            try await save(s)
+            do { try system.start(start) } catch { throw TunnelFailed(why: Self.why(error)) }
+            try await started()
+        } catch {
+            var f = error as? TunnelFailed ?? TunnelFailed(why: .other)
+            f.handed = true
+            // (what may work later, a rule tries again)
+            s.onDemand = options.onDemand
+            if f.why == .noName || f.why == .other, !s.onDemand.isEmpty { try? await save(s) }
+            throw f
+        }
         if !options.onDemand.isEmpty { try await saveRules(options.onDemand, s) }
     }
 
@@ -208,7 +219,7 @@ final class TunnelEngine {
             }
             await pause(Self.look); waited += Self.look
         }
-        system.stop()
+        try? await end()
         throw TunnelFailed(why: .other)
     }
 

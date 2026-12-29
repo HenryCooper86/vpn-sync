@@ -69,7 +69,7 @@ enum LinkNote: Equatable {
     /// Disconnect didn't happen.
     case stillUp
     /// It didn't come up, and a rule keeps trying.
-    case awayWaiting
+    case awayWaiting, waiting
     /// It's up, but what was chosen about connecting by itself couldn't be saved.
     case rulesNotSaved
 
@@ -325,7 +325,7 @@ final class ThisDevice: ObservableObject {
         do { try await tunnel.up(conf, options: options) }
         catch {
             let f = error as? TunnelFailed ?? TunnelFailed(why: .other)
-            guard f.why == .rules else { return await gaveUp(p, LinkNote(f), kept: f.kept, ruled: !rules.isEmpty) }
+            guard f.why == .rules else { return await gaveUp(p, LinkNote(f), kept: f.kept, waits: f.handed && tunnel.ruled) }
             if due(p) { note = .rulesNotSaved }
         }
         holding(p)
@@ -355,17 +355,17 @@ final class ThisDevice: ObservableObject {
     }
 
     /// Off, and why; not when something else is wanted by now.
-    private func gaveUp(_ p: LinkEntry, _ why: LinkNote, kept: Bool, ruled: Bool = false) async {
+    private func gaveUp(_ p: LinkEntry, _ why: LinkNote, kept: Bool, waits: Bool = false) async {
         guard due(p) else { return }
         // what was up stays, and so does a block that holds, until Disconnect
         if tunnel.isUp, kept || tunnel.blocked {
             keep(running.flatMap { profiles.contains($0) ? $0 : nil } ?? p, why)
             return
         }
-        // (on a Wi-Fi you trust the system takes it down again at once: the rules stay, and connect elsewhere)
-        if why == .failed, away, ruled {
-            holding(p); setArmed(true)
-            wanted = nil; state = .off; since = nil; stats = nil; note = .awayWaiting; blocks = false
+        // (the system has the rules and goes on trying: on another network, or when there is one)
+        if waits {
+            holding(p); setArmed(true); upWith = nil
+            wanted = nil; state = .off; since = nil; stats = nil; note = away ? .awayWaiting : .waiting; blocks = false
             went(false)
             return
         }
@@ -663,6 +663,7 @@ final class ThisDevice: ObservableObject {
         case .missing: return String(localized: "This copy of VPN Sync has no part that connects.")
         case .stillUp: return Self.stillUpText
         case .rulesNotSaved: return String(localized: "It's connected, but what you chose about connecting by itself couldn't be saved. Disconnect, then connect again.")
+        case .waiting: return String(localized: "It didn't connect just now. The system keeps trying.")
         case .awayWaiting: return String(localized: "It didn't connect just now. On a Wi-Fi you trust it stays off; elsewhere the system keeps trying.")
         }
     }

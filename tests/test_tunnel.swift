@@ -364,6 +364,19 @@ func states() {
         _ = await failure { try await e.up(good, options: TunnelOptions(onDemand: always)) }
         check("rules that can't be saved: it's up all the same", [m.did() == ["hand over", "save", "start"], e.isUp, m.kept?.onDemand.isEmpty == true], [true, true, true])
     }
+    do {        // a start that fails, with rules: the system has them all the same, and tries by itself
+        let (m, e) = made(), always = [NEOnDemandRuleConnect()]
+        try? await e.ask(); _ = m.did()
+        for f in [TunnelFault.noName, .engine] {
+            m.fails = NSError(domain: TunnelFault.errorDomain, code: f.rawValue)
+            _ = await failure { try await e.up(good, options: TunnelOptions(onDemand: always)) }
+            check("\(f), with rules", [m.did() == ["hand over", "save", "start", "save rules"], e.ruled, e.isUp], [true, true, false])
+            try? await e.down(); _ = m.did()
+        }
+        m.fails = NSError(domain: TunnelFault.errorDomain, code: TunnelFault.profile.rawValue)
+        _ = await failure { try await e.up(good, options: TunnelOptions(onDemand: always)) }
+        check("a profile that never works isn't tried again", [m.did() == ["hand over", "save", "start"], e.ruled], [true, false])
+    }
     do {        // what goes wrong
         let (m, e) = made()
         try? await e.ask(); _ = m.did()
@@ -372,7 +385,7 @@ func states() {
         check("nothing was touched", m.did(), [])
         for (f, w) in [(TunnelFault.noName, TunnelFailed.Why.noName), (.engine, .other), (.settings, .other), (.profile, .profile(.other))] {
             m.fails = NSError(domain: TunnelFault.errorDomain, code: f.rawValue)
-            check("it ends with \(f)", await failure { try await e.up(good) }, TunnelFailed(why: w))
+            check("it ends with \(f)", await failure { try await e.up(good) }, TunnelFailed(why: w, handed: true))
         }
         m.fails = nil
         try? await e.up(good); _ = m.did()

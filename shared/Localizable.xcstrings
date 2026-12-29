@@ -11476,6 +11476,16 @@
         }
       }
     },
+    "It didn't connect just now. The system keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚才没有连上。系统会继续尝试。"
+          }
+        }
+      }
+    },
     "It's connected, but what you chose about connecting by itself couldn't be saved. Disconnect, then connect again.": {
       "localizations": {
         "zh-Hans": {

@@ -32,8 +32,8 @@ import NetworkExtension
         if let m = meanwhile { meanwhile = nil; await m() }
         if let f = fails {
             log.append("up \(to) fails")
-            if !f.kept { status = .disconnected; blocked = false; profile = p; rules = options.onDemand }
-            throw f
+            if !f.kept { status = .disconnected; blocked = false; profile = p; rules = [.noName, .other].contains(f.why) ? options.onDemand : [] }
+            throw TunnelFailed(why: f.why, kept: f.kept, handed: !f.kept)
         }
         log.append("up \(to)\(options.block ? " block" : "")\(options.onDemand.isEmpty ? "" : " rules")")
         status = .connected; blocked = options.block; profile = p; answered = nil
@@ -280,6 +280,23 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         check("elsewhere the system connects", [d.state == .connected, d.note == nil], [true, true])
         d.distrust("Home"); await f.go()
         check("none trusted any more", [d.trusted.isEmpty, f.tunnel.rules.count == 2], [true, true])
+    }
+    do {        // a start that fails while a rule is chosen: the switches and the system say the same
+        for (why, away) in [(TunnelFailed.Why.noName, true), (.noName, false), (.other, false)] {
+            let f = await Fx.connected(), d = f.d
+            if away { d.setAway(true) } else { d.setAtStart(true) }
+            await f.go(1); d.disconnect(); await f.go()
+            f.tunnel.fails = TunnelFailed(why: why); d.connect(); await f.go()
+            check("\(why), away \(away): the rules stay", [d.state == .off, d.armed, f.tunnel.ruled], [true, true, true])
+            check("said", d.sentence?.hasPrefix("It didn't connect just now."), true)
+            check("of trusted Wi-Fi only when it's about that", d.sentence?.contains("Wi-Fi you trust"), away)
+            f.tunnel.fails = nil; f.tunnel.status = .connected; await d.look()
+            check("the system connects, and it's shown", [d.state == .connected, d.note == nil, d.leftOver == nil], [true, true, true])
+        }
+        let f = await Fx.connected(), d = f.d
+        d.setAtStart(true); await f.go(1); d.disconnect(); await f.go()
+        f.tunnel.fails = TunnelFailed(why: .profile(.other)); d.connect(); await f.go()
+        check("a profile that can't be used: no rules", [d.armed, f.tunnel.ruled, d.note == .cantUse], [false, false, true])
     }
     do {        // up, but the system didn't take the rules
         let f = await Fx.connected(), d = f.d
