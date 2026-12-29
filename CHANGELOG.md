@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.23.0 (not released yet)
+## 1.23.0 (30 December 2026)
 
 - **Pocket ID** is a new add-on: a sign-in service of your own, so that apps you run yourself let you in with a passkey
   instead of a password (OpenID Connect). VPN Sync installs it, updates it, keeps it in the backups and removes it; it

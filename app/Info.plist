@@ -13,8 +13,8 @@
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To reach your files, printers and cameras at home from your other devices, if this Mac is the one that connects your home; and to send a profile to VPN Sync on your TV.</string>
-	<key>CFBundleShortVersionString</key><string>1.22.0</string>
-	<key>CFBundleVersion</key><string>53</string>
+	<key>CFBundleShortVersionString</key><string>1.23.0</string>
+	<key>CFBundleVersion</key><string>54</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>NSHighResolutionCapable</key><true/>
