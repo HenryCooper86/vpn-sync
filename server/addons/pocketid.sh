@@ -4,8 +4,9 @@
 # when they are on for the same name, else one of its own, got the same way (common.sh, vpn-sub).
 # In $STATE (root's only): conf (name, port, the admin's id, since when it's there and under this name), key (what its
 # database is encrypted with), env (its settings, made from those), lego/ (its own certificate, while it needs one), loaded
-# (the settings and unit it last started with), links (the sign-in links it gave, as hashes); and while something new is
-# tried: untried (it hasn't been up with that yet), restoring/ (the settings from before a restore).
+# (the settings and unit it last started with), links (the sign-in links it gave, as hashes), refused (settings it didn't start
+# with, as a hash); and while something new is tried: untried (it hasn't been up with that yet), restoring/ (the settings from
+# before a restore).
 # In $VAR: data/ (only Pocket ID's user reads it), tls/ (a copy of the certificate and key, for that user); and while
 # something new is tried, the data from before it: data.old (a restore), data.before (an update).
 # Besides what every add-on has:
@@ -150,9 +151,9 @@ SystemCallErrorNumber=EPERM
 WantedBy=multi-user.target
 EOF
 }
-write_units() { # 1 when they were like this already
+write_units() { # write_units [others]: others: not its own. 1 when they were like this already
 	local rc=1
-	! unit_text | same_or_put "$SYSD/$UNIT" 644 || rc=0
+	[[ "${1:-}" == others ]] || ! unit_text | same_or_put "$SYSD/$UNIT" 644 || rc=0
 	! printf '[Unit]\nDescription=The certificate and name of Pocket ID (vpn-sync)\nWants=network-online.target\nAfter=network-online.target\n[Service]\nType=oneshot\nTimeoutStartSec=1800\nExecStart=/bin/bash %s/addons/pocketid.sh renew\n' "$LIB_DIR" | same_or_put "$SYSD/$RENEW.service" 644 || rc=0
 	! printf '[Unit]\nDescription=The certificate and name of Pocket ID (vpn-sync)\n[Timer]\nOnCalendar=*-*-* 03/6:00:00\nRandomizedDelaySec=45m\nPersistent=true\n[Install]\nWantedBy=timers.target\n' | same_or_put "$SYSD/$RENEW.timer" 644 || rc=0
 	! printf '[Unit]\nDescription=What was cut off while Pocket ID was changed (vpn-sync)\n[Service]\nType=oneshot\nTimeoutStartSec=1800\nExecStart=/bin/bash %s/addons/pocketid.sh failed\n' "$LIB_DIR" | same_or_put "$SYSD/$FAILED" 644 || rc=0
@@ -217,11 +218,18 @@ put_cert() {
 }
 
 # ---- its settings, as these tools write them
+# settings_back UNIT ENV: as they were, but never a unit that would start it without a user
+settings_back() {
+	same_or_put "$STATE/env" 600 <<< "$2" || true
+	if [[ "$1" == *"/pocketid.sh run"* ]]; then same_or_put "$SYSD/$UNIT" 644 <<< "$1" || true; systemctl daemon-reload; fi
+}
 # Written anew when they differ (these tools are newer, or a change of name was cut off), and Pocket ID is started again when
-# it runs with others. One that was stopped stays stopped. When it doesn't come up with them it gets back what it had, but
-# never a unit that would start it without a user
+# it runs with others. One that was stopped stays stopped. When it doesn't come up with them it gets back what it had, and
+# isn't tried with the same ones again (each try stops one that works), until they or its program are others
 settings_again() {
-	local u e new=0
+	local u e want new=0
+	want=$( { unit_text; env_text; stat -c '%s %Y' "$BIN"; } | sha256sum | cut -d' ' -f1)
+	if [[ "$want" == "$(cat "$STATE/refused" 2>/dev/null)" ]]; then write_units others || true; return 0; fi
 	u=$(cat "$SYSD/$UNIT" 2>/dev/null || true) e=$(cat "$STATE/env")
 	write_units || true
 	env_text | same_or_put "$STATE/env" 600 || true
@@ -230,10 +238,10 @@ settings_again() {
 	# (one that doesn't run: maybe with these, once)
 	if ! running; then [[ $new -eq 0 ]] || restart || true; return 0; fi
 	[[ $new -eq 1 || "$(loaded)" != "$(cat "$STATE/loaded" 2>/dev/null)" ]] || return 0
-	if restart && answers; then return 0; fi
-	same_or_put "$STATE/env" 600 <<< "$e" || true
-	if [[ "$u" == *"/pocketid.sh run"* ]]; then same_or_put "$SYSD/$UNIT" 644 <<< "$u" || true; systemctl daemon-reload; fi
-	restart || true
+	if restart && answers; then rm -f "$STATE/refused"; return 0; fi
+	settings_back "$u" "$e"
+	# (it runs with those: so it was the new ones)
+	if restart && answers; then ( umask 077; echo "$want" > "$STATE/refused" ); fi
 	fail "it didn't start with its new settings; it has the ones from before"; return 1
 }
 
@@ -446,12 +454,13 @@ renew)
 	if [[ $rc -ne 0 || "$(ddns_name)" != "$name" ]]; then settings_again || true; exit 1; fi
 	cp -a "$VAR/tls" "$VAR/tls.old"; cp -p "$STATE/conf" "$STATE/conf.old"
 	was=1; running || was=0
+	u=$(cat "$SYSD/$UNIT") e=$(cat "$STATE/env")
 	write_units || true
 	if put_cert "$name" && put name "$name" renamed "$(date +%s)" && write_env && { [[ $was -eq 0 ]] || { restart && answers; }; }; then
 		logger -t vpn-sync "Pocket ID is on $(url) now; the passkeys made for $old don't work there" 2>/dev/null || true
 		echo "Pocket ID is on $(url) now; the passkeys made for $old don't work there"
 	else
-		rm -rf /var/lib/vpnsync-pocketid/tls; mv "$VAR/tls.old" "$VAR/tls"; mv "$STATE/conf.old" "$STATE/conf"; write_env
+		rm -rf /var/lib/vpnsync-pocketid/tls; mv "$VAR/tls.old" "$VAR/tls"; mv "$STATE/conf.old" "$STATE/conf"; settings_back "$u" "$e"
 		[[ $was -eq 0 ]] || restart || true
 		fail "it didn't start on its new name $name; it's on $old as before"; rc=1
 	fi
