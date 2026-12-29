@@ -49,12 +49,12 @@ class LinuxAway(
     }
 
     private fun change(what: suspend () -> Unit) {
-        scope.launch {
-            one.withLock {
-                problem = null
-                try { what() } catch (e: LinkFailed) { problem = e.sentence }          // (none when the password window was closed)
-            }
-        }
+        scope.launch { one.withLock { attempt(what) } }
+    }
+
+    private suspend fun attempt(what: suspend () -> Unit) {
+        problem = null
+        try { what() } catch (e: LinkFailed) { problem = e.sentence }          // (none when the password window was closed)
     }
 
     private suspend fun set(yes: Boolean, list: List<String>) {
@@ -83,12 +83,19 @@ class LinuxAway(
 
     /** What the helper connects with by itself is what the app would: told when that is another, and nothing is up (else `up` tells it). */
     fun keepInStep() {
-        if (enabled) change {
-            device.settled()
-            val e = device.chosen
-            if (!enabled || device.on || e == null) return@change
-            val conf = profile(e) ?: return@change
-            if (engine.outdated(conf, options())) engine.trust(names, conf, options())
+        // (whether it's on is asked in its turn: while it's being switched on it isn't yet, and what the helper is getting
+        // then is what was chosen before)
+        scope.launch {
+            one.withLock {
+                if (!enabled) return@withLock          // (and what a switching on said went wrong stays said)
+                attempt {
+                    device.settled()
+                    val e = device.chosen
+                    if (!enabled || device.on || e == null) return@attempt
+                    val conf = profile(e) ?: return@attempt
+                    if (engine.outdated(conf, options())) engine.trust(names, conf, options())
+                }
+            }
         }
     }
 
