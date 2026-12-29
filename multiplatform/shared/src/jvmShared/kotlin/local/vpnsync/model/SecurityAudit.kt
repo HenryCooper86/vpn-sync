@@ -33,6 +33,11 @@ data class AuditFinding(val level: Level, val id: String, val message: String) {
             "reality_site" to Level.ok -> first("""looks like (.+)$""")?.let { return tr("Reality looks like %@", it) }
             "reality_site" to Level.warn ->
                 first("""looks like (\S+):""")?.let { return tr("Reality looks like %@: looking like one of Apple's sites gets a server's address blocked", it) }
+            "pocketid" to Level.ok -> return tr("Pocket ID is running")
+            "pocketid" to Level.warn -> {
+                if (message.contains("isn't running")) return tr("Pocket ID isn't running, and its port is open: start it, or remove it")
+                if (message.contains("no passkey")) return tr("Pocket ID's admin still has no passkey: open its one-time sign-in link and add one")
+            }
             "mptcp" to Level.ok -> return tr("MPTCP is off in the kernel")
             "mptcp" to Level.warn -> return tr("MPTCP is on in the kernel and no VPN here needs it (CVE-2026-98432)")
         }

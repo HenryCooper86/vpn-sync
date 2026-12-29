@@ -90,7 +90,9 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
                 }
                 if (prog.newer) SmallButton(tr("Update…"), enabled = enabled) {
                     sheets.confirm(
-                        tr("Update %@?", prog.name), tr("It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own."),
+                        tr("Update %@?", prog.name),
+                        if (prog.id == "pocketid") tr("Its data is copied first. Signing in is off for a moment; if the new version doesn't start, the old one and that copy are put back.")
+                        else tr("It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own."),
                         confirm = tr("Update"), destructive = false,
                     ) { run(tr("Updating %@…", prog.name)) { extras.update(prog.id, server, store) } }
                 }

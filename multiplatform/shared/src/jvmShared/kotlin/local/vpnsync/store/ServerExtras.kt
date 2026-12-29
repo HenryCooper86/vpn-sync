@@ -75,7 +75,7 @@ class ServerExtras {
     /** The same; throws when it wasn't updated. */
     suspend fun updateNow(id: String, server: String, store: Store): String {
         try {
-            val out = store.newTool(server, "vpn-update", "apply", shellQuoted(id), timeout = 300)
+            val out = store.newTool(server, "vpn-update", "apply", shellQuoted(id), timeout = if (id == "pocketid") 600 else 300)      // (a big download, and up to five minutes to start)
             val new = updatedPrograms(out).map { tr("%@ is now %@.", programName(it.id), it.version) }
             return if (new.isEmpty()) tr("Nothing newer to install.") else new.joinToString(" ")
         } finally { loadUpkeep(server, store) }

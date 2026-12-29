@@ -214,7 +214,7 @@ private fun Part(s: TvServers, page: TvServers.Page.Manage, live: ServerLive) {
         TvPart.Activity -> ActivityTab(store, name, live)
         TvPart.Health -> {
             UpkeepCard(store, name, live, extras, busy) { actions.ask(sheets, ServiceAction(name, "reboot", "reboot")) }
-            HealthCard(live)
+            HealthCard(store, name, live)
             SpeedCard(name, live)
             CheckCard(live, onCheck = { actions.runCheck() }, onUpdateProfiles = { actions.askUpdateProfiles(sheets) })
             if (store.canPower(name)) AllowanceCard(store, name, live)
