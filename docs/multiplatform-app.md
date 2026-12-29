@@ -117,7 +117,9 @@ a connection that is up is left alone.
 Building the Windows package needs Go (the version in `wintunnel/go.mod`). `wintunnel/build.sh` builds the program for x64 and
 ARM64 into `wintunnel/out/`, and `wintunnel/fetch-dll.sh` puts WireGuard's signed driver and its licence beside each: WireGuardNT
 1.1, checked against a SHA-256 written in the script, and each `wireguard.dll` against the one the program itself compares with
-(`dll.go`). `tests/server/test_pins.sh --upstream` compares the pin with WireGuard's own and says when there is a newer one.
+(`dll.go`). `build.sh` also copies `vpn-sync-tunnel-LICENSES.txt` there, the MIT and BSD licence texts of what is built into the
+program. So four files travel with the app, for each processor: `vpn-sync-tunnel.exe`, `wireguard.dll`,
+`wireguard-dll-LICENSE.txt` and `vpn-sync-tunnel-LICENSES.txt`. `tests/server/test_pins.sh --upstream` compares the pin with WireGuard's own and says when there is a newer one.
 `desktopApp/build.gradle.kts` puts the files into the app's resources, and no `.msi` or app folder is made on Windows without them.
 The driver isn't in the repository: its own licence allows passing it on only unchanged, beside a program that uses it through its
 published interface, and its licence text goes wherever it does.
@@ -336,11 +338,12 @@ servers, ported, with no network: for pictures and for the UI tests.
   `tests/server/test_link.sh`, in containers with and without NetworkManager.
 - The Windows computer's connection: `WindowsLinkTest` with a made-up Windows; the program's own tests (`go test` in `wintunnel/`);
   and, on a real Windows, the `wintunnel` job of `tests.yml`: it installs the service for a standard account, connects to a server on
-  the same machine, tries the block, a second account and removal (`wintunnel/trial/`), then drives the same program from the app's
+  the same machine, tries the block, a second account and removal (`wintunnel/trial/`), takes each defence out of a copy and expects a
+  test to fail (`wintunnel/trial/needed.sh`), then drives the same program from the app's
   side (`WindowsTunnelTrialTest`). It runs for pull requests that change it, and by itself with
   `gh workflow run tests.yml --ref <branch> -f wintunnel=true`. The `desktop` job also checks that the `.msi` carries the program,
-  the driver and its licence, byte for byte as built (`.github/msi-tunnel.sh`). None of this has run on a real PC, on Windows 10 or
-  11, or on ARM.
+  the driver and both licence files, byte for byte as built (`.github/msi-tunnel.sh`). None of this has run on a real PC, on
+  Windows 10 or 11, or on ARM, and a restart is only imitated.
 - A UI test on the desktop in demo mode that opens every screen.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.

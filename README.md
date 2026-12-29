@@ -345,5 +345,6 @@ Built on [Nyr](https://github.com/Nyr)'s installers, [Xray](https://github.com/X
 [Lucide](https://lucide.dev) and [ip-location-db](https://github.com/sapics/ip-location-db). What connects a Windows computer is
 built on [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/about/) and [wf](https://github.com/tailscale/wf), and
 carries WireGuard's signed driver library `wireguard.dll`, unchanged, under
-[its own licence](wintunnel/wireguard-dll-LICENSE.txt), whose text ships beside it.
+[its own licence](wintunnel/wireguard-dll-LICENSE.txt), whose text ships beside it, as do
+[the licences of what is built into that part](wintunnel/vpn-sync-tunnel-LICENSES.txt).
 VPN Sync itself is under the [MIT licence](LICENSE); the software it installs keeps its own.
