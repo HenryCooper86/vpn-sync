@@ -16,6 +16,13 @@ class PocketIDTest : ModelTest() {
         check("AdGuard Home's login", ServiceInfo.parse("PANEL=http://10.7.0.1\nUSER=admin\nPASSWORD=a=b\n").password, "a=b")
     }
 
+    @Test fun theNamesCompared() {
+        check("DuckDNS's whole name", DynamicDNS.fullName(" MyTokyo ", DynamicDNS.Provider.duckdns), "mytokyo.duckdns.org")
+        check("DuckDNS's given whole", DynamicDNS.fullName("mytokyo.duckdns.org", DynamicDNS.Provider.duckdns), "mytokyo.duckdns.org")
+        check("Cloudflare's", DynamicDNS.fullName("VPN.Example.com.", DynamicDNS.Provider.cloudflare), "vpn.example.com")
+        check("Pocket ID's name", ServiceInfo.parse("PANEL=https://tokyo.duckdns.org:8449\n").panelName, "tokyo.duckdns.org")
+    }
+
     @Test fun theNotesKeepTheirNames() {
         for (n in listOf(
             "Dynamic DNS is off. Pocket ID and its passkeys work only while a.example.com still leads to this server: turn dynamic DNS on again with that name.",

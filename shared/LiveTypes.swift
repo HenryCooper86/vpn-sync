@@ -260,6 +260,10 @@ enum AddonText {
     /// Why the server didn't install Pocket ID, from what vpn-sync printed: the server's own sentence, in the app's
     /// language when it's one of the known ones. nil: vpn-addon didn't get to refuse (no connection, say).
     static func pocketIDRefusal(_ out: String) -> String? {
+        // (without dynamic DNS vpn-sync says it itself, before anything on the server is asked to change)
+        if out.contains("vpn-sync: Pocket ID needs dynamic DNS on this server first") {
+            return String(localized: "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one")
+        }
         let said = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { $0.hasPrefix("server: ") }.map { String($0.dropFirst("server: ".count)) }
         guard let end = said.last(where: { $0.hasPrefix("vpn-addon: ") }) else { return nil }
@@ -288,6 +292,9 @@ struct ServiceInfo: Equatable {
 
     /// The add-ons that have something to show.
     static let shown: Set<String> = ["adguard", "netdata", "pocketid"]
+
+    /// The name in the panel's address: Pocket ID's is the one its passkeys belong to.
+    var panelName: String? { panel.flatMap { URL(string: $0)?.host } }
 
     static func parse(_ out: String) -> ServiceInfo {
         var i = ServiceInfo()

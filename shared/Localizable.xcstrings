@@ -17223,6 +17223,16 @@
         }
       }
     },
+    "Pocket ID is on %@. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 在 %@ 上。这个域名不再指向这台服务器时，它的通行密钥就会失效：每个人都需要新的通行密钥。"
+          }
+        }
+      }
+    },
     "Pocket ID is removed, with its users, their passkeys and the apps they signed in to.": {
       "localizations": {
         "zh-Hans": {
@@ -19557,6 +19567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "登录链接"
+          }
+        }
+      }
+    },
+    "Signing in with Pocket ID is off for a moment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "期间短时间无法用 Pocket ID 登录。"
           }
         }
       }
@@ -26717,6 +26737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "将 %@ 用作 Reality 的伪装网站？"
+          }
+        }
+      }
+    },
+    "Use %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@？"
           }
         }
       }

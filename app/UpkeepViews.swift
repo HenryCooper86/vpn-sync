@@ -220,7 +220,8 @@ struct UpkeepCard: View {
             case .security:
                 Text("The server fetches its package lists and installs the security updates that wait. Nothing else is upgraded and the server isn't rebooted. A service that gets an update may restart, so devices can drop for a few seconds. It can take a few minutes.")
             case .all:
-                Text("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
+                let said = String(localized: "Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
+                Text(u?.programs.contains { $0.id == "pocketid" && $0.newer } == true ? sentences(said, String(localized: "Signing in with Pocket ID is off for a moment.")) : said)
             case .program(let p) where p.id == "pocketid":
                 Text("From \(p.installed ?? "?") to \(p.latest ?? "?"). Pocket ID's data is copied first. Signing in is off for a moment; if the new version doesn't start, the old one and that copy are put back.")
             case .program(let p):

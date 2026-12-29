@@ -64,4 +64,17 @@ extension DynamicDNS {
         return String(localized: "It leads to \(ip), the server's IP.")
     }
     var providerName: String { Provider(rawValue: provider)?.label ?? provider }
+
+    /// The name as the server keeps it: in small letters, and DuckDNS's with .duckdns.org.
+    static func fullName(_ name: String, _ p: Provider) -> String {
+        var n = name.trimmingCharacters(in: .whitespaces).lowercased()
+        let end = p == .duckdns ? ".duckdns.org" : "."
+        if n.hasSuffix(end) { n.removeLast(end.count) }
+        return p == .duckdns ? n + end : n
+    }
+
+    /// Said before dynamic DNS is turned off, or to another name, on a server with Pocket ID, which is on `name`.
+    static func pocketIDWarning(_ name: String) -> String {
+        String(localized: "Pocket ID is on \(name). Its passkeys stop working when that name no longer leads to this server: everyone needs a new one.")
+    }
 }

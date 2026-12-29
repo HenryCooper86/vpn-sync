@@ -10,6 +10,11 @@ struct DynamicDNSRow: View {
     @State private var token = ""
     @State private var working = true
     @State private var error: String?
+    /// Asked before a change that takes away the name Pocket ID is on
+    @State private var leaving: Leaving?
+
+    private struct Leaving { let title: String, button: String, name: String; let go: () -> Void }
+    private var hasPocketID: Bool { m.watchers[server]?.addons.contains { $0.id == "pocketid" } == true }
 
     private var typed: Bool {
         let n = name.trimmingCharacters(in: .whitespaces)
@@ -23,7 +28,11 @@ struct DynamicDNSRow: View {
                 switch state {
                 case .some(.some(let d)):
                     Text(d.name).foregroundStyle(d.leadsHere && d.problem == nil ? .green : .orange).textSelection(.enabled)
-                    Button("Turn Off Dynamic DNS") { Task { await change(["ddns", server, "off"], String(localized: "Turning off dynamic DNS…")) } }.disabled(working)
+                    Button("Turn Off Dynamic DNS") {
+                        let off = { _ = Task { await change(["ddns", server, "off"], String(localized: "Turning off dynamic DNS…")) } }
+                        if hasPocketID { leaving = Leaving(title: String(localized: "Turn off dynamic DNS?"), button: String(localized: "Turn Off"), name: d.name, go: off) }
+                        else { off() }
+                    }.disabled(working)
                 case .some(.none):
                     Picker("Provider", selection: $cloudflare) {
                         Text(verbatim: "DuckDNS").tag(false)
@@ -46,9 +55,7 @@ struct DynamicDNSRow: View {
                         .accessibilityLabel("Dynamic DNS name")
                     SecureField("Dynamic DNS token", text: $token, prompt: Text(verbatim: "••••••••")).textFieldStyle(.roundedBorder).frame(width: 150)
                         .accessibilityLabel("Dynamic DNS token")
-                    Button("Use This Name") {
-                        Task { await change(["ddns", server, cloudflare ? "cloudflare" : "duckdns", name.trimmingCharacters(in: .whitespaces)], String(localized: "Turning on dynamic DNS…"), token) }
-                    }
+                    Button("Use This Name") { Task { await use() } }
                     .disabled(working || !typed)
                 }
                 Text(cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
@@ -59,6 +66,28 @@ struct DynamicDNSRow: View {
             if let error { Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
         }
         .task { await load() }
+        // (an alert of its own: Edit Server has others)
+        .background(Color.clear.alert(leaving?.title ?? "", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), presenting: leaving) { l in
+            Button(l.button, role: .destructive) { l.go() }
+            Button("Cancel", role: .cancel) {}
+        } message: { l in
+            Text(DynamicDNS.pocketIDWarning(l.name))
+        })
+    }
+
+    /// Turns it on with the name typed. Pocket ID keeps its own name while dynamic DNS is off: another one is asked about first.
+    private func use() async {
+        let typedName = name.trimmingCharacters(in: .whitespaces)
+        let provider: DynamicDNS.Provider = cloudflare ? .cloudflare : .duckdns
+        let on = { _ = Task { await change(["ddns", server, provider.rawValue, typedName], String(localized: "Turning on dynamic DNS…"), token) } }
+        guard hasPocketID else { on(); return }
+        working = true
+        let (code, out) = await m.runCLI(["addon", server, "info", "pocketid"], quiet: true)
+        working = false
+        let new = DynamicDNS.fullName(typedName, provider)
+        if code == 0, let pocket = ServiceInfo.parse(out).panelName, pocket != new {
+            leaving = Leaving(title: String(localized: "Use \(new)?"), button: String(localized: "Use This Name"), name: pocket, go: on)
+        } else { on() }
     }
 
     private func load() async {

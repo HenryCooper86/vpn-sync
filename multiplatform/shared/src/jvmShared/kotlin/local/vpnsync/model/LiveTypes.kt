@@ -287,6 +287,9 @@ data class ServiceInfo(
     // (never in a log or a crash report by way of this)
     override fun toString(): String = "ServiceInfo(panel=$panel)"
 
+    /** The name in the panel's address: Pocket ID's is the one its passkeys belong to. */
+    val panelName: String? get() = panel?.let { runCatching { java.net.URI(it).host }.getOrNull() }
+
     companion object {
         /** The add-ons that have something to show. */
         val shown = setOf("adguard", "netdata", "pocketid")

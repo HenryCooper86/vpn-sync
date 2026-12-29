@@ -490,6 +490,11 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
             ["Dynamic DNS is off. Pocket ID and its passkeys work only while a.example.com still leads to this server: turn dynamic DNS on again with that name.",
              "Pocket ID moves to b.example.com once there is a certificate for it. The passkeys made for a.example.com stop working then.", "Something newer."])
         let refused = "== Add-on ==\n  server: Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one\n  server: vpn-addon: Pocket ID didn't install\nvpn-sync: pocketid wasn't installed on Tokyo\n"
+        check("vpn-sync's own refusal", AddonText.pocketIDRefusal("vpn-sync: Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one\n"), "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one")
+        check("DuckDNS's whole name", DynamicDNS.fullName(" MyTokyo ", .duckdns), "mytokyo.duckdns.org")
+        check("DuckDNS's given whole", DynamicDNS.fullName("mytokyo.duckdns.org", .duckdns), "mytokyo.duckdns.org")
+        check("Cloudflare's", DynamicDNS.fullName("VPN.Example.com.", .cloudflare), "vpn.example.com")
+        check("Pocket ID's name", ServiceInfo.parse("PANEL=https://tokyo.duckdns.org:8449\n").panelName, "tokyo.duckdns.org")
         check("the server's own reason", AddonText.pocketIDRefusal(refused), "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one")
         check("vpn-addon's, when that's all", AddonText.pocketIDRefusal("  server: vpn-addon: port 8449 is in use\nvpn-sync: no\n"), "port 8449 is in use")
         check("no connection isn't a refusal", AddonText.pocketIDRefusal("  server: installed Pocket ID v2.1.0\nvpn-sync: lost the connection to Tokyo\n"), nil)

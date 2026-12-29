@@ -53,7 +53,7 @@ struct UpkeepCard: View {
                     }
                     .confirmationDialog("Update everything on \(server)?", isPresented: $updatingAll, titleVisibility: .visible) {
                         Button("Update All") { updateAll() }
-                    } message: { Text("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.") }
+                    } message: { Text(updateAllMessage(u)) }
                 }
                 if let t = u.toolsText {
                     Text(u.toolsState == .older ? sentences(t, String(localized: "Update them from the Mac.")) : t).font(.footnote).foregroundStyle(.secondary)
@@ -89,6 +89,12 @@ struct UpkeepCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(18, padding: 14)
         }
+    }
+
+    private func updateAllMessage(_ u: ServerUpkeep) -> String {
+        let said = String(localized: "Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
+        guard u.programs.contains(where: { $0.id == "pocketid" && $0.newer }) else { return said }
+        return sentences(said, String(localized: "Signing in with Pocket ID is off for a moment."))
     }
 
     private func versions(_ p: ServerUpkeep.Program) -> String {
