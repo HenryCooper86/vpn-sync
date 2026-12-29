@@ -477,6 +477,45 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
     }
 }
 
+/// Whose tunnel it is, when something comes in between.
+@MainActor func whoseItIs() async {
+    let osaka = LinkEntry("Osaka", "pixel")
+    do {        // a new name while it comes up
+        let f = await Fx.connected(); f.d.disconnect(); await f.go()
+        f.tunnel.meanwhile = { f.servers.hosts["Osaka"] = "192.0.2.1"; f.d.renamed("Tokyo", "Osaka") }
+        f.d.connect(); await f.go(1)
+        check("up under the new name", [f.d.state == .connected, f.d.chosen == osaka, f.d.wanted == osaka], [true, true, true])
+        let again = f.again(); await again.start()
+        check("also when the app is opened again", [again.state == .connected, again.leftOver == nil, again.chosen == osaka], [true, true, true])
+    }
+    do {        // and when it then doesn't come up
+        let f = await Fx.connected(); f.d.disconnect(); await f.go()
+        f.tunnel.fails = TunnelFailed(why: .other)
+        f.tunnel.meanwhile = { f.d.renamed("Tokyo", "Osaka") }
+        f.d.connect(); await f.go(1)
+        check("off, not coming up for ever", [f.d.state == .off, f.d.note == .failed, f.d.chosen == osaka], [true, true, true])
+    }
+    do {        // the app is ended while it comes up
+        let f = Fx(), d = f.d
+        try? await d.setUp(f.servers.access, server: "Tokyo", device: "pixel"); try? await d.setUp(f.servers.access, server: "Paris", device: "pixel")
+        d.setAtStart(true); d.choose(paris)
+        let left = MemoryPrefs()
+        f.tunnel.meanwhile = { left.all = f.prefs.all }
+        d.connect(); await f.go(1)
+        f.tunnel.rules = []             // (these come last: it was ended before)
+        let again = ThisDevice(tunnel: f.tunnel, prefs: left, secrets: f.secrets, phone: false, now: { f.tunnel.clock })
+        await again.start(); await again.settled(); await again.look()
+        check("opened again, it's known whose it is", [again.state == .connected, again.leftOver == nil, again.chosen == paris], [true, true, true])
+        check("and the rules get there", [f.tunnel.ruled, again.armed], [true, true])
+    }
+    do {        // another server that isn't found: what was up is still what it was
+        let f = await Fx.connected()
+        f.tunnel.fails = TunnelFailed(why: .noName, kept: true); f.d.choose(paris); await f.go(1)
+        let again = f.again(); await again.start()
+        check("the one before", [again.state == .connected, again.chosen == tokyo], [true, true])
+    }
+}
+
 /// With the engine itself, against the made-up system of test_tunnel.swift.
 @MainActor func withTheEngine() async {
     let m = MadeUp(), e = TunnelEngine(system: m, pause: { [unowned m] _ in m.step() })
@@ -559,6 +598,7 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
     await choices()
     await changesOnTheServer()
     await theEnd()
+    await whoseItIs()
     await withTheEngine()
     await whatTheSystemKeeps()
     rulesAsTheServerMakesThem()

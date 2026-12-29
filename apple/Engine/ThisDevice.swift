@@ -184,9 +184,13 @@ final class ThisDevice: ObservableObject {
     func start() async {
         serial { [weak self] in
             guard let self else { return }
-            _ = await self.tunnel.allowed()
+            let known = await self.tunnel.allowed()
             self.blocks = self.tunnel.blocked
             if self.tunnel.isUp { self.adopt() }
+            guard known else { return }
+            self.setArmed(self.tunnel.ruled)
+            // (they come after the tunnel is up: the app was ended in between)
+            if self.on, !self.rules.isEmpty, !self.armed { self.begin() }
         }
         await settled()
         await look()
@@ -322,13 +326,18 @@ final class ThisDevice: ObservableObject {
         let options = TunnelOptions(block: block, onDemand: rules.map(\.system))
         // (only the rules change: what is connected stays as it is shown)
         if !(tunnel.isUp && upWith?.conf == conf && upWith?.block == block) { state = .connecting; since = nil; stats = nil; began = now() }
+        // (written down before: the app may be ended while it comes up, and the tunnel comes up all the same)
+        let before = running
+        holding(p)
         do { try await tunnel.up(conf, options: options) }
         catch {
             let f = error as? TunnelFailed ?? TunnelFailed(why: .other)
-            guard f.why == .rules else { return await gaveUp(p, LinkNote(f), kept: f.kept, waits: f.handed && tunnel.ruled) }
+            guard f.why == .rules else {
+                if !f.handed { holding(before) }
+                return await gaveUp(p, LinkNote(f), kept: f.kept, waits: f.handed && tunnel.ruled)
+            }
             if due(p) { note = .rulesNotSaved }
         }
-        holding(p)
         setArmed(tunnel.ruled)
         upWith = (conf, block)
         host = (try? TunnelProfile(conf))?.host
@@ -367,7 +376,7 @@ final class ThisDevice: ObservableObject {
         }
         // (the system has the rules and goes on trying: on another network, or when there is one)
         if waits {
-            holding(p); setArmed(true); upWith = nil
+            setArmed(true); upWith = nil
             wanted = nil; state = .off; since = nil; stats = nil; note = away ? .awayWaiting : .waiting; blocks = false
             went(false)
             return
@@ -529,8 +538,11 @@ final class ThisDevice: ObservableObject {
         }
     }
 
-    /// A server has another name now (an import, or renamed here): the same server, so its profile goes along.
-    func renamed(_ old: String, _ new: String) {
+    /// A server has another name now (an import, or renamed here): the same server, so its profile goes along. While something
+    /// is on its way up or down, after that: it's still under way with the old name.
+    func renamed(_ old: String, _ new: String) { serial { [weak self] in self?.rename(old, new) } }
+
+    private func rename(_ old: String, _ new: String) {
         guard let e = entry(old) else { return }
         if entry(new) == nil, let conf = secrets.get(account(old)) {
             let n = LinkEntry(new, e.device)
