@@ -26,3 +26,5 @@ ios/build-device/
 !multiplatform/shared/src/desktopTest/resources/local-vpn-sync/**
 # the Windows service, built, and the driver it is shipped with
 wintunnel/out/
+# what connects the Mac and the iPhone (apple/WireGuardKit/build-go.sh)
+apple/build/
