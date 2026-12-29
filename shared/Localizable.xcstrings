@@ -11426,12 +11426,12 @@
         }
       }
     },
-    "Installs on %@ next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean and Vultr their ports are opened for you, after a snapshot.": {
+    "Installs on %@ next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud their ports are opened for you, after a snapshot (Huawei Cloud has none).": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "安装到 %@ 上，与已有的内容并存。VPN 会为每台设备生成链接和二维码；在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，会先拍快照，再自动放行它们的端口。"
+            "value": "安装到 %@ 上，与已有的内容并存。VPN 会为每台设备生成链接和二维码；在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上，会先拍快照，再自动放行它们的端口（华为云没有快照）。"
           }
         }
       }
@@ -22389,12 +22389,12 @@
         }
       }
     },
-    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its dynamic DNS name. It needs TCP 80 and 8449: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.": {
+    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its dynamic DNS name. It needs TCP 80 and 8449: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的动态 DNS 域名申请证书。它需要 TCP 80 和 8449：在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会自动放行，在其他地方请先在服务商的防火墙中放行。"
+            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的动态 DNS 域名申请证书。它需要 TCP 80 和 8449：在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上会自动放行，在其他地方请先在服务商的防火墙中放行。"
           }
         }
       }
@@ -24128,12 +24128,12 @@
         }
       }
     },
-    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.": {
+    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的 IP 地址申请证书。它需要 TCP 80 和 8446：在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会自动放行，在其他地方请先在服务商的防火墙中放行。"
+            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的 IP 地址申请证书。它需要 TCP 80 和 8446：在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上会自动放行，在其他地方请先在服务商的防火墙中放行。"
           }
         }
       }

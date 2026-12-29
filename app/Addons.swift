@@ -72,7 +72,7 @@ struct AddonsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a VPN or service").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("Installs on \(server) next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean and Vultr their ports are opened for you, after a snapshot.")
+            Text("Installs on \(server) next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud their ports are opened for you, after a snapshot (Huawei Cloud has none).")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if loading {
                 HStack { ProgressView().controlSize(.small); Text("Reading \(server)'s catalog…").foregroundStyle(.secondary) }
@@ -115,7 +115,7 @@ struct AddonsSheet: View {
             Button("Accept and Install") { Task { await install(a, acceptTerms: true) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its dynamic DNS name. It needs TCP 80 and 8449: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.")
+            Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its dynamic DNS name. It needs TCP 80 and 8449: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.")
         })
         .alert("Remove \(confirmRemove?.name ?? "")?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), presenting: confirmRemove) { a in
             Button("Remove", role: .destructive) { Task { await remove(a.id, a.name) } }

@@ -97,7 +97,7 @@ struct SubscriptionSwitch: View {
             }
         } message: { turnOn in
             if turnOn {
-                Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.")
+                Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.")
             } else {
                 Text("Every subscription address on \(server) stops working. Turning them on again makes new ones. The devices' links and profiles stay.")
             }
