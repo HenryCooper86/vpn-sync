@@ -197,8 +197,9 @@ final class ThisDevice: ObservableObject {
             if self.tunnel.isUp { self.adopt() } else if let e = self.running, !self.profiles.contains(e) { await self.clear() }
             guard known else { return }
             self.setArmed(self.tunnel.ruled)
-            // (they come after the tunnel is up: the app was ended in between)
-            if self.on, !self.rules.isEmpty, !self.armed { self.begin() }
+            // (they are off while it's brought up, and come last: the app was ended in between)
+            guard !self.rules.isEmpty, !self.armed else { return }
+            if self.on { self.begin() } else if !self.tunnel.isUp, self.prefs.bool(forKey: Key.halfway), let e = self.chosen { self.want(e) }
         }
         await settled()
         await look()
@@ -290,7 +291,7 @@ final class ThisDevice: ObservableObject {
         wanted = p
         prefs.set(p != nil, forKey: Key.on)
         // (a start can take a minute, and may block meanwhile)
-        if p == nil { blocks = false; tunnel.cancel() }
+        if p == nil { blocks = false; prefs.set(false, forKey: Key.halfway); tunnel.cancel() }
         begin()
     }
 
@@ -337,7 +338,10 @@ final class ThisDevice: ObservableObject {
         let options = TunnelOptions(block: block, onDemand: rules.map(\.system))
         // (only the rules change: what is connected stays as it is shown)
         if !tunnel.runs(conf, block: block) { state = .connecting; since = nil; stats = nil; began = now() }
-        // (whose it is is written down as soon as the system has it: the app may be ended then, and the tunnel comes up without it)
+        // (for the next start of the app, should this one be ended in the middle. Whose it is is written down as soon as the
+        // system has it: the tunnel comes up without the app too)
+        prefs.set(!rules.isEmpty, forKey: Key.halfway)
+        defer { prefs.set(false, forKey: Key.halfway) }
         var handed = false
         do { try await tunnel.up(conf, options: options) { handed = true; holding(bringing) } }
         catch {
@@ -494,7 +498,7 @@ final class ThisDevice: ObservableObject {
         problem = nil; note = nil
         if tunnel.blocked, running == e {
             wanted = nil; state = .off; since = nil; stats = nil; leftOver = true
-            prefs.set(false, forKey: Key.on)
+            prefs.set(false, forKey: Key.on); prefs.set(false, forKey: Key.halfway)
         } else if wanted == e || (armed && running == e) {
             want(nil)
         }
@@ -534,6 +538,7 @@ final class ThisDevice: ObservableObject {
     func stopUsing() {
         quiet()
         disconnects += 1
+        prefs.set(false, forKey: Key.halfway)
         serial { [weak self] in
             guard let self else { return }
             do { try await self.tunnel.forget() }
@@ -723,6 +728,8 @@ final class ThisDevice: ObservableObject {
 
     private enum Key {
         static let profiles = "this.profiles", chosen = "this.chosen", running = "this.running", on = "this.on", armed = "this.armed"
+        /// It's being brought up, and the rules come after that.
+        static let halfway = "this.halfway"
         static let atStart = "this.atStart", away = "this.away", trusted = "this.away.names", mobileOnly = "this.away.mobile", block = "this.block"
     }
 }

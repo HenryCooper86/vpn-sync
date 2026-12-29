@@ -547,6 +547,28 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         check("opened again, it's known whose it is", [again.state == .connected, again.leftOver == nil, again.chosen == paris], [true, true, true])
         check("and the rules get there", [f.tunnel.ruled, again.armed], [true, true])
     }
+    do {        // ended after the rules went off and before anything came up
+        func at(_ then: @escaping (Fx) -> Void) async -> (Fx, ThisDevice) {
+            let f = await Fx.connected(); f.d.setAtStart(true); await f.go(1)
+            let left = MemoryPrefs(), kept = MemorySecrets()
+            f.tunnel.meanwhile = { then(f); left.all = f.prefs.all; kept.all = f.secrets.all }
+            f.d.setBlock(true); await f.go(1)
+            f.tunnel.rules = []; f.tunnel.status = .disconnected; f.tunnel.blocked = false
+            let again = ThisDevice(tunnel: f.tunnel, prefs: left, secrets: kept, phone: false, now: { f.tunnel.clock })
+            await again.start(); f.tunnel.clock += 1; await again.look()
+            return (f, again)
+        }
+        let (f, again) = await at { _ in }
+        check("it was to connect by itself: opened again, it does", [again.state == .connected, again.armed, f.tunnel.ruled], [true, true, true])
+        for (what, then) in [("Disconnect", { (f: Fx) in f.d.disconnect() }), ("Stop Using", { $0.d.stopUsing() })] {
+            let (f, again) = await at(then)
+            check("not after \(what)", [again.state == .off, f.tunnel.isUp, f.tunnel.ruled], [true, false, false])
+        }
+        let g = await Fx.connected(); g.d.setAtStart(true); await g.go(1)
+        g.tunnel.rules = []; g.tunnel.status = .disconnected          // (in Settings, also Connect On Demand)
+        let later = g.again(); await later.start()
+        check("nor when it was turned off in Settings", [later.state == .off, g.tunnel.isUp], [true, false])
+    }
     do {        // another server that isn't found: what was up is still what it was
         let f = await Fx.connected()
         f.tunnel.fails = TunnelFailed(why: .noName, kept: true); f.d.choose(paris); await f.go(1)
