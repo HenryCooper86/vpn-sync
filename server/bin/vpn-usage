@@ -23,6 +23,14 @@
 #   vpn-usage cap <name> [--down MBIT] [--up MBIT] | --clear
 #                                     its top speed on WireGuard and OpenVPN (0.1 to 10000, 0: none;
 #                                     an option left out keeps its value). Not on Reality or add-ons
+#   vpn-usage places <name> <1..20> [--action alert|pause] | none
+#                                     from how many places at the same time it may be in use (--action left out: as it was;
+#                                     alert for a new limit): a place is a network, so people behind one router are one.
+#                                     vpn-report counts them, which takes 10 to 40 minutes to be sure. Without a number:
+#                                     what is set, and how many now. A pause for it lasts an hour at the earliest, the
+#                                     second of a day until midnight, and while the device is still connected from
+#                                     too many places. Resumed by hand: not again that day. Setting or removing the limit
+#                                     starts the day's count of pauses again
 #   vpn-usage label <name> <text> | --clear      what people call the device
 #   vpn-usage pause <name> [--until-next-month]
 #                                     block the device's traffic (nothing is revoked); --until-next-month:
@@ -37,6 +45,9 @@
 #                                     the same for all their devices together: the limit is for the sum
 #                                     of them, and the earlier of a device's and its person's last day
 #                                     counts (--tz as above)
+#   vpn-usage person-places <person> <1..20> [--action alert|pause] | none
+#                                     how many of their devices may be in use at the same time (one in two places is two;
+#                                     --action as for places)
 #   vpn-usage person-pause <person>   pause all their devices
 #   vpn-usage person-resume <person>  unblock those that were paused with them, as resume does
 #   vpn-usage forget <name>           drop everything kept for a removed device; a person without
@@ -59,7 +70,7 @@
 #   USAGEAT <epoch> <today yyyy-mm-dd>   (first line; the lines below are the complete state)
 #   USAGE  <name> <today down> <today up> <month down> <month up>
 #   LIMIT  <name> <daily|0> <monthly|0> <alert|pause>
-#   PAUSED <name> <manual|overage|daily|monthly|expired|hours> <since yyyy-mm-dd> [<person>]
+#   PAUSED <name> <manual|overage|daily|monthly|expired|places|hours> <since yyyy-mm-dd> [<person>]
 #                                        (the person when the pause is theirs, not only the device's)
 #   EXPIRY <name> <yyyy-mm-dd>           (the last day it has internet)
 #   PERSON <name> <person>
@@ -68,6 +79,10 @@
 #   LABEL  <name> <text>
 #   CAP    <name> <down kbit|0> <up kbit|0>
 #   HOURS  <name> <spec>
+#   PLACES <name> <max> <alert|pause>    (from how many places at once it may be in use)
+#   PPLACES <person> <max> <alert|pause> (how many of their devices may be in use at once)
+#   INUSE  <name> <count> <network,network...>
+#                                        (in use from this many places now, 2 or more; with or without a limit)
 #   UNCOUNTED <reality|add-on id>        (a VPN here whose data isn't in any of these numbers)
 # The guard's line (bytes; the month is UTC's, as providers bill):
 #   GUARD  off
@@ -82,11 +97,12 @@
 # TUIC when counting is on for them (vpn-addon count; vpnsync-count adds up what sing-box says).
 #
 # Pausing drops the device's VPN addresses (IPv4 and IPv6) in the VPNSYNC-BLOCK chain, which is
-# the first rule of FORWARD: it can still connect but gets no internet. On Reality and the sing-box
-# add-ons the device is taken out until it's resumed. Data lives in /var/lib/vpn-sync/usage/ (one
+# the first rule of FORWARD: it can still connect but gets no internet. On Reality, AmneziaWG and the
+# sing-box add-ons the device is taken out until it's resumed. Data lives in /var/lib/vpn-sync/usage/ (one
 # file per day).
 # Why a device is paused is worked out again from the settings and the usage every time: by hand
-# first (until the next month, too, while that month lasts), then its last day, then limits, then hours.
+# first (until the next month, too, while that month lasts), then its last day, then limits, then hours, then too many
+# places at once: its own limit of them, and last its person's.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -103,9 +119,18 @@ PEXPIRY="$DIR/pexpiry.tsv"      # person date
 LABELS="$DIR/labels.tsv"        # name text
 CAPS="$DIR/caps.tsv"            # name down up  (kbit/s, 0: none)
 HOURS="$DIR/hours.tsv"          # name spec     (when it has internet)
+PLACES="$DIR/places.tsv"        # name max action    (from how many places at once it may be in use)
+PPLACES="$DIR/pplaces.tsv"      # person max action  (how many of their devices may be in use at once)
+SIGHTED="${VPN_REPORT_DIR:-/var/lib/vpn-sync/report}/places.tsv"       # what vpn-report counted (its header says how it's written)
+SIGHTED_OLD=180                 # seconds: one older than this says nothing about now
+PLACESHELD="$DIR/places-held.tsv"  # key until count max nth day   (pauses for places: @person for a person's devices; not before
+                                #                    until; the nth of that day. count 0: over, kept to know the next is the second)
+PLACESOVER="$DIR/places-over.tsv"  # key count max action since    (over the limit now, for vpn-notify)
+PLACES_PAUSE=3600               # seconds: the first pause of a day
 HELD="$DIR/held.tsv"            # name [?]      (taken out of Reality and the add-ons; ?: maybe not everywhere)
 ALLOW="$DIR/allow.tsv"          # name period   (resumed until that day/month ends; @person too)
                                 # name "hours" epoch  (until its next hours begin)
+                                # name "places" epoch (not paused for its places until then; @person too)
 LAST="$DIR/last.tsv"            # key rx tx     (counters at the previous run)
 MARKS="$DIR/marks.tsv"          # reality|amneziawg|add-on id mark   (changes when its counters begin again)
 GUARD="$DIR/guard.conf"         # allowance counts kept      (the overage guard, when it's on)
@@ -121,7 +146,7 @@ case "${1:-}" in
 	""|report|show|log|history|addresses) ;;
 	*) exec 9> "$DIR/.lock"; flock -w 50 9 || { echo "vpn-usage is busy; try again" >&2; exit 75; } ;;
 esac
-(umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS" "$GUESTS" "$SEEN")
+(umask 077; touch "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$HELD" "$LAST" "$PEOPLE" "$PLIMITS" "$PEXPIRY" "$LABELS" "$CAPS" "$HOURS" "$MARKS" "$GUESTS" "$SEEN" "$PLACES" "$PPLACES" "$PLACESHELD" "$PLACESOVER")
 # zone_here NAME: the name this system has for that time zone. Newer Ubuntu and Debian leave the old names out (a Mac in
 # India says Asia/Calcutta), older ones don't know the new ones (Europe/Kyiv): the file "zones" has both, "old new"
 zone_here() {
@@ -158,11 +183,11 @@ known_device() { # a device that exists on this server (either VPN)
 
 # allow_add WHO PERIOD: not paused again by a limit until that day or month ends (one of each can hold)
 allow_add() { has_line "$1"$'\t'"$2" "$(cat "$ALLOW")" || printf '%s\t%s\n' "$1" "$2" >> "$ALLOW"; }
-# allow_hours NAME [EPOCH]: has internet until then, whatever its hours say ("" ends that)
-allow_hours() {
+# allow_until NAME hours|places [EPOCH]: has internet until then, whatever its hours or its places say ("" ends that)
+allow_until() {
 	local tmp; tmp=$(mktemp "$DIR/.tmp.XXXXXX")
-	n="$1" awk -F'\t' '!($1""==ENVIRON["n"]"" && $2=="hours")' "$ALLOW" > "$tmp" \
-		&& { [[ -z "${2:-}" ]] || printf '%s\thours\t%s\n' "$1" "$2" >> "$tmp"; } && chmod 600 "$tmp" && mv "$tmp" "$ALLOW" || { rm -f "$tmp"; return 1; }
+	n="$1" awk -F'\t' -v what="$2" '!($1""==ENVIRON["n"]"" && $2==what)' "$ALLOW" > "$tmp" \
+		&& { [[ -z "${3:-}" ]] || printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$tmp"; } && chmod 600 "$tmp" && mv "$tmp" "$ALLOW" || { rm -f "$tmp"; return 1; }
 }
 
 # set_line FILE NAME LINE: replace NAME's line (first field) with LINE ("" removes it). Here and below a file is only
@@ -189,6 +214,15 @@ limit_text() {
 	(( ${1:-0} > 0 )) && t="$(size "$1") a day"
 	(( ${2:-0} > 0 )) && t="${t:+$t and }$(size "$2") a month"
 	printf '%s, %s\n' "$t" "$([[ "${3:-}" == pause ]] && echo "pauses at 100%" || echo "alerts only")"
+}
+
+# places_text MAX ACTION: "at most 2, pauses"
+places_text() { printf 'at most %s, %s\n' "$1" "$([[ "$2" == pause ]] && echo pauses || echo "alerts only")"; }
+# inuse: INUSE lines, of what vpn-report counted in the last minutes
+inuse() {
+	[[ -s "$SIGHTED" ]] || return 0
+	awk -F'\t' -v OFS='\t' -v now="$NOW" -v old="$SIGHTED_OLD" '$1=="AT" { ok=(now-$2 <= old && $2-now <= old); next }
+		ok && $1=="DEV" && $3+0 >= 2 { print "INUSE", $2, $3, $4 }' "$SIGHTED" 2>/dev/null || true
 }
 
 month_totals() { # name down up, this month
@@ -436,6 +470,61 @@ next_hours() {
 	date -d "$(date -d "$TODAY 12:00 $((t / 1440)) days" +%F) $(printf '%02d:%02d' $((t % 1440 / 60)) $((t % 60)))" +%s 2>/dev/null || echo $((NOW + v * 60))
 }
 
+# midnight: when today is over (epoch). (A clock change can skip it: then the first full hour that there is)
+midnight() {
+	local d t; d=$(date -d "$TODAY 12:00 1 day" +%F)
+	for t in 00:00 01:00 02:00; do date -d "$d $t" +%s 2>/dev/null && return 0; done
+	echo $((NOW + 86400))
+}
+
+# places_run: who is in use from too many places by vpn-report's last count, and who is paused for it, from when until
+# when at the earliest. A count that's missing or old says nothing: nobody is paused for it, and a pause ends by the time
+# alone. apply_limits then goes by places-held.tsv as it is on the disk: when that can't be written, nobody is paused
+places_run() {
+	local out
+	[[ -s "$PLACES" || -s "$PPLACES" || -s "$PLACESHELD" || -s "$PLACESOVER" ]] || return 0
+	out=$(RESET="${PLACES_RESET:-}" awk -F'\t' -v OFS='\t' -v now="$NOW" -v today="$TODAY" -v midnight="$(midnight)" -v old="$SIGHTED_OLD" -v hour="$PLACES_PAUSE" '
+		function limit(k, m, a) { if (!(k in max)) order[++n]=k; max[k]=m+0; act[k]=a }
+		f=="people" { person[$1]=$2; next }
+		f=="places" { limit($1, $2, $3); next }
+		f=="pplaces" { limit("@" $1, $2, $3); next }
+		f=="allow" { if ($2=="places" && now < $3+0) free[$1]=1; next }
+		f=="paused" { if ($2 != "places") other[$1]=1; next }          # (paused for another reason)
+		f=="held" { held[++h]=$1; until[$1]=$2+0; count[$1]=$3+0; nth[$1]=$5+0; day[$1]=$6; next }
+		f=="over" { since[$1]=$5; next }
+		$1=="AT" { recent=(now-$2 <= old && $2-now <= old); next }
+		recent && $1=="DEV" { seen[$2]=$3+0; fresh[$2]=$5+0; next }
+		recent && $1=="PERSON" { seen["@" $2]=$3+0; fresh["@" $2]=$4+0; next }
+		END {
+			# the owner just set this limit: its pauses are counted from the start again (a running one is the first)
+			r=ENVIRON["RESET"]; if (r in nth) { nth[r]=(count[r] > 0) ? 1 : 0; if (count[r]==0) day[r]="" }
+			for (i=1; i<=h; i++) {
+				k=held[i]; if (count[k]==0) { if (day[k]==today) print "H", k, until[k], 0, 0, nth[k], day[k]; continue }
+				was[k]=1; c=(seen[k] > count[k]) ? seen[k] : count[k]
+				# (until: never more than a day ahead, unless the clock was put back)
+				if ((k in max) && act[k]=="pause" && c > max[k] && !(k in free) && until[k]-now <= 86400+2*hour && (now < until[k] || fresh[k]+0 > max[k]))
+					print "H", k, until[k], c, max[k], nth[k], day[k]
+				else if (day[k]==today && k != r) print "H", k, until[k], 0, 0, nth[k], day[k]
+			}
+			# a person is worth a pause while one of their devices has internet
+			for (d in person) if (!(d in other) && !(d in free)) some["@" person[d]]=1
+			for (i=1; i<=n; i++) {
+				k=order[i]; if (!recent || !(seen[k] > max[k])) continue
+				print "O", k, seen[k], max[k], act[k], (k in since) ? since[k] : now
+				if (act[k] != "pause" || (k in was) || (k in free) || (substr(k, 1, 1)=="@" ? !(k in some) : (k in other))) continue
+				x=(k in day && day[k]==today) ? nth[k]+1 : 1; t=now+hour
+				if (x > 1 && midnight > t) t=midnight
+				new[++m]="H" OFS k OFS t OFS seen[k] OFS max[k] OFS x OFS today
+			}
+			for (i=1; i<=m; i++) print new[i]
+		}' f=people "$PEOPLE" f=places "$PLACES" f=pplaces "$PPLACES" f=allow "$ALLOW" f=paused "$PAUSED" f=held "$PLACESHELD" f=over "$PLACESOVER" \
+			f=now <(cat "$SIGHTED" 2>/dev/null || true) | awk -F'\t' '
+		# (a new pause takes the place of the one that was over)
+		{ k=$1 FS $2; if (!(k in line)) order[++n]=k; line[k]=$0 } END { for (i=1; i<=n; i++) print line[order[i]] }')
+	put_tagged O "$out" "$PLACESOVER" || true
+	put_tagged H "$out" "$PLACESHELD" || { echo "couldn't write $PLACESHELD (is the disk full?): nobody is paused for their places" >&2; return 0; }
+}
+
 # apply_limits: paused.tsv worked out again from the settings, the usage and the clock, in one step.
 # What's kept from before: pauses by hand, since when, and which limit it was while that still holds.
 apply_limits() {
@@ -450,19 +539,21 @@ apply_limits() {
 		f=="limits"  { dev($1); ld[$1]=$2; lm[$1]=$3; la[$1]=$4; next }
 		f=="plimits" { ld["@" $1]=$2; lm["@" $1]=$3; la["@" $1]=$4; next }
 		f=="hours"   { dev($1); hours[$1]=$2; next }
+		f=="held"    { if ($3+0 > 0) { if (substr($1, 1, 1) != "@") dev($1); pc[$1]=$3; pm[$1]=$4 } next }
 		f=="allow"   { allowed[$1, $2]=1; order2[++count2]=$1 "\t" $2 (NF > 2 ? "\t" $3 : ""); next }
 		f=="day"     { du[$1]+=$2+$3; next }
 		f=="month"   { mu[$1]+=$2+$3; next }
 		# does the limit of key (a device, or @person) hold back the device n?
 		function daily(key, n)   { return la[key]=="pause" && ld[key] > 0 && du[key] >= ld[key]+0 && !((n, d) in allowed) && !((key, d) in allowed) }
 		function monthly(key, n) { return la[key]=="pause" && lm[key] > 0 && mu[key] >= lm[key]+0 && !((n, m) in allowed) && !((key, m) in allowed) }
+		function placed(key, n)  { return (key in pc) && !((n, "places") in allowed) && !((key, "places") in allowed) }
 		END {
 			for (i=1; i<=count; i++) if ((n=order[i]) in person) { du["@" person[n]]+=du[n]; mu["@" person[n]]+=mu[n] }
 			for (i=1; i<=count2; i++) {
 				split(order2[i], x, "\t")
 				if (x[2]=="hours") ok=(x[1] in hours) && now < x[3]+0 && !inside(hours[x[1]])
-				else ok=(x[2]==d || x[2]==m) && (substr(x[1], 1, 1) != "@" || substr(x[1], 2) in people)
-				if (ok) print "A", order2[i]; else if (x[2]=="hours") delete allowed[x[1], "hours"]
+				else ok=(x[2]=="places" ? now < x[3]+0 : (x[2]==d || x[2]==m)) && (substr(x[1], 1, 1) != "@" || substr(x[1], 2) in people)
+				if (ok) print "A", order2[i]; else if (x[2]=="hours" || x[2]=="places") delete allowed[x[1], x[2]]
 			}
 			for (i=1; i<=count; i++) {
 				n=order[i]; p=(n in person) ? person[n] "" : ""; was=reason[n]; whose=by[n] ""; r=w=why=""
@@ -484,9 +575,14 @@ apply_limits() {
 					else if (ok_pd) { r="daily"; w=p }
 					else if (ok_pm) { r="monthly"; w=p }
 					else if ((n in hours) && !inside(hours[n]) && !((n, "hours") in allowed)) { r="hours"; why=hours[n] }
+					else if (placed(n, n)) r="places"
+					# last, only for one that nothing else pauses: vpn-report counts those with this reason among the
+					# devices in use, and any other would keep the person paused for as long as it stays connected
+					else if (key != "" && placed(key, n)) { r="places"; w=p }
 					key=(w != "") ? key : n
 					if (r=="daily") why="daily limit reached " (w != "" ? "by the devices of " w " together " : "") "(" sz(du[key]) " of " sz(ld[key]) " today), back at midnight"
 					if (r=="monthly") why="monthly limit reached " (w != "" ? "by the devices of " w " together " : "") "(" sz(mu[key]) " of " sz(lm[key]) " this month), back on the 1st"
+					if (r=="places") why=pc[key] " at once" (w != "" ? " by the devices of " w : "") ", " pm[key] " allowed"
 				}
 				same=(r==was && w==whose)
 				t=since[n]
@@ -498,14 +594,15 @@ apply_limits() {
 					else if (was=="monthly") why=(substr(since[n], 1, 7)==m) ? "it is under its limits" : "a new month started"
 					else if (was=="expired") why="its last day was changed"
 					else if (was=="overage") why="a new month started"
+					else if (was=="places") why="its pause for too many places is over"
 					else if (was=="hours") why=(n in hours) ? "its hours began" : "it has no hours now"
 					else why="it is no longer a device of " whose
 					print "L", n " has internet again: " why
-				} else if (r=="expired" || r=="hours") print "L", n " paused: " r " (" why ")"
+				} else if (r=="expired" || r=="hours" || r=="places") print "L", n " paused: " r " (" why ")"
 				else if (r != "manual") print "L", n " paused: " why
 			}
 		}' f=paused "$PAUSED" f=expiry "$EXPIRY" f=people "$PEOPLE" f=pexpiry "$PEXPIRY" f=limits "$LIMITS" f=plimits "$PLIMITS" \
-			f=hours "$HOURS" f=allow "$ALLOW" f=day "$DAYFILE" f=month -)
+			f=hours "$HOURS" f=held "$PLACESHELD" f=allow "$ALLOW" f=day "$DAYFILE" f=month -)
 	put_tagged P "$out" "$PAUSED"
 	put_tagged A "$out" "$ALLOW"
 	while IFS= read -r line; do log_event "$line"; done < <(sed -n 's/^L	//p' <<< "$out")
@@ -836,9 +933,11 @@ report() { # the machine-readable report (see the top)
 	awk -F'\t' -v OFS='\t' '
 		f=="PAUSED" { if (NF>=3) { if ($4 != "") print f, $1, $2, $3, $4; else print f, $1, $2, $3 } next }
 		f=="LIMIT" || f=="PLIMIT" { if (NF>=4) print f, $1, $2, $3, $4; next }
-		f=="CAP" { if (NF>=3) print f, $1, $2, $3; next }
+		f=="CAP" || f=="PLACES" || f=="PPLACES" { if (NF>=3) print f, $1, $2, $3; next }
 		NF>=2 { print f, $1, $2 }' f=LIMIT "$LIMITS" f=PAUSED "$PAUSED" f=EXPIRY "$EXPIRY" f=PERSON "$PEOPLE" f=PLIMIT "$PLIMITS" \
-			f=PEXPIRY "$PEXPIRY" f=LABEL "$LABELS" f=CAP "$CAPS" f=HOURS "$HOURS"
+			f=PEXPIRY "$PEXPIRY" f=LABEL "$LABELS" f=CAP "$CAPS" f=HOURS "$HOURS" \
+			f=PLACES "$PLACES" f=PPLACES "$PPLACES"
+	inuse
 	uncounted | sed 's/^/UNCOUNTED\t/'
 	[[ -s "$HOURFILE" ]] && awk -F'\t' 'NF>=3 && ($2+0 > 0 || $3+0 > 0) { printf "HOUR\t%s\t%.0f\t%.0f\n", $1, $2, $3 }' "$HOURFILE" || true
 	[[ -s "$DIR/guest-cleanup" ]] && printf 'GUESTCLEAN\t%s\n' "$(cat "$DIR/guest-cleanup")" || true
@@ -883,6 +982,8 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 		$1=="LABEL" { n[$2]=1; label[$2]=$3 }
 		$1=="CAP" { n[$2]=1; cap[$2]=mbit($3) " down, " mbit($4) " up" }
 		$1=="HOURS" { n[$2]=1; hours[$2]=$3 }
+		$1=="PLACES" { n[$2]=1; most[$2]="at most " $3 " places at once" ($4=="pause" ? " (pauses)" : "") }
+		$1=="INUSE" { n[$2]=1; inuse[$2]=$3 }
 		END {
 			for (d in n) {
 				if (dev != "" && d "" != dev) continue
@@ -895,11 +996,13 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 					lim=lim (la[d]=="pause" ? ", pause" : ", alert")
 				}
 				st="active"
-				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="overage") ? "paused until the next month" : "paused by hand"
+				if (d in p) st=(p[d]=="daily") ? "paused until midnight" : (p[d]=="monthly") ? "paused until the 1st" : (p[d]=="expired") ? "expired" : (p[d]=="hours") ? "outside its hours" : (p[d]=="places") ? (by[d] != "" ? "paused, too many devices in use at once" : "paused, in use from too many places") : (p[d]=="overage") ? "paused until the next month" : "paused by hand"
 				if ((d in p) && by[d] != "") st=st " (with " by[d] ")"
 				if (d in ex) st=st (p[d]=="expired" && by[d]=="" ? " after " : ", until ") ex[d]
 				if (d in hours) st=st ", hours " hours[d]
 				if (d in cap) st=st ", " cap[d]
+				if (d in inuse) st=st ", in use from " inuse[d] " places"
+				if (d in most) st=st ", " most[d]
 				if (d in who) st=st ", of " who[d]
 				if (d in label) st=st ", \"" label[d] "\""
 				printf "%d\t%d\t%.0f\t%s\t%-16s %9s %9s  %-32s %-13s %s\n", (d in p) ? 0 : 1, f*1000, md[d], d,
@@ -919,6 +1022,7 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 		$1=="PERSON" { devs[$3]=devs[$3] (devs[$3]=="" ? "" : ", ") $2; who[$2]=$3 }
 		$1=="PLIMIT" { ld[$2]=$3; lm[$2]=$4; la[$2]=$5 }
 		$1=="PEXPIRY" { ex[$2]=$3 }
+		$1=="PPLACES" { most[$2]="at most " $3 " devices at once" ($4=="pause" ? " (pauses)" : "") }
 		END {
 			for (d in who) { t[who[d]]+=td[d]; m[who[d]]+=md[d] }
 			for (p in devs) {
@@ -926,7 +1030,7 @@ show_table() { # show_table [name]: the report as a table, paused first, then cl
 				if (ld[p] > 0) lim=sz(ld[p]) "/day"
 				if (lm[p] > 0) lim=lim (lim=="" ? "" : ", ") sz(lm[p]) "/month"
 				lim=(lim=="") ? "no limit" : lim (la[p]=="pause" ? ", pause" : ", alert")
-				print p ": " sz(t[p]) " today, " sz(m[p]) " this month; " lim (ex[p] != "" ? "; until " ex[p] : "") "; " devs[p]
+				print p ": " sz(t[p]) " today, " sz(m[p]) " this month; " lim (ex[p] != "" ? "; until " ex[p] : "") (p in most ? "; " most[p] : "") "; " devs[p]
 			}
 		}' <<< "$rep" | sort)
 	[[ -z "$people" ]] || printf '\n%s\n' "$people"
@@ -962,10 +1066,15 @@ need_person() { # sets person
 # a person without devices loses their limit and last day (and apply_limits drops their allowances)
 drop_people() {
 	local f tmp
-	for f in "$PLIMITS" "$PEXPIRY"; do
+	for f in "$PLIMITS" "$PEXPIRY" "$PPLACES"; do
 		[[ -s "$f" ]] || continue
 		tmp=$(mktemp "$DIR/.tmp.XXXXXX")
 		awk -F'\t' 'f=="people" { has[$2]=1; next } ($1 in has)' f=people "$PEOPLE" f=it "$f" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+	done
+	for f in "$PLACESHELD" "$PLACESOVER"; do
+		[[ -s "$f" ]] || continue
+		tmp=$(mktemp "$DIR/.tmp.XXXXXX")
+		awk -F'\t' 'f=="people" { has["@" $2]=1; next } substr($1, 1, 1) != "@" || ($1 in has)' f=people "$PEOPLE" f=it "$f" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 	done
 }
 # parse_limit FILE WHO OPTIONS: sets daily, monthly, action and old (its line before)
@@ -986,6 +1095,17 @@ parse_limit() {
 		shift
 	done
 	(( daily > 0 || monthly > 0 )) || { echo "give --daily and/or --monthly (or --clear)" >&2; exit 64; }
+}
+# parse_places CURRENT N|none [--action alert|pause]: sets max ("" for none) and action, which stays the CURRENT one unless
+# it's said ("": there's no limit yet, and a new one only alerts)
+parse_places() {
+	action="${1:-alert}" max="${2:-}"; shift
+	if [[ "$max" == none && $# -eq 1 ]]; then max=""; return 0; fi
+	[[ "$max" =~ ^([1-9]|1[0-9]|20)$ ]] || { echo "give a number from 1 to 20, or none" >&2; exit 64; }
+	[[ $# -gt 1 ]] || return 0
+	[[ "$2" == --action ]] || { echo "unknown option: $2" >&2; exit 64; }
+	action="${3:-}"
+	[[ $# -eq 3 && "$action" =~ ^(alert|pause)$ ]] || { echo "--action: alert or pause" >&2; exit 64; }
 }
 tz_option() { case "${1:-}" in --tz) set_tz "${2:-}" ;; "") ;; *) echo "unknown option: $1" >&2; exit 64 ;; esac; }
 # parse_day TEXT: sets day, to a date or "never"
@@ -1121,7 +1241,7 @@ guard_said() {
 
 # what a command that may pause or unpause ends with
 settle() {
-	apply_limits; enforce; hold 20 || rc_enforce=$?
+	places_run; apply_limits; enforce; hold 20 || rc_enforce=$?
 	left
 }
 left() { [[ ! -d "$SUB_INFO" ]] || report | sub_userinfo || true; }      # what each device has left, for its subscription
@@ -1132,6 +1252,7 @@ still_paused() { # (a device can have more than one reason)
 	case "$(get "$PAUSED" "$1" 2)" in
 		daily) echo "$1 is paused now: daily limit reached" ;;
 		monthly) echo "$1 is paused now: monthly limit reached" ;;
+		places) if [[ -n "$(get "$PAUSED" "$1" 4)" ]]; then printf '%s\n' "$1 is paused now: too many devices of $(get "$PAUSED" "$1" 4) are in use at once"; else echo "$1 is paused now: in use from too many places"; fi ;;
 		hours) echo "$1 is paused now: it's outside its hours" ;;
 		expired) echo "$1 is paused: its last day is over" ;;
 	esac
@@ -1143,6 +1264,7 @@ case "$cmd" in
 	collect)
 		collect_traffic
 		guard_run || true
+		places_run
 		apply_limits
 		enforce
 		caps_sync || { rc_enforce=70; echo "speed caps: $caps_why" >&2; }
@@ -1281,7 +1403,7 @@ case "$cmd" in
 			set_line "$HOURS" "$name" "$(printf '%s\t%s' "$name" "$spec")"
 			log_event "$name has internet in these hours: $spec"; what="$name has internet: $spec"
 		fi
-		allow_hours "$name"          # (what a resume allowed was until the old hours)
+		allow_until "$name" hours          # (what a resume allowed was until the old hours)
 		settle; echo "$what"
 		;;
 	cap)
@@ -1322,6 +1444,36 @@ case "$cmd" in
 		what="$(awk -v d="$down" -v u="$up" 'BEGIN { print (d > 0 ? d/1000 " Mbit/s" : "no limit") " down, " (u > 0 ? u/1000 " Mbit/s" : "no limit") " up" }')"
 		log_event "$name speed cap: $what"
 		echo "speed cap for $name: $what (WireGuard and OpenVPN)"
+		;;
+	places)
+		name="${1:-}"; shift || true
+		need_device "$name"
+		if [[ $# -eq 0 ]]; then
+			now=$(inuse | n="$name" awk -F'\t' '$2""==ENVIRON["n"]"" { print "; in use from " $3 " places now (" $4 ")" }')
+			if [[ -n "$(get "$PLACES" "$name")" ]]; then echo "places at once for $name: $(places_text "$(get "$PLACES" "$name" 2)" "$(get "$PLACES" "$name" 3)")$now"
+			else echo "places at once for $name: no limit$now"; fi
+			exit 0
+		fi
+		parse_places "$(get "$PLACES" "$name" 3)" "$@"
+		if [[ -z "$max" ]]; then
+			[[ -z "$(get "$PLACES" "$name")" ]] || log_event "$name may be in use from any number of places now"
+			set_line "$PLACES" "$name" ""; what="no limit"
+		else
+			set_line "$PLACES" "$name" "$(printf '%s\t%s\t%s' "$name" "$max" "$action")"; what=$(places_text "$max" "$action")
+			log_event "places at once for $name: $what"
+		fi
+		PLACES_RESET="$name"; settle; echo "places at once for $name: $what"
+		;;
+	person-places)
+		need_person "${1:-}"; shift
+		parse_places "$(get "$PPLACES" "$person" 3)" "$@"
+		if [[ -z "$max" ]]; then
+			set_line "$PPLACES" "$person" ""; what="no limit"
+		else
+			set_line "$PPLACES" "$person" "$(printf '%s\t%s\t%s' "$person" "$max" "$action")"; what=$(places_text "$max" "$action")
+		fi
+		log_event "devices at once for $person: $what"
+		PLACES_RESET="@$person"; settle; printf '%s\n' "devices at once for $person: $what"
 		;;
 	label)
 		name="${1:-}"
@@ -1398,6 +1550,7 @@ case "$cmd" in
 			case "$reason" in
 				daily) allow_add "@$person" "$TODAY"; log_event "$name resumed by hand, with $person; not paused again today" ;;
 				monthly) allow_add "@$person" "$MONTH"; log_event "$name resumed by hand, with $person; not paused again this month" ;;
+				places) allow_until "@$person" places "$(midnight)"; log_event "$name resumed by hand, with $person; not paused for their places again today" ;;
 				*) log_event "$name resumed by hand, with $person" ;;
 			esac
 		done < <(devices_of "$person")
@@ -1407,8 +1560,8 @@ case "$cmd" in
 	forget)
 		name="${1:-}"
 		[[ "$name" =~ $NAME_RE ]] || { echo "invalid device name" >&2; exit 64; }
-		had=$(cat "$LIMITS" "$PAUSED" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" | n="$name" awk -F'\t' '$1""==ENVIRON["n"]"" { f=1 } END { if (f) print 1 }')
-		for f in "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" "$GUESTS" "$SEEN"; do set_line "$f" "$name" ""; done
+		had=$(cat "$LIMITS" "$PAUSED" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" "$PLACES" | n="$name" awk -F'\t' '$1""==ENVIRON["n"]"" { f=1 } END { if (f) print 1 }')
+		for f in "$LIMITS" "$PAUSED" "$ALLOW" "$EXPIRY" "$PEOPLE" "$LABELS" "$CAPS" "$HOURS" "$GUESTS" "$SEEN" "$PLACES" "$PLACESHELD" "$PLACESOVER"; do set_line "$f" "$name" ""; done
 		# and what it used: a new device of the same name starts with nothing (its page shows the days and hours)
 		while IFS= read -r f; do set_line "$f" "$name" ""; done < <(grep -l -- "^$name	" "$DIR"/day-*.tsv "$DIR"/dhour-*.tsv 2>/dev/null || true)
 		drop_people
@@ -1465,7 +1618,8 @@ case "$cmd" in
 			manual|overage) log_event "$name resumed by hand" ;;
 			daily) allow_add "$name" "$TODAY"; log_event "$name resumed by hand; not paused again today" ;;
 			monthly) allow_add "$name" "$MONTH"; log_event "$name resumed by hand; not paused again this month" ;;
-			hours) until=$(next_hours "$(get "$HOURS" "$name" 2)"); allow_hours "$name" "$until"
+			places) allow_until "$name" places "$(midnight)"; log_event "$name resumed by hand; not paused for its places again today" ;;
+			hours) until=$(next_hours "$(get "$HOURS" "$name" 2)"); allow_until "$name" hours "$until"
 				log_event "$name resumed by hand; its hours count again from $(date -d "@$until" '+%F %H:%M')" ;;
 		esac
 		settle; echo "resumed $name"; still_paused "$name"

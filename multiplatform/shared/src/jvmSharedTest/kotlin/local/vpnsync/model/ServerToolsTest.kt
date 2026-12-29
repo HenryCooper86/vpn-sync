@@ -197,7 +197,7 @@ class ServerToolsTest : ModelTest() {
         check("an unstable device", r.devices.count { it.verdict == ReportVerdict.unstable }, 1)
         check("its issues, in words", r.devices.first { it.verdict == ReportVerdict.unstable }.issues.map { it.text },
             listOf("The connection was interrupted 4 times and came back within 10 minutes.", "OpenVPN timed out 4 times: the device lost its network, or the connection was dropped on the way.",
-                "It was dropped once because its VPN or the server stopped."))
+                "It was dropped once because its VPN or the server stopped.", "In use from up to 3 places at once."))
         check("one that is paused", r.devices.single { it.verdict == ReportVerdict.paused }.issues.map { it.text }, listOf("It was paused at its monthly limit."))
         check("a device with no drops", DeviceReport("x", ReportVerdict.good, 3600.0, 0, 0, 0, 0.0, 1, true, listOf(ReportSegment("openvpn", now, now, "open", null))).summary, "Online 1 hr, no drops.")
         check("not connected", DeviceReport("x", ReportVerdict.unused, 0.0, 0, 0, 0, 0.0, 0, false).summary, "Not connected in this time.")

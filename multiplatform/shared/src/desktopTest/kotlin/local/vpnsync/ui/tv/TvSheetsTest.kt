@@ -123,6 +123,8 @@ class TvSheetsTest {
     @Test fun lastDay() = walk("lastday", all = false) { openLastDay(it, store, "Tokyo", UsageTarget.Device("alex-iphone"), live) }
     @Test fun hours() = walk("hours") { openRule(it, store, "Tokyo", "alex-iphone", live, DeviceRule.hours) }
     @Test fun cap() = walk("cap") { openRule(it, store, "Tokyo", "alex-iphone", live, DeviceRule.cap) }
+    @Test fun places() = walk("places") { openRule(it, store, "Tokyo", "pixel-8", live, DeviceRule.places) }
+    @Test fun personPlaces() = walk("person-places") { openRule(it, store, "Tokyo", "Alex", live, DeviceRule.places, person = true) }
     @Test fun sites() = walk("sites") { openSites(it, store, "Tokyo", "alex-iphone", live) }
     @Test fun twoServers() = walk("two") { openTwoServers(it, store, "Tokyo", "alex-iphone", live) }
     @Test fun auto() = walk("auto") { openAutoConnect(it, store, "Tokyo", "alex-iphone", live) }

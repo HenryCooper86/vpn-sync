@@ -227,7 +227,7 @@ the tools, and enables the timers. Other VPNs are added later with their own too
 
 | Unit | When | What it does |
 |---|---|---|
-| `vpn-usage.timer` | every minute | `vpn-usage collect` (count, enforce limits, pauses and hours), then `vpn-report collect` (connects and drops), then `vpn-notify check` (alerts) |
+| `vpn-usage.timer` | every minute | `vpn-usage collect` (count, enforce limits, pauses and hours), then `vpn-report collect` (connects and drops, and from how many places each device is in use), then `vpn-notify check` (alerts) |
 | `vpn-endpoint-sync.timer` | every 15 minutes | Rewrites the profiles' endpoint when the server's public IP changes, and updates dynamic DNS |
 | `vpn-upkeep.timer` | daily | `vpn-update check`: are Xray and sing-box current, are security updates or a reboot waiting. Changes nothing |
 | `vpnsync-sub.service` | always, when subscriptions are on | The HTTPS file server for subscriptions and pages |
@@ -264,9 +264,15 @@ flowchart LR
   trends from that (`UsageHistory`), the same way in Swift, Kotlin and the command (`tests/parity/history.txt`).
 - Limits are daily or monthly, per device or per person (the sum of their devices), and either alert or pause. A
   last day, internet hours (up to 7 rules, in the owner's time zone) and a manual pause work the same way. Each
-  run works it out again, in this order: manual pause, last day, limits, hours.
+  run works it out again, in this order: manual pause, last day, limits, hours, places at once.
+- Places at once: `vpn-report collect` keeps what it saw of each device in the last 30 minutes (networks only) in
+  `/var/lib/vpn-sync/report/places.json` and replaces `places.tsv` next to it every minute with the counts. The next
+  minute's `vpn-usage collect` compares them with the limits (`places.tsv` and `pplaces.tsv` in
+  `/var/lib/vpn-sync/usage/`), keeps running pauses in `places-held.tsv` and who is over in `places-over.tsv` (which
+  `vpn-notify` reads). A count older than 3 minutes pauses nobody. Reality's times come from Xray's online list, the
+  add-ons' networks from `vpnsync-count`.
 - A pause doesn't revoke anything: the device's VPN addresses are dropped in the `VPNSYNC-BLOCK` chain, first in
-  `FORWARD`, for IPv4 and IPv6. On Reality and the sing-box add-ons the device is taken out of the running
+  `FORWARD`, for IPv4 and IPv6. On Reality, AmneziaWG and the sing-box add-ons the device is taken out of the running
   configuration until it is resumed.
 - A speed cap is a `tc` policer on WireGuard and OpenVPN.
 - `vpn-notify` sends alerts through ntfy, Telegram or a webhook: a VPN down or back, a reboot, a new IP, memory or

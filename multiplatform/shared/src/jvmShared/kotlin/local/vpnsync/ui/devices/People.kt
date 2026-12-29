@@ -140,6 +140,7 @@ private fun PersonView(store: Store, server: String, person: String, live: Serve
                         }
                     }
                 }
+                u.personPlaces[person]?.let { row { ValueRow(tr("Devices at once"), it.summary) } }
                 pauses.firstOrNull { it.person == person }?.let { p ->
                     row {
                         Row(RowPadding.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,6 +160,7 @@ private fun PersonView(store: Store, server: String, person: String, live: Serve
                 }
                 row { ActionRow(if (u.personExpiry[person] == null) tr("Set Last Day…") else tr("Change Last Day…"), "calendar") { openLastDay(sheets, store, server, UsageTarget.Person(person), live) } }
                 row { ActionRow(if (limit == null) tr("Set Usage Limit…") else tr("Edit Usage Limit…"), "gauge.with.dots.needle.50percent") { openLimit(sheets, store, server, UsageTarget.Person(person), live) } }
+                row { ActionRow(tr("Devices at Once…"), "mappin.and.ellipse") { openRule(sheets, store, server, person, live, DeviceRule.places, person = true) } }
                 if (limit != null) row {
                     ActionRow(tr("Remove Limit"), "xmark.circle", destructive = true) {
                         sheets.confirm(

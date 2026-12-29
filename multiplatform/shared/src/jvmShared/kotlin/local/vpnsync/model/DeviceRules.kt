@@ -5,7 +5,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import local.vpnsync.tr
 
-// A device's speed cap and internet hours (vpn-usage cap / hours).
+// A device's speed cap, internet hours and how many places at once (vpn-usage cap / hours / places).
 
 /** kbit/s; 0: no cap in that direction. */
 data class SpeedCap(val down: Int = 0, val up: Int = 0) {
@@ -84,6 +84,26 @@ data class InternetHours(val rules: List<Rule>) {
         fun days(r: Rule): String =
             if (r.from == 1 && r.to == 7) tr("Every day") else if (r.from == r.to) day(r.from) else "${day(r.from)}–${day(r.to)}"
     }
+}
+
+/**
+ * How many places at once a device may be in use from, or how many of a person's devices at once (vpn-usage places /
+ * person-places). A place is a network, so people behind one router are one.
+ */
+data class PlacesLimit(
+    val max: Int,
+    val pauses: Boolean = false,            // false: tell only
+) {
+    /** "At most 2, pauses" */
+    val summary: String get() = if (pauses) tr("At most %lld, pauses", max) else tr("At most %lld, tells you", max)
+
+    companion object { const val most = 20 }
+}
+
+/** From how many places a device is in use now (two or more), and their networks (/24 or /48). */
+data class InUse(val count: Int, val networks: List<String>) {
+    /** "In use from 3 places" */
+    val label: String get() = tr("In use from %lld places", count)
 }
 
 /** A label or a person's name as the server takes it: 1 to 40 characters on one line, not starting with - or @. */

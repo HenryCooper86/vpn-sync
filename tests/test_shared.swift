@@ -447,6 +447,7 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("outside its hours", u.paused["a"]?.person == nil && u.paused["a"]?.reason == "hours", true)
         check("an old pause line", UsageState.parse("USAGEAT\t1\t2026-11-30\nPAUSED\tx\tmanual\t2026-11-30")!.paused["x"], PauseInfo(reason: "manual", since: "2026-11-30"))
         check("hours round trip", u.hours["a"]?.spec, "1-5 07:00-22:00;6 22:00-02:00")
+        places()
         for bad in ["", "8 07:00-22:00", "5-1 07:00-22:00", "1 7:00-22:00", "1 07:60-22:00", "1 24:00-24:00", "1 07:00-24:01", "1 07:00-22:00;", String(repeating: "1 07:00-22:00;", count: 7) + "1 07:00-22:00"] {
             check("not hours: \(bad.prefix(16))", InternetHours(spec: bad) == nil, true)
         }
@@ -555,6 +556,32 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("moved, a day that isn't one", ReportIssue(level: .warn, code: "moved", values: ["wireguard", "openvpn", "soon"]).text, "It moved from WireGuard to OpenVPN on soon: WireGuard may be blocked where it is now.")
         let r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tmoved\topenvpn\treality\t2026-12-09\nEND\n")
         check("moved, read from the report", r?.devices.first?.issues.map { [$0.code] + $0.values }, [["moved", "openvpn", "reality", "2026-12-09"]])
+    }
+
+    // MARK: places at once
+
+    static func places() {
+        let t = "USAGEAT\t1\t2026-11-30\nPERSON\ta\tAnn\nPLACES\ta\t2\tpause\nPLACES\tb\t20\talert\nPPLACES\tAnn\t3\talert\nINUSE\ta\t3\t81.2.69.0,2001:db8:1::\nINUSE\tc\t1\t81.2.69.0\nPAUSED\ta\tplaces\t2026-11-30\nPAUSED\tb\tplaces\t2026-11-30\tAnn\n"
+        let u = UsageState.parse(t)!
+        check("places: the limits", [u.places["a"], u.places["b"], u.personPlaces["Ann"]], [PlacesLimit(max: 2, pauses: true), PlacesLimit(max: 20), PlacesLimit(max: 3)])
+        check("places: in use", u.inUse, ["a": InUse(count: 3, networks: ["81.2.69.0", "2001:db8:1::"])])
+        check("places: in words", [u.places["a"]!.summary, u.personPlaces["Ann"]!.summary, u.inUse["a"]!.label], ["At most 2, pauses", "At most 3, tells you", "In use from 3 places"])
+        check("places: the pause", [u.paused["a"]!.label, u.paused["b"]!.label], ["Paused: in use from too many places. Back by itself later.", "Paused with Ann's devices: too many in use at once. Turn the VPN off on one."])
+        var p = SnapshotParser()
+        _ = p.feed("SNAPSHOT\t1")
+        for line in t.split(separator: "\n") { _ = p.feed(String(line)) }
+        check("places: in the live stream", p.feed("END")?.usage?.inUse["a"]?.count, 3)
+        var before = UsageState(); before.day = "2026-11-30"
+        var after = before; after.paused["a"] = PauseInfo(reason: "places", since: "2026-11-30")
+        check("places: paused, then back", [UsageEvent.changes(from: before, to: after).map(\.text), UsageEvent.changes(from: after, to: before).map { $0.text + "/" + $0.detail }],
+              [["was paused: in use from too many places"], ["has internet again/"]])
+        after.paused["a"]?.person = "Ann"
+        check("places: paused with a person's devices", UsageEvent.changes(from: before, to: after).map { $0.text + "/" + $0.detail }, ["was paused with Ann's devices: too many in use at once/back by itself later"])
+        let r = ConnectionReport.parse("REPORT\t1000\t900\t100\t990\nDEV\tphone\tgood\t0\t0\t0\t0\t0\t1\t0\nISSUE\tphone\twarn\tplaces\t3\nISSUE\tphone\tinfo\tpaused\tplaces\nISSUE\tphone\tinfo\tpaused\tdevices\nEND\n")
+        check("places: the report", r?.devices.first?.issues.map(\.text), ["In use from up to 3 places at once.", "It was paused for being in use from too many places.", "It was paused with the other devices of its person: too many were in use at once."])
+        check("places: its advice", r?.devices.first?.issues.first?.advice, "If you didn't share it, replace its keys. Otherwise give each device its own profile.")
+        let demo = UsageState.parse(DemoData.usage("Tokyo").joined(separator: "\n"))!
+        check("places: the demo", [demo.inUse["pixel-8"]?.count, demo.places["pixel-8"]?.max, demo.personPlaces["Alex"]?.max], [3, 3, 2])
     }
 
     // MARK: the sites Reality could look like

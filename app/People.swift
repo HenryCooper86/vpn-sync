@@ -81,6 +81,9 @@ struct PersonData: View {
                 Text(text)
             }
             if let d = usage.expiryNote(ofPerson: person) { Text(d.text).foregroundStyle(d.soon ? Color.orange : .secondary) }
+            if let l = usage.personPlaces[person] {
+                Label(l.summary, lucide: "monitor-smartphone", size: 10).labelStyle(TightLabel()).help("Devices at once")
+            }
         }
         .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
     }
@@ -101,6 +104,7 @@ struct PersonMenuItems: View {
         }
         Button(u?.personLimits[person] == nil ? "Set Usage Limit…" : "Edit Usage Limit…") { edit(LimitTarget(server: server, device: person, person: true)) }
         Button(u?.personExpiry[person] == nil ? "Set Last Day…" : "Change Last Day…") { edit(LimitTarget(server: server, device: person, lastDay: true, person: true)) }
+        Button("Devices at Once…") { edit(LimitTarget(server: server, device: person, person: true, places: true)) }
     }
     private func edit(_ t: LimitTarget) { if let onEdit { onEdit(t) } else { m.limitTarget = t } }
 }

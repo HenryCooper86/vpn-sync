@@ -212,6 +212,7 @@ internal fun DeviceSheetContent(m: DeviceSheetModel) {
             if (m.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 4.dp))
             DeviceHeader(live, n)
             ConnectionSection(live, n)
+            InUseSection(live, n)
             DataSection(m)
             DeviceRulesSection(store, m.server, n, live)
             DeviceReportSection(store, m.server, live, n)
@@ -260,6 +261,23 @@ private fun ConnectionSection(live: ServerLive, n: String) {
                 Selectable { Text(tr("From %@", c.from), fontSize = 15.sp) }
                 c.vpnIP?.let { Text(tr("VPN address %@", it), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+        }
+    }
+}
+
+/** In use from several places at once: how many, and their networks. */
+@Composable
+private fun InUseSection(live: ServerLive, n: String) {
+    val inUse = live.usage?.inUse?.get(n) ?: return
+    FormSection {
+        row {
+            Row(RowPadding.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LucideIcon("mappin.and.ellipse", size = 20.dp, tint = palette.warning)
+                Text(inUse.label, fontSize = 15.sp, color = palette.warning)
+            }
+        }
+        for (network in inUse.networks) row {
+            Selectable { Text(network, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = RowPadding.fillMaxWidth()) }
         }
     }
 }
