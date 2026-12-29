@@ -2,7 +2,10 @@
 # vpn-addon — extra VPNs and services beyond OpenVPN, WireGuard and Reality.
 #   vpn-addon catalog                 CATALOG <id> <vpn|service> <installed 0|1> <default ports> <name>\t<description>
 #   vpn-addon list                    ADDON <id> <vpn|service> <active|inactive|failed|none> <catalog|custom> <name>\t<ports>
-#   vpn-addon install ID [--port N]   one from the catalog (scripts in /usr/local/lib/vpn-sync/addons)
+#   vpn-addon install ID [--port N] [--accept-tos]
+#                                     one from the catalog (scripts in /usr/local/lib/vpn-sync/addons). --accept-tos: you
+#                                     accept Let's Encrypt's terms, for one that gets a certificate (Pocket ID; not needed
+#                                     with the subscriptions on)
 #   vpn-addon uninstall ID            catalog: removed; custom: its services stopped and forgotten
 #   vpn-addon info ID                 what to show about it (a panel address, a login…) as KEY=value
 #   vpn-addon custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... < script
@@ -203,10 +206,17 @@ install)
 		bash "$(script_of "$id")" uninstall >/dev/null || die "what an earlier install of $(meta "$id" NAME) left couldn't be taken out; try again in a few minutes"
 	fi
 	ports=$(meta "$id" PORTS)
-	if [[ "${1:-}" == --port ]]; then
-		valid_port "${2:-}" || die "--port: 1-65535"
-		ports=$(awk -v n="$2" '{ for (i = 2; i <= NF; i += 2) $i = n; print }' <<< "$ports")
-	fi
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--port)
+				valid_port "${2:-}" || die "--port: 1-65535"
+				# (TCP 80 beside another one is for Let's Encrypt's checks, which come to no other port)
+				ports=$(awk -v n="$2" '{ for (i = 2; i <= NF; i += 2) if (i == 2 || $(i - 1) " " $i != "tcp 80") $i = n; print }' <<< "$ports"); shift ;;
+			--accept-tos) export VPNSYNC_ACCEPT_TOS=1 ;;
+			*) die "unknown option: $1" ;;
+		esac
+		shift
+	done
 	[[ -n "$ports" ]] && check_ports "$ports"
 	# a failure, a signal or a caller that's gone: what it had set up goes again (each script makes its folder
 	# before it changes anything)
