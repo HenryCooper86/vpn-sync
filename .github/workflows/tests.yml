@@ -217,8 +217,9 @@ jobs:
       - name: The installer
         run: tests/test_install_linux.sh
 
-  # Pocket ID, the real one, downloaded from GitHub: for pull requests that change what the test goes through, and on
-  # every system with the others under "real".
+  # Pocket ID, the real one, downloaded from GitHub: for pull requests that change what the test goes through (the tools it
+  # runs, and those that these run: a restore and vpn-uninstall count the data and set the privacy switches), and on every
+  # system with the others under "real".
   pocketid-changed:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -230,7 +231,7 @@ jobs:
       - id: look
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
-          if grep -E '^(server/addons/pocketid\.sh|server/lib/common\.sh|server/bin/vpn-(addon|sub|update|backup|ddns|endpoint-sync|audit)|server/install\.sh|tests/server/test_pocketid\.sh|\.github/workflows/tests\.yml)$' <<< "$changed"; then echo yes=true >> "$GITHUB_OUTPUT"; fi
+          if grep -E '^(server/addons/pocketid\.sh|server/lib/(common\.sh|sub[a-z]+\.py|privacy\.py)|server/bin/vpn-(addon|sub|update|backup|ddns|endpoint-sync|audit|status|uninstall|usage|privacy)|server/install\.sh|tests/server/test_pocketid\.sh|\.github/workflows/tests\.yml)$' <<< "$changed"; then echo yes=true >> "$GITHUB_OUTPUT"; fi
 
   pocketid:
     needs: pocketid-changed
