@@ -70,8 +70,8 @@ install)
 	pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
 	( umask 077; printf 'admin %s\n' "$pass" > "$STATE/login" )
 	# the panel: port 80 on the VPN address when free (the setup page itself holds 3000 everywhere;
-	# subscriptions need 80 for their certificate, every few days)
-	web=80; if sub_on || listening tcp 80; then web=3001; fi
+	# subscriptions and Pocket ID need 80 for their certificate, every few days)
+	web=80; if sub_on || addon_on pocketid || listening tcp 80; then web=3001; fi
 	echo "$web" > "$STATE/web-port"; chmod 600 "$STATE/web-port"
 	printf '{"web":{"ip":"%s","port":%s},"dns":{"ip":"%s","port":53},"username":"admin","password":"%s"}' "$ip" "$web" "$ip" "$pass" \
 		| curl -fsS -m 20 -H 'Content-Type: application/json' -X POST http://127.0.0.1:3000/control/install/configure -d @- >/dev/null \

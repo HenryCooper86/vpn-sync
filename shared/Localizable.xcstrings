@@ -4364,6 +4364,26 @@
         }
       }
     },
+    "Accept and Install": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接受并安装"
+          }
+        }
+      }
+    },
+    "AdGuard Home's panel has TCP 80, which the certificate checks need: remove AdGuard Home and install it again after this (its panel then uses 3001)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AdGuard Home 的面板占用了证书验证需要的 TCP 80：请先移除 AdGuard Home，装好 Pocket ID 后再装回来（它的面板届时用 3001）"
+          }
+        }
+      }
+    },
     "AKIA…": {},
     "Accept and Add Server": {
       "localizations": {
@@ -6276,6 +6296,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "按协议"
+          }
+        }
+      }
+    },
+    "Copy the sign-in link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝登录链接"
           }
         }
       }
@@ -9188,6 +9218,16 @@
         }
       }
     },
+    "Dynamic DNS is off. Pocket ID and its passkeys work only while %@ still leads to this server: turn dynamic DNS on again with that name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动态 DNS 已关闭。只有当 %@ 仍指向本服务器时，Pocket ID 和它的通行密钥才能使用：请用这个域名重新开启动态 DNS。"
+          }
+        }
+      }
+    },
     "Dynamic DNS name": {
       "localizations": {
         "zh-Hans": {
@@ -10079,6 +10119,16 @@
         }
       }
     },
+    "From %@ to %@. Pocket ID's data is copied first. Signing in is off for a moment; if the new version doesn't start, the old one and that copy are put back.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 %@ 更新到 %@。会先复制一份 Pocket ID 的数据。期间短时间无法登录；如果新版本启动不了，会换回旧版本和这份数据。"
+          }
+        }
+      }
+    },
     "From %@ to %@. The new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; if it doesn't start, the old version is put back.": {
       "localizations": {
         "zh-Hans": {
@@ -10810,12 +10860,42 @@
         }
       }
     },
+    "Install %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 %@"
+          }
+        }
+      }
+    },
     "Install openresolv or systemd-resolved, then press Connect: the VPN's name server needs one of them.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "请安装 openresolv 或 systemd-resolved，然后按“连接”：VPN 的域名服务器需要其中之一。"
+          }
+        }
+      }
+    },
+    "Install Pocket ID on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上安装 Pocket ID？"
+          }
+        }
+      }
+    },
+    "Installs on %@ next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud their ports are opened for you, after a snapshot (Huawei Cloud has none).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装到 %@ 上，与已有的内容并存。VPN 会为每台设备生成链接和二维码；在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上，会先拍快照，再自动放行它们的端口（华为云没有快照）。"
           }
         }
       }
@@ -11476,16 +11556,6 @@
         }
       }
     },
-    "Installs on %@ next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean and Vultr their ports are opened for you, after a snapshot.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装到 %@ 上，与已有的内容并存。VPN 会为每台设备生成链接和二维码；在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，会先拍快照，再自动放行它们的端口。"
-          }
-        }
-      }
-    },
     "Installs security updates every day on its own. The server isn't rebooted; VPN Sync's Reboot does that when you choose.": {
       "localizations": {
         "zh-Hans": {
@@ -11652,6 +11722,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚才没有连上。系统会继续尝试。"
+          }
+        }
+      }
+    },
+    "It needs dynamic DNS on this server first: a passkey belongs to a name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要先在这台服务器上开启动态 DNS：通行密钥绑定域名。"
           }
         }
       }
@@ -12139,6 +12219,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "会先用每份配置试运行，任何一步失败都会换回原版本。使用它的设备会自动重新连接。"
+          }
+        }
+      }
+    },
+    "Its data is copied first. Signing in is off for a moment; if the new version doesn't start, the old one and that copy are put back.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会先复制一份它的数据。期间短时间无法登录；如果新版本启动不了，会换回旧版本和这份数据。"
           }
         }
       }
@@ -12924,6 +13014,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "减少"
+          }
+        }
+      }
+    },
+    "Let's Encrypt didn't give a certificate for %@ (is TCP 80 open?)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let's Encrypt 没有为 %@ 签发证书（TCP 80 开放了吗？）"
           }
         }
       }
@@ -16102,6 +16202,16 @@
         }
       }
     },
+    "Open Panel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开面板"
+          }
+        }
+      }
+    },
     "Open Server": {
       "localizations": {
         "zh-Hans": {
@@ -16142,6 +16252,16 @@
         }
       }
     },
+    "Open Sign-In Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开登录链接"
+          }
+        }
+      }
+    },
     "Open System Settings": {
       "localizations": {
         "zh-Hans": {
@@ -16158,6 +16278,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "如果服务器有云防火墙，请在其中也打开 TCP %@。"
+          }
+        }
+      }
+    },
+    "Open the dashboard while connected to this server's VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接本服务器的 VPN 后打开仪表盘。"
+          }
+        }
+      }
+    },
+    "Open the panel while connected to this server's VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接本服务器的 VPN 后打开面板。"
+          }
+        }
+      }
+    },
+    "Open the sign-in link and add a passkey within 10 minutes. It signs you in as %@, works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开登录链接，并在 10 分钟内添加通行密钥。它会让你以 %@ 身份登录，只能用一次，一小时后失效；在添加通行密钥之前，每次显示这里都会生成一个新链接。"
+          }
+        }
+      }
+    },
+    "Open the sign-in link from a phone or computer: VPN Sync there shows it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在手机或电脑上打开登录链接：那里的 VPN Sync 会显示它。"
           }
         }
       }
@@ -16823,6 +16983,16 @@
         }
       }
     },
+    "Password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码"
+          }
+        }
+      }
+    },
     "Past midnight: until %@ the next day.": {
       "localizations": {
         "zh-Hans": {
@@ -17319,6 +17489,96 @@
           "stringUnit": {
             "state": "translated",
             "value": "套餐"
+          }
+        }
+      }
+    },
+    "Pocket ID is on %@. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 在 %@ 上。这个域名不再指向这台服务器时，它的通行密钥就会失效：每个人都需要新的通行密钥。"
+          }
+        }
+      }
+    },
+    "Pocket ID is removed, with its users, their passkeys and the apps they signed in to.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 会被移除，连同它的用户、他们的通行密钥和登录过的应用。"
+          }
+        }
+      }
+    },
+    "Pocket ID is running": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 正在运行"
+          }
+        }
+      }
+    },
+    "Pocket ID is running. Open its sign-in link below and add a passkey.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 正在运行。请打开下面的登录链接并添加通行密钥。"
+          }
+        }
+      }
+    },
+    "Pocket ID isn't running, and its port is open: start it, or remove it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 没有运行，但端口仍开放：请启动它，或移除它"
+          }
+        }
+      }
+    },
+    "Pocket ID isn't running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 没有运行。"
+          }
+        }
+      }
+    },
+    "Pocket ID moves to %@ once there is a certificate for it. The passkeys made for %@ stop working then.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拿到证书后，Pocket ID 会改用 %@。届时为 %@ 创建的通行密钥将失效。"
+          }
+        }
+      }
+    },
+    "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 需要先在这台服务器上开启动态 DNS：通行密钥绑定域名，IP 地址不能用"
+          }
+        }
+      }
+    },
+    "Pocket ID's admin still has no passkey: open its one-time sign-in link and add one": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket ID 的管理员还没有通行密钥：请打开一次性登录链接添加一个"
           }
         }
       }
@@ -19547,6 +19807,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "跨过午夜，到第二天为止。"
+          }
+        }
+      }
+    },
+    "Set Up Dynamic DNS…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置动态 DNS…"
+          }
+        }
+      }
+    },
+    "Show %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 %@"
+          }
+        }
+      }
+    },
+    "Sign in to your own apps with a passkey instead of a password (OpenID Connect). Needs dynamic DNS, and TCP 80 for its certificate. Uses about 70 MB of memory.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用通行密钥代替密码登录你自己的应用（OpenID Connect）。需要动态 DNS，证书需要 TCP 80。约占用 70 MB 内存。"
+          }
+        }
+      }
+    },
+    "Sign-in link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录链接"
+          }
+        }
+      }
+    },
+    "Signing in with Pocket ID is off for a moment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "期间短时间无法用 Pocket ID 登录。"
           }
         }
       }
@@ -22359,6 +22669,26 @@
         }
       }
     },
+    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its dynamic DNS name. It needs TCP 80 and 8449: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的动态 DNS 域名申请证书。它需要 TCP 80 和 8449：在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上会自动放行，在其他地方请先在服务商的防火墙中放行。"
+          }
+        }
+      }
+    },
+    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的 IP 地址申请证书。它需要 TCP 80 和 8446：在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上会自动放行，在其他地方请先在服务商的防火墙中放行。"
+          }
+        }
+      }
+    },
     "The VPN Sync Tunnel service is switched off in Windows. Switch it on in Services, then press Connect.": {
       "localizations": {
         "zh-Hans": {
@@ -24444,16 +24774,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款：letsencrypt.org/repository），并为其 IP 地址获取证书。需要 TCP 80 和 8446：在 Lightsail 上会自动开放，其他服务商请先在其防火墙中放行。"
-          }
-        }
-      }
-    },
-    "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its IP address. It needs TCP 80 and 8446: on Lightsail, Hetzner, DigitalOcean and Vultr they're opened for you, elsewhere allow them in the provider's firewall first.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "服务器会创建一个 Let's Encrypt 账户（即接受其条款，见 letsencrypt.org/repository），并为它的 IP 地址申请证书。它需要 TCP 80 和 8446：在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会自动放行，在其他地方请先在服务商的防火墙中放行。"
           }
         }
       }
@@ -27061,6 +27381,16 @@
         }
       }
     },
+    "Use %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@？"
+          }
+        }
+      }
+    },
     "Use 1–15 letters, numbers, - or _, not starting with -.": {
       "localizations": {
         "zh-Hans": {
@@ -27197,6 +27527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "用户"
+          }
+        }
+      }
+    },
+    "User name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户名"
           }
         }
       }
@@ -28082,6 +28422,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "拿到 %1$@ 在 %2$@ 上的地址的人，也会从中得到 %3$@ 的服务器。只有两边是同一个人的设备时才这样做。%4$@ 需要已开启订阅，并且有同名的设备。"
+          }
+        }
+      }
+    },
+    "Whoever opens it is signed in as the admin. Don't pass it on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁打开它，谁就以管理员身份登录。不要转发给别人。"
           }
         }
       }

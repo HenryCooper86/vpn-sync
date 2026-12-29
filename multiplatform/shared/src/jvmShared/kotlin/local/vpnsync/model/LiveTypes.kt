@@ -27,8 +27,11 @@ data class ServerPort(
     val endPort: Int get() = toPort ?: port
     val isRange: Boolean get() = endPort != port
     val portText: String get() = if (isRange) "$port-$endPort" else "$port"
-    /** Home's way in and the other server's: they never answer a stranger, so they aren't probed. */
-    val silent: Boolean get() = vpn == "home" || vpn == "relay"
+    /**
+     * Home's way in and the other server's: they never answer a stranger, so they aren't probed. Nor is Pocket ID's TCP 80:
+     * something listens there only while its certificate is checked. The firewalls still need it open.
+     */
+    val silent: Boolean get() = vpn == "home" || vpn == "relay" || (vpn == "pocketid" && proto == "tcp" && port == 80)
 
     companion object {
         /** Parses PORT and PORTRANGE TSV lines (as printed by vpn-status / vpn-probe-info). */
@@ -241,9 +244,76 @@ object AddonText {
         "fail2ban" -> tr("Bans addresses that keep failing SSH logins for 10 minutes. VPN Sync's own connections use keys and aren't affected.")
         "hysteria2" -> tr("QUIC with obfuscation, fast on long or lossy connections. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
         "netdata" -> tr("Detailed live charts of CPU, memory, disk, network and services. The dashboard opens only through the VPN. Uses 100-200 MB of memory.")
+        "pocketid" -> tr("Sign in to your own apps with a passkey instead of a password (OpenID Connect). Needs dynamic DNS, and TCP 80 for its certificate. Uses about 70 MB of memory.")
         "shadowsocks" -> tr("Light and widely supported; the 2022 edition resists replay and probing. A link per device for Shadowrocket, Streisand, V2Box or Outline-style apps.")
         "swap" -> tr("1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.")
         "tuic" -> tr("QUIC with BBR congestion control, low latency. A link per device for Shadowrocket, Streisand, V2Box or Hiddify.")
         else -> given
+    }
+
+    private val signInNote = Regex("""Open the sign-in link and add a passkey within 10 minutes\. It signs you in as (.+?), works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown\.""")
+    private val ddnsOffNote = Regex("""Dynamic DNS is off\. Pocket ID and its passkeys work only while (\S+) still leads to this server: turn dynamic DNS on again with that name\.""")
+    private val movesNote = Regex("""Pocket ID moves to (\S+) once there is a certificate for it\. The passkeys made for (\S+) stop working then\.""")
+
+    /** A NOTE= line of vpn-addon info. The names in it (the admin, the addresses) are the server's. */
+    fun note(given: String): String {
+        when (given) {
+            "Open the panel while connected to this server's VPN." -> return tr("Open the panel while connected to this server's VPN.")
+            "Open the dashboard while connected to this server's VPN." -> return tr("Open the dashboard while connected to this server's VPN.")
+            "Pocket ID isn't running." -> return tr("Pocket ID isn't running.")
+        }
+        signInNote.matchEntire(given)?.let {
+            return tr("Open the sign-in link and add a passkey within 10 minutes. It signs you in as %@, works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown.", it.groupValues[1])
+        }
+        ddnsOffNote.matchEntire(given)?.let {
+            return tr("Dynamic DNS is off. Pocket ID and its passkeys work only while %@ still leads to this server: turn dynamic DNS on again with that name.", it.groupValues[1])
+        }
+        movesNote.matchEntire(given)?.let {
+            return tr("Pocket ID moves to %@ once there is a certificate for it. The passkeys made for %@ stop working then.", it.groupValues[1], it.groupValues[2])
+        }
+        return given
+    }
+}
+
+/**
+ * What vpn-addon info says about a service with a panel (Pocket ID, AdGuard Home, Netdata). The sign-in link and the
+ * password are secrets: asked for when they're shown, and kept nowhere.
+ */
+data class ServiceInfo(
+    val panel: String? = null,
+    /** Pocket ID's one-time link, which signs its admin in; only while the admin has no passkey. */
+    val signIn: String? = null,
+    val user: String? = null,
+    val password: String? = null,
+    val note: String? = null,
+) {
+    // (never in a log or a crash report by way of this)
+    override fun toString(): String = "ServiceInfo(panel=$panel)"
+
+    /** The name in the panel's address: Pocket ID's is the one its passkeys belong to. */
+    val panelName: String? get() = panel?.let { runCatching { java.net.URI(it).host }.getOrNull() }
+
+    companion object {
+        /** The add-ons that have something to show. */
+        val shown = setOf("adguard", "netdata", "pocketid")
+
+        fun parse(out: String): ServiceInfo {
+            var i = ServiceInfo()
+            for (line in out.split("\n")) {
+                val eq = line.indexOf('=')
+                if (eq < 0) continue
+                val value = line.substring(eq + 1).trim()
+                if (value.isEmpty()) continue
+                i = when (line.substring(0, eq)) {
+                    "PANEL" -> if (value.startsWith("https://") || value.startsWith("http://")) i.copy(panel = value) else i
+                    "SIGNIN" -> if (value.startsWith("https://")) i.copy(signIn = value) else i
+                    "USER" -> i.copy(user = value)
+                    "PASSWORD" -> i.copy(password = value)
+                    "NOTE" -> i.copy(note = AddonText.note(value))
+                    else -> i
+                }
+            }
+            return i
+        }
     }
 }

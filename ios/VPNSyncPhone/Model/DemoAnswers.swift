@@ -176,6 +176,9 @@ enum DemoAnswers {
             default: lines = relayStatus(name)
             }
         }
+        else if let f = words("vpn-addon"), f.first == "info" {
+            lines = DemoData.serviceInfo(f[safe: 1] ?? "", server: name)
+        }
         else if let f = words("vpn-addon"), f.first == "strong" {
             // (two use the stronger disguise, one of them without its new profile; launch argument -demoDisguise off: the
             // server has no AmneziaWG; old: it has version 2 until it's renewed)
@@ -246,6 +249,7 @@ enum DemoAnswers {
             default: lines = ["REALITY\ton\t8443\t\(site)\t"]
             }
         }
+        else if command.hasSuffix(DynamicDNS.pocketIDNameCommand) { lines = ["NAME=\(DemoData.pocketIDName(name))"] }
         else if command.hasSuffix("/vpn-status") { lines = DemoData.snapshot(name) }
         else if let f = words("vpn-rekey") { lines = ["REKEYED=\(f.first ?? "")"] }
         else if command.contains("vpn-report networks") { lines = DemoData.networks() }

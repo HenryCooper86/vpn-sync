@@ -259,6 +259,7 @@ rm -f "$new"
 # subscriptions, where they're on: the files and the file server as these tools make them, now, not at the next
 # renewal (up to 6 hours away). It renews the certificate only when that's due
 if [[ -f /etc/systemd/system/vpnsync-sub-renew.timer ]]; then systemctl start --no-block vpnsync-sub-renew.service >/dev/null 2>&1 || true; fi
+pocketid_again          # (and Pocket ID's certificate and name, and its unit and settings as these tools write them)
 # last: a run that stopped on the way still counts as the tools from before
 install -m 644 "$here/lib/VERSION" /usr/local/lib/vpn-sync/VERSION
 systemctl start --no-block vpn-upkeep.service >/dev/null 2>&1 || true

@@ -101,6 +101,7 @@ object DemoAnswers {
         val atHome = words("vpn-home")
         val relay = words("vpn-relay")
         val strong = words("vpn-addon")?.takeIf { it.firstOrNull() == "strong" }
+        val info = words("vpn-addon")?.takeIf { it.firstOrNull() == "info" }
         if (name == oldTools) {
             val tool = listOf("vpn-audit", "vpn-notify", "vpn-ddns", "vpn-backup", "vpn-usage guard", "vpn-privacy", "vpn-home").firstOrNull { command.contains(it) }
             if (tool != null) return CommandResult(if (tool == "vpn-usage guard") 64 else 127, ByteArray(0),
@@ -125,6 +126,7 @@ object DemoAnswers {
             if (name == oldTools) return CommandResult(127, ByteArray(0), "bash: vpn-relay: command not found")
             lines = relayLines(name, relay, now)
         }
+        else if (info != null) lines = DemoData.serviceInfo(info.getOrNull(1) ?: "", name)
         else if (strong != null) {
             // two use the stronger disguise, one of them without its new profile
             if (name == oldTools) return CommandResult(64, ByteArray(0), "usage: vpn-addon list | status")
@@ -258,6 +260,7 @@ object DemoAnswers {
             if (reality.firstOrNull() == "set") reality.getOrNull(2)?.let { coverSite[name] = it }
             lines = DemoData.coverSites(coverSite[name] ?: DemoData.coverSite)
         }
+        else if (command.endsWith(DynamicDNS.pocketIDNameCommand)) lines = listOf("NAME=" + DemoData.pocketIDName(name))
         else if (command.endsWith("/vpn-status")) lines = DemoData.snapshot(name, now)
         else if (rekey != null) lines = listOf("REKEYED=${rekey.firstOrNull() ?: ""}")
         else if (command.contains("vpn-report networks")) lines = DemoData.networks(now)

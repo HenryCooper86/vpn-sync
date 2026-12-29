@@ -182,6 +182,15 @@ class ProberTest : ModelTest() {
         check("the ports that were refused are silent while others answered", rep.silent.map { it.vpn }, listOf("openvpn", "reality"))
     }
 
+    @Test fun pocketIDsPort80IsntProbed() {
+        // something listens there only while its certificate is checked; the port stays in the list for the firewalls
+        val ports = ServerPort.parse("PORT\tpocketid\ttcp\t8449\nPORT\tpocketid\ttcp\t80\n")
+        check("both are ports", ports.map { it.port }, listOf(8449, 80))
+        Prober.physicalNetwork = { net }
+        val rep = runBlocking { Prober.run("127.0.0.1", ports, keys, 1.0) }
+        check("only its own port is probed", rep.probes.map { "${it.vpn} ${it.port}" }, listOf("pocketid 8449"))
+    }
+
     @Test fun interfaceNetworkNamesSomething() {
         assertTrue(InterfaceNetwork.name.isNotEmpty())
     }

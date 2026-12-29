@@ -38,7 +38,7 @@ OLD_HARDEN_CONF="$SSHD_D/99-vpnsync-hardening.conf"    # (where an earlier vpn-a
 root_only() {
 	local f
 	for f in "$WG_CONF" "$REALITY_KEYS" "$REALITY_HELD" "$DDNS_CONF" "$ETC/notify.json" "$ETC/heartbeat.json" \
-		"$ADDON_DIR"/*.held "$ADDON_DIR/amneziawg/"{config,config2}.json "$ADDON_DIR/amneziawg/"awg[01].conf "$ADDON_DIR/adguard/login" \
+		"$ADDON_DIR"/*.held "$ADDON_DIR/amneziawg/"{config,config2}.json "$ADDON_DIR/amneziawg/"awg[01].conf "$ADDON_DIR/adguard/login" "$ADDON_DIR"/pocketid/{key,env} \
 		"$STATE"/probe-wg*.key "$SUB_DIR" "$SSH2_DIR" "$STATE/usage" "$STATE/report" "$BACKUP_DIR"; do
 		[[ -e "$f" && ! -L "$f" ]] && echo "$f"
 	done
@@ -48,7 +48,7 @@ root_only() {
 # secrets a service reads by its group (sb_perms, vpn-reality): nobody else
 group_only() {
 	local f
-	for f in "$ADDON_DIR"/*/config.json "$ADDON_DIR"/*/key.pem "$XRAY_CONF"; do
+	for f in "$ADDON_DIR"/*/config.json "$ADDON_DIR"/*/key.pem /var/lib/vpnsync-pocketid/tls/key.pem "$XRAY_CONF"; do
 		[[ -e "$f" && ! -L "$f" ]] || continue
 		case "$f" in "$ADDON_DIR"/amneziawg/*) continue ;; esac
 		echo "$f"
@@ -228,4 +228,15 @@ elif [[ -n "$still" ]]; then
 	emit fail mptcp "MPTCP is off in the kernel, but what was started before still listens with it (${still/#-/a program}; CVE-2026-98432): restart the server"
 else
 	emit ok mptcp "MPTCP is off in the kernel"
+fi
+
+# 10. Pocket ID: its port is open to everyone, so it should answer there; and until its admin has a passkey, whoever gets
+# hold of a one-time sign-in link is the admin
+if addon_on pocketid; then
+	since=$(bash "$ADDON_LIB/pocketid.sh" waiting 2>/dev/null || true)
+	if [[ "$(addon_state pocketid)" != active ]]; then
+		emit warn pocketid "Pocket ID isn't running, and its port is open: start it, or remove it"
+	elif [[ "$since" =~ ^[0-9]+$ ]] && (( now_epoch - since > 86400 )); then
+		emit warn pocketid "Pocket ID's admin still has no passkey: open its one-time sign-in link and add one"
+	else emit ok pocketid "Pocket ID is running"; fi
 fi

@@ -35,6 +35,7 @@ if "/vpn-ddns set " in cmd: open(d + "/stdin", "w").write(sys.stdin.read())
 if re.search(r"vpn-backup restore( --label \S+)?$", cmd): open(d + "/restored", "wb").write(sys.stdin.buffer.read())
 if "tar xzf - -C /tmp/vpn-sync-bundle" in cmd: sys.stdin.buffer.read()
 with open(d + "/ssh.log", "a") as f: f.write(json.dumps([target, opts, cmd]) + "\n")
+with open(d + "/order.log", "a") as f: f.write("ssh " + json.dumps(cmd) + "\n")
 if os.path.exists(d + "/blocked"):       # "address:port" a line that no answer comes from; a jump server's counts too
     blocked, proxy = open(d + "/blocked").read().split(), [o for o in opts if o.startswith("ProxyCommand=")]
     if proxy: way = re.search(r"@(\S+)$", proxy[0]).group(1) + ":" + re.search(r" -p (\d+) ", proxy[0]).group(1)
@@ -58,6 +59,7 @@ d = os.environ["FAKE"]; a = sys.argv[1:]
 if a[0] == "configure": print("AKIAFAKE"); sys.exit(0)
 body = json.loads(a[a.index("--cli-input-json") + 1]); sub = a[1]
 with open(d + "/aws.log", "a") as f: f.write(sub + " " + json.dumps(body, sort_keys=True) + "\n")
+with open(d + "/order.log", "a") as f: f.write("aws " + sub + " " + json.dumps(body, sort_keys=True) + "\n")
 ans = json.load(open(d + "/aws.json")).get(sub, {"operations": []})
 if isinstance(ans, list):                # one answer a call, and the last from then on
     n = d + "/seq-" + sub; i = int(open(n).read()) if os.path.exists(n) else 0
@@ -933,7 +935,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
         for words, offered in ((("status", ""), ["home", "tokyo"]), (("tokyo", ""), ["home", "tokyo"]), (("--check", "tokyo", ""), ["home", "tokyo"]), (("doctor", "tokyo", ""), ["--json", "home", "tokyo"]),
                                (("server", "list", ""), ["--json"]), (("version", ""), ["--json", "--latest"]), (("update", "tokyo", "status", ""), ["--json"]), (("online", ""), ["--json", "home", "tokyo"]), (("usage", "tokyo", ""), ["--json", "--raw", "home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
-                               (("update", "tokyo", ""), ["apply", "check", "security", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "sing-box", "xray"]),
+                               (("update", "tokyo", ""), ["apply", "check", "security", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "pocketid", "sing-box", "xray"]),
                                (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename", "uninstall"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
                                (("server", "uninstall", "tokyo", ""), ["--dry-run", "--with-addons", "--yes"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
@@ -2199,6 +2201,315 @@ def page(key, items, nxt=None, provider="hetzner"):
     if provider == "hetzner": return {key: items, "meta": {"pagination": {"page": 1, "next_page": nxt}}}
     if provider == "digitalocean": return {key: items, "links": {"pages": {"next": "https://api.digitalocean.com/v2/x?page=%s&per_page=200" % nxt} if nxt else {}}, "meta": {"total": len(items)}}
     return {key: items, "meta": {"total": len(items), "links": {"next": nxt or "", "prev": ""}}}
+
+
+class PocketID(CLI_):
+    """The Pocket ID add-on: Let's Encrypt's terms, and TCP 80 in the provider's firewall."""
+    changes = Firewall.changes
+
+    def setUp(self):
+        super().setUp()
+        self.server("tokyo", region="ap-northeast-1")
+
+    TERMS = "this makes a Let's Encrypt account and accepts its terms (https://letsencrypt.org/repository/): add --accept-tos"
+    HAS = "ADDON\tpocketid\tservice\tactive\tcatalog\tPocket ID\ttcp 8449 tcp 80\n"
+    PORTS = STATUS + "PORT\tpocketid\ttcp\t8449\nPORT\tpocketid\ttcp\t80\n"
+    PORTS_SUBS = STATUS + "PORT\tpocketid\ttcp\t8449\n"
+    TOKEN = "AbC123secretTOKEN"
+
+    def rules(self, *more, subs="off", has="", status=None):
+        self.ssh(list(more) + [["vpn-addon list", 0, has], ["vpn-sub status", 0, "SUB\t%s\n" % ("off" if subs == "off" else "on\t8446\t203.0.113.1\t9")],
+                               ["vpn-status", 0, status or (self.PORTS if subs == "off" else self.PORTS_SUBS)]])
+
+    def open_at_provider(self, *ports):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", p) for p in ports]}})
+
+    def record(self, name="pocketid-ports"):
+        p = self.conf + "/tokyo." + name
+        return self.get(p).split() if os.path.exists(p) else None
+
+    def install(self, *more, rc=0):
+        got, out = self.run_cli("addon", "tokyo", "install", "pocketid", "--no-snapshot", *more)
+        self.assertEqual(got, rc, out)
+        return out
+
+    def ran(self, what):
+        return [json.loads(l)[2] for l in self.log("ssh") if what in json.loads(l)[2]]
+
+    def order(self):
+        out = []
+        for l in self.log("order"):
+            if l.startswith("aws "):
+                _, sub, body = l.split(" ", 2)
+                if sub.endswith("public-ports"): out.append("%s %d" % (sub.split("-")[0], json.loads(body)["portInfo"]["fromPort"]))
+            elif "vpn-addon install" in l: out.append("install")
+            elif "vpn-backup restore" in l: out.append("restore")
+        return out
+
+    def test_without_the_terms_nothing_changes(self):
+        self.open_at_provider(); self.rules()
+        rc, out = self.run_cli("addon", "tokyo", "install", "pocketid"); self.assertEqual(rc, 1, out)
+        self.assertIn(self.TERMS, out); self.assertEqual(self.ran("vpn-addon install"), []); self.assertEqual(self.changes(), [])
+        self.assertEqual([l for l in self.log("aws") if "snapshot" in l], [])
+
+    def test_port_80_is_open_before_the_install(self):
+        self.open_at_provider(); self.rules()
+        out = self.install("--accept-tos", "--port", "8449")
+        self.assertEqual(self.ran("vpn-addon install"), ["/usr/local/sbin/vpn-addon install pocketid --port 8449 --accept-tos"])
+        self.assertEqual(self.order()[:2], ["open 80", "install"], out); self.assertIn("open 8449", self.order()[2:])
+        self.assertEqual(self.record(), ["80"]); self.assertIn("INSTALLED=pocketid", out)
+        self.assertIn("vpn-sync addon tokyo info pocketid", out)
+
+    def test_port_80_that_was_open_before_isnt_called_its_own(self):
+        self.open_at_provider(80); self.rules(); self.install("--accept-tos")
+        self.assertEqual(self.record(), [])
+
+    def test_a_failed_install_leaves_nothing_open(self):
+        self.open_at_provider(); self.rules(["vpn-addon install", 1, "Pocket ID needs dynamic DNS\n"])
+        # (the firewall as it is after the opening, for the closing)
+        self.aws({"get-instance-port-states": [OPEN, OPEN, {"portStates": [rule("tcp", 80)]}]})
+        out = self.install("--accept-tos", rc=1)
+        self.assertEqual(self.order(), ["open 80", "install", "close 80"], out); self.assertIsNone(self.record())
+        self.assertIn("pocketid wasn't installed on tokyo", out)
+
+    def test_a_failed_install_leaves_what_was_open(self):
+        self.open_at_provider(80); self.rules(["vpn-addon install", 1, "no\n"])
+        self.install("--accept-tos", rc=1); self.assertEqual(self.changes(), [])
+
+    def test_a_lost_install_keeps_port_80_and_knows_whose(self):
+        self.open_at_provider(); self.rules(["vpn-addon install", 255, ""])
+        out = self.install("--accept-tos", rc=1); self.assertIn("lost the connection", out)
+        self.assertEqual(self.changes(), [("open", "tcp", 80, 80)]); self.assertEqual(self.record(), ["80"])
+        # tried again, and it fails: the 80 of the lost try goes too
+        self.open_at_provider(80); self.rules(["vpn-addon install", 1, "no\n"]); self.install("--accept-tos", rc=1)
+        self.assertEqual(self.changes()[-1], ("close", "tcp", 80, 80)); self.assertIsNone(self.record())
+
+    def test_with_subscriptions_on_no_terms_and_no_80(self):
+        self.open_at_provider(80); self.rules(subs="on"); out = self.install()
+        self.assertEqual(self.ran("vpn-addon install"), ["/usr/local/sbin/vpn-addon install pocketid"])
+        self.assertEqual(self.changes(), [("open", "tcp", 443, 443), ("open", "udp", 51820, 51820), ("open", "udp", 8444, 8444), ("open", "udp", 8445, 8445), ("open", "tcp", 8449, 8449)], out)
+        self.assertIsNone(self.record())
+
+    def test_installed_already_asks_nothing(self):
+        self.open_at_provider(); self.rules(has=self.HAS); self.install()
+
+    def test_without_dynamic_dns_nothing_is_touched(self):
+        self.open_at_provider(); self.rules(["vpn-ddns status", 0, "DDNS\toff\n"])
+        rc, out = self.run_cli("addon", "tokyo", "install", "pocketid", "--accept-tos"); self.assertEqual(rc, 1, out)
+        self.assertIn("Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one", out)
+        self.assertEqual(self.log("aws"), []); self.assertEqual(self.ran("vpn-addon install"), [])
+
+    WARNING = "Pocket ID is on tokyo.duckdns.org. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one."
+
+    def test_dynamic_dns_says_what_it_does_to_pocket_id(self):
+        conf = ["addons/pocketid/conf", 0, "tokyo.duckdns.org\n"]
+        for args, said in ((("off",), True), (("duckdns", "other"), True), (("cloudflare", "vpn.example.com"), True), (("duckdns", "Tokyo"), False),
+                           (("duckdns", "tokyo.duckdns.org"), False), (("status",), False)):
+            # (the server refuses, so nothing else runs; the line is said before it's asked)
+            self.rules(conf, ["vpn-ddns off", 1, "no\n"], ["vpn-ddns set", 1, "no\n"], ["vpn-ddns status", 0, "DDNS\toff\n"], has=self.HAS)
+            rc, out = self.run_cli("ddns", "tokyo", *args, stdin="token\n"); self.assertEqual(self.WARNING in out, said, (args, out))
+        self.rules(conf, ["vpn-ddns off", 1, "no\n"]); self.assertNotIn("Pocket ID", self.run_cli("ddns", "tokyo", "off")[1])
+        # it can't be asked: the command goes on as before
+        self.rules(["vpn-addon list", 255, ""], ["vpn-ddns off", 1, "no\n"])
+        rc, out = self.run_cli("ddns", "tokyo", "off"); self.assertIn("dynamic DNS on tokyo is as it was", out); self.assertNotIn("Pocket ID", out)
+
+    def test_its_name_is_read_without_making_a_sign_in_link(self):
+        self.rules(["addons/pocketid/conf", 0, "tokyo.duckdns.org\n"], has=self.HAS)
+        rc, out = self.run_cli("addon", "tokyo", "domain", "pocketid"); self.assertEqual(rc, 0, out)
+        self.assertIn("NAME=tokyo.duckdns.org\n", out); self.assertEqual(self.ran("vpn-addon info"), [])
+        self.rules(); rc, out = self.run_cli("addon", "tokyo", "domain", "pocketid"); self.assertEqual(rc, 0, out); self.assertNotIn("NAME=", out)
+
+    def test_tools_that_dont_know_it(self):
+        self.open_at_provider(); self.rules(["test -f", 1, ""])
+        out = self.install("--accept-tos", rc=1); self.assertIn("server tools are too old", out); self.assertEqual(self.changes(), [])
+
+    def test_without_a_key_for_the_provider_nothing_is_noted_about_80(self):
+        os.remove(self.conf + "/tokyo.conf"); self.server("tokyo", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n"); self.rules()
+        out = self.install("--accept-tos"); self.assertIn("allow TCP 80 in tokyo's provider firewall first", out); self.assertIsNone(self.record())
+
+    def test_a_server_without_a_cloud_is_told_what_to_allow(self):
+        self.server("osaka", host="203.0.113.2"); self.rules()
+        rc, out = self.run_cli("addon", "osaka", "install", "pocketid", "--accept-tos"); self.assertEqual(rc, 0, out)
+        self.assertIn("allow TCP 80 in osaka's provider firewall first (Pocket ID's certificate needs it)", out)
+
+    def test_other_add_ons_dont_get_the_terms(self):
+        self.open_at_provider(); self.rules()
+        rc, out = self.run_cli("addon", "tokyo", "install", "tuic", "--no-snapshot", "--accept-tos"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran("vpn-addon install"), ["/usr/local/sbin/vpn-addon install tuic"]); self.assertEqual(self.ran("vpn-sub status"), [])
+
+    # ---- subscriptions off and on
+
+    def subs_off(self, has):
+        self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 80 8446\n")
+        self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-addon list", 0, has]])
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        return out
+
+    def test_sub_off_keeps_80_for_pocket_id(self):
+        out = self.subs_off(self.HAS)
+        self.assertEqual(self.changes(), [("close", "tcp", 8446, 8446)], out)
+        self.assertIn("TCP 80 stays open (Pocket ID's certificate needs it)", out); self.assertNotIn("close TCP 80", out)
+        self.assertEqual(self.record(), ["80"])
+
+    def test_sub_off_without_pocket_id_closes_80(self):
+        self.subs_off("")
+        self.assertEqual(self.changes(), [("close", "tcp", 80, 80), ("close", "tcp", 8446, 8446)]); self.assertIsNone(self.record())
+
+    def test_sub_off_that_cant_tell_changes_nothing(self):
+        self.open_at_provider(80); self.rules(["vpn-addon list", 255, ""], subs="on")
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.ran("vpn-sub disable"), []); self.assertEqual(self.changes(), [])
+
+    def test_sub_off_closes_the_80_of_a_pocket_id_another_mac_removed(self):
+        # (this Mac's record still says it opened 80 for Pocket ID; the server says there's none)
+        self.put(self.conf + "/tokyo.pocketid-ports", "80\n"); self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 8446\n")
+        self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-addon list", 0, ""]])
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.closed(), [80, 8446], out); self.assertIsNone(self.record())
+
+    def test_sub_off_leaves_an_80_that_was_there_before_the_removed_pocket_id(self):
+        self.put(self.conf + "/tokyo.pocketid-ports", "\n"); self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 8446\n")
+        self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-addon list", 0, ""]])
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.closed(), [8446], out); self.assertIsNone(self.record())
+
+    def test_taking_vpn_sync_off_closes_the_80_of_a_pocket_id_another_mac_removed(self):
+        self.put(self.conf + "/tokyo.pocketid-ports", "80\n"); self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 8446\n")
+        self.ssh([["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, STATUS], ["vpn-uninstall", 0, "gone\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.closed(), [80, 8446], out); self.assertIsNone(self.record())
+
+    # ---- removing
+
+    def uninstall(self, record, subs="off", sub_record=None):
+        self.open_at_provider(80, 8449)
+        if record is not None: self.put(self.conf + "/tokyo.pocketid-ports", record + "\n")
+        if sub_record is not None: self.put(self.conf + "/tokyo.sub-ports", sub_record + "\n")
+        self.rules(subs=subs, has=self.HAS)
+        rc, out = self.run_cli("addon", "tokyo", "uninstall", "pocketid"); self.assertEqual(rc, 0, out)
+        self.assertIsNone(self.record()); self.assertIn("REMOVED=pocketid", out)
+        return out
+
+    def closed(self):
+        return sorted(c[2] for c in self.changes() if c[0] == "close")
+
+    def test_removing_it_closes_the_80_it_opened(self):
+        self.uninstall("80"); self.assertEqual(self.closed(), [80, 8449])
+
+    def test_removing_it_leaves_an_80_that_was_there(self):
+        out = self.uninstall(""); self.assertEqual(self.closed(), [8449]); self.assertIn("it was allowed before Pocket ID was installed", out)
+
+    def test_removing_one_set_up_elsewhere_says_about_80(self):
+        out = self.uninstall(None); self.assertEqual(self.closed(), [8449]); self.assertIn("close TCP 80 on the instance's Networking tab if nothing else uses it", out)
+
+    def test_removing_it_with_subscriptions_on_hands_80_to_them(self):
+        self.uninstall("80", subs="on", sub_record=" 8446")
+        self.assertEqual(self.closed(), [8449]); self.assertEqual(self.record("sub-ports"), ["8446", "80"])
+
+    def server_uninstall(self, *more):
+        self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 80 8446\n")
+        self.ssh([["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, self.PORTS_SUBS], ["vpn-uninstall", 0, "gone\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes", *more); self.assertEqual(rc, 0, out)
+        return out
+
+    def test_taking_vpn_sync_off_keeps_80_for_the_pocket_id_that_stays(self):
+        out = self.server_uninstall(); self.assertEqual(self.closed(), [8446], out); self.assertEqual(self.record(), ["80"])
+        self.put(self.fake + "/aws.log", "")
+        self.server_uninstall("--with-addons"); self.assertEqual(self.closed(), [80, 8446]); self.assertIsNone(self.record())
+
+    # (with add-ons whose ports the command opened: a service, a VPN that hops, and one more)
+    ADDONS = ("ADDON\tpocketid\tservice\tPocket ID\nADDON\thysteria2\tvpn\tHysteria2\nADDON\ttuic\tvpn\tTUIC v5\n"
+              "PORT\tpocketid\ttcp\t9449\nPORTRANGE\thysteria2\tudp\t20000\t20199\n")
+
+    def take_off(self, *more, rc=0, uninstall=(0, "gone\n")):
+        self.aws({"get-instance-port-states": {"portStates": [rule("tcp", 443), rule("tcp", 9449), rule("udp", 51820), rule("udp", 8444), rule("udp", 8445), rule("udp", 20000, 20199)]}})
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, STATUS + self.ADDONS], ["vpn-uninstall", uninstall[0], uninstall[1]]])
+        got, out = self.run_cli("server", "uninstall", "tokyo", "--yes", *more); self.assertEqual(got, rc, out)
+        return out
+
+    def test_taking_the_add_ons_off_closes_their_ports(self):
+        out = self.take_off("--with-addons")
+        self.assertEqual(self.closed(), [8444, 8445, 9449, 20000], out)
+
+    def test_add_ons_that_stay_keep_their_ports(self):
+        self.take_off(); self.assertEqual(self.closed(), [])
+
+    def test_taking_the_add_ons_off_leaves_an_80_that_was_there(self):
+        self.put(self.conf + "/tokyo.pocketid-ports", "\n"); self.ADDONS += "PORT\tpocketid\ttcp\t80\n"
+        out = self.take_off("--with-addons"); self.assertNotIn(80, self.closed())
+        self.assertIn("TCP 80 stays open: it was allowed before Pocket ID was installed", out)
+
+    def test_add_ons_that_may_be_gone_have_their_ports_said(self):
+        for uninstall in ((255, ""), (70, "still partly here\n")):
+            out = self.take_off("--with-addons", rc=1 if uninstall[0] == 255 else 70, uninstall=uninstall)
+            self.assertEqual(self.closed(), [], out)
+            self.assertIn("if the add-ons are gone, close these in the Lightsail firewall yourself: UDP 8444, UDP 8445, TCP 9449, UDP 20000-20199", out)
+
+    def test_a_shared_firewall_keeps_the_add_ons_ports_and_says_so(self):
+        self.server("osaka", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n")
+        self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"])
+        self.put(self.fake + "/cloud.json", json.dumps({"GET /servers/42": hz(fws=(7,)), "GET /servers": page("servers", []), "GET /servers?per_page=50&page=1": page("servers", [hz()["server"]]),
+                                                        "GET /firewalls/7": hzfw([hzrule("tcp", 22), hzrule("tcp", 9449, "VPN Sync: Pocket ID")], servers=(42, 43))}))
+        self.ssh([["test -x", 0, ""], ["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, STATUS + self.ADDONS], ["vpn-uninstall", 0, "gone\n"]])
+        rc, out = self.run_cli("server", "uninstall", "osaka", "--yes", "--with-addons"); self.assertEqual(rc, 0, out)
+        self.assertIn("FIREWALL_SHARED=7\t", out)
+        self.assertIn("Hetzner firewall: TCP 9449 left open (close it in the Hetzner console if nothing else needs it)", out)
+
+    # ---- update, info, restore, completion, menus
+
+    def test_update_apply(self):
+        self.ssh([["vpn-update apply", 0, "UPDATED\tpocketid\t1\t2\n"]])
+        rc, out = self.run_cli("update", "tokyo", "apply", "pocketid"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran("vpn-update apply"), ["/usr/local/sbin/vpn-update apply pocketid"]); self.assertIn("UPDATED\tpocketid", out)
+
+    def test_the_sign_in_link_is_shown_and_written_nowhere(self):
+        link = "https://me.duckdns.org:8449/lc/" + self.TOKEN
+        self.ssh([["vpn-addon info", 0, "PANEL=https://me.duckdns.org:8449\nSIGNIN=%s\nNOTE=Add a passkey.\n" % link]])
+        t = Term(self, args=("addon", "tokyo", "info", "pocketid"))
+        try: shown = t.expect("NOTE=Add a passkey.")
+        finally: t.close()
+        self.assertIn("  one-time sign-in link, a secret (whoever opens it is signed in as the admin):\nSIGNIN=%s\n" % link, shown)
+        self.assertIn("vpn-sync addon tokyo info pocketid", self.get(self.conf + "/history.log"))
+        for top, _, files in os.walk(self.home):
+            for f in files:
+                with open(os.path.join(top, f), "rb") as h: self.assertNotIn(self.TOKEN.encode(), h.read(), f)
+
+    def restore(self, installed):
+        pw = "correct horse battery"
+        d = tempfile.mkdtemp(dir=self.tmp.name)
+        self.put(d + "/manifest", "format 2\nendpoint 203.0.113.1\ndns 3\nwireguard 51820 10.7.0\naddon pocketid 8449 me.duckdns.org\n")
+        tgz = os.path.join(self.tmp.name, "b.tgz")
+        subprocess.run(["tar", "--format", "ustar", "-czf", tgz, "-C", d, "manifest"], check=True, env={"COPYFILE_DISABLE": "1", "PATH": "/usr/bin:/bin"})
+        self.ssh([["vpn-backup create", 0, "@" + tgz]]); f = os.path.join(self.home, "b")
+        rc, out = self.run_cli("backup", "tokyo", f, stdin=pw + "\n"); self.assertEqual(rc, 0, out)
+        b = self.home + "/.local/share/vpn-sync/server"; os.makedirs(b); self.put(b + "/install.sh", "")
+        self.aws({"get-instance-port-states": [OPEN, {"portStates": [rule("tcp", 80)]}]})
+        self.ssh([["for f in", 0, "checked\n"], ["vpn-backup restore", 0, "RESTORED=tokyo\n"], ["vpn-addon list", 0, self.HAS if installed else ""],
+                  ["vpn-sub status", 0, "SUB\toff\n"], *self.profiles({"tv": "1"})])
+        self.put(self.fake + "/order.log", "")
+        rc, out = self.run_cli("restore", "tokyo", f, "--no-snapshot", stdin=pw + "\n"); self.assertEqual(rc, 0, out)
+        return out
+
+    def test_a_restore_opens_80_before_pocket_id_is_installed(self):
+        out = self.restore(True); self.assertEqual(self.order()[:2], ["open 80", "restore"], out); self.assertEqual(self.record(), ["80"])
+        self.assertNotIn("close 80", self.order())
+
+    def test_a_restore_that_left_pocket_id_out_closes_80_again(self):
+        out = self.restore(False); self.assertEqual(self.order()[:3], ["open 80", "restore", "close 80"], out); self.assertIsNone(self.record())
+
+    def test_the_menus_and_completion_have_it(self):
+        rc, out = self.run_cli("tui", "--plan"); self.assertEqual(rc, 0, out)
+        self.assertIn("vpn-sync update SERVER apply all|xray|sing-box|pocketid", out); self.assertIn("vpn-sync addon SERVER install <ID> [--port N] [--accept-tos]", out)
+        rc, out = self.run_cli("completion", "zsh"); self.assertIn("compadd xray sing-box pocketid all", out)
+        self.assertIn("$words[5] == pocketid ]]; then compadd -- --port --accept-tos", out)
+
+    def test_a_firewall_of_other_servers_is_asked_about_first(self):
+        self.server("osaka", extra="PROVIDER=hetzner\nPROVIDER_ID=42\n")
+        self.put(self.fake + "/keychain-vpn-sync-hetzner", TOKENS["hetzner"])
+        self.put(self.fake + "/cloud.json", json.dumps({"GET /servers/42": hz(fws=(7,)), "GET /firewalls/7": hzfw([hzrule("tcp", 22)], servers=(42, 43)), "GET /servers": page("servers", [])}))
+        self.rules()
+        rc, out = self.run_cli("addon", "osaka", "install", "pocketid", "--accept-tos", "--no-snapshot"); self.assertEqual(rc, 3, out)
+        self.assertIn("FIREWALL_SHARED=7\t", out); self.assertEqual(self.ran("vpn-addon install"), [])
 
 
 class Cloud(CLI_):
@@ -5818,6 +6129,19 @@ class Menus(CLI_):
             t.keys("q"); t.read(1); self.assertTrue(t.raw.endswith("\x1b[?7h\x1b[?25h\x1b[?1049l"), repr(t.raw[-40:]))
         finally: t.close()
 
+    def test_turning_dynamic_dns_off_says_what_it_does_to_pocket_id(self):
+        self.server("tokyo")
+        self.ssh([["addons/pocketid/conf", 0, "tokyo.duckdns.org\n"], ["vpn-addon list", 0, "ADDON\tpocketid\tservice\tactive\tcatalog\tPocket ID\ttcp 8449\n"]])
+        for lang, said in (("en", "Pocket ID is on tokyo.duckdns.org. Its passkeys stop working"), ("zh", "Pocket ID 在 tokyo.duckdns.org 上。")):
+            t = Term(self, more={"VPNSYNC_LANG": lang})
+            try:
+                t.expect("tokyo"); t.keys("enter"); t.expect("tokyo"); t.keys("/", *"dynamic", "enter", "enter")
+                t.expect(" $ vpn-sync ddns tokyo "); t.keys("\x1b[F"); t.expect(" $ vpn-sync ddns tokyo off"); t.keys("enter"); asked = t.expect(said, timeout=30)
+                self.assertIn("Profiles and links of tokyo" if lang == "en" else "tokyo 的", asked)
+                t.keys("n", "q"); t.read(1)
+            finally: t.close()
+        self.assertFalse(any("vpn-ddns off" in l for l in self.log("ssh")))
+
     def test_questions_and_ways_out_of_them(self):
         self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.9")
         os.makedirs(self.home + "/Desktop/tokyo-203.0.113.9/WireGuard"); self.put(self.home + "/Desktop/tokyo-203.0.113.9/WireGuard/phone.conf", "")
@@ -6150,6 +6474,18 @@ class MacApp(unittest.TestCase):
         self.assertIn('KC_BACKUPS="vpn-sync-backups"', cli); self.assertIn('static let service = "vpn-sync-backups"', swift)
         self.assertIn('add-generic-password -U -s %s -a passphrase', cli); self.assertIn('find-generic-password -s "$KC_BACKUPS" -a passphrase', cli)
         self.assertIn('kSecAttrService as String: service, kSecAttrAccount as String: "passphrase"', swift)
+
+    def test_the_pocket_id_sign_in_link_is_copied_as_a_secret(self):
+        # (clipboard histories leave out what is marked so: the one-time link signs in whoever opens it, and the password is one)
+        app, addons = self.read(os.path.join(HERE, "..", "app", "VPNSync.swift")), self.read(os.path.join(HERE, "..", "app", "Addons.swift"))
+        secret = app[app.index("static func copySecret("):].split("\n    }\n")[0]
+        self.assertIn('"org.nspasteboard.ConcealedType"', secret)
+        self.assertIn("Outside.copySecret(p) } label: { LucideIcon(\"copy\", size: 12, label: String(localized: \"Copy the sign-in link\"))", addons)
+        self.assertIn("Outside.copySecret(pw)", addons)
+
+    def test_the_mac_reads_pocket_ids_name_without_making_a_sign_in_link(self):
+        row = self.read(os.path.join(HERE, "..", "app", "DynamicDNSRow.swift"))
+        self.assertIn('["addon", server, "domain", "pocketid"]', row); self.assertNotIn('"info", "pocketid"', row)
 
     def test_every_option_is_in_the_app(self):
         options = sorted(set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", "\n".join(self.head))) - {"--hostkey-line"})

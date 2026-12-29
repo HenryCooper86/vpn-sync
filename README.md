@@ -43,7 +43,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Control** | Add, pause or remove a device on every VPN at once. Limits, a last day, internet hours and a speed cap per device or person, a limit on places at once, and guest passes. |
 | **Profiles** | QR codes and files that follow the server's IP. A subscription address and a one-time setup link per device, a VPN that turns itself on away from home, and a choice of which sites use the VPN. |
 | **Blocked networks** | Finds out which VPN your network blocks and which one still works. Adds VLESS + Reality, AmneziaWG, Hysteria2, Shadowsocks 2022 or TUIC. |
-| **Server care** | Load, alerts, updates, encrypted backups, add-ons, privacy switches and a security audit. Reach Home: folders, a printer or a camera at home, through the VPN. |
+| **Server care** | Load, alerts, updates, encrypted backups, add-ons such as AdGuard Home and Pocket ID (sign-in with passkeys), privacy switches and a security audit. Reach Home: folders, a printer or a camera at home, through the VPN. |
 | **Cloud servers** | Create, start, stop, snapshot and delete on AWS Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud, with the data allowance watched. |
 | **Every platform** | Mac, iPhone and iPad, Android, Windows and Linux manage the same servers over SSH, each without the others. On Android, Windows and Linux the app also connects the phone or computer itself, with WireGuard. Shortcuts and Siri on the iPhone. |
 | **Android TV** | Connects the TV itself, with one button. Your phone or computer sends it the profile. With a PIN it manages your servers too. [How](docs/guide.md#send-to-tv) |

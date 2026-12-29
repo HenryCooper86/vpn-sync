@@ -40,7 +40,10 @@ struct UpkeepCard: View {
                     }
                     .confirmationDialog("Update \(p.name)?", isPresented: Binding(get: { updating == p }, set: { if !$0 { updating = nil } }), titleVisibility: .visible) {
                         Button("Update") { update(p) }
-                    } message: { Text("It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own.") }
+                    } message: {
+                        Text(p.id == "pocketid" ? String(localized: "Its data is copied first. Signing in is off for a moment; if the new version doesn't start, the old one and that copy are put back.")
+                                                : String(localized: "It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own."))
+                    }
                 }
                 if u.programs.filter({ $0.installed != nil && $0.newer }).count > 1 {
                     HStack {
@@ -50,7 +53,7 @@ struct UpkeepCard: View {
                     }
                     .confirmationDialog("Update everything on \(server)?", isPresented: $updatingAll, titleVisibility: .visible) {
                         Button("Update All") { updateAll() }
-                    } message: { Text("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.") }
+                    } message: { Text(updateAllMessage(u)) }
                 }
                 if let t = u.toolsText {
                     Text(u.toolsState == .older ? sentences(t, String(localized: "Update them from the Mac.")) : t).font(.footnote).foregroundStyle(.secondary)
@@ -86,6 +89,12 @@ struct UpkeepCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(18, padding: 14)
         }
+    }
+
+    private func updateAllMessage(_ u: ServerUpkeep) -> String {
+        let said = String(localized: "Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
+        guard u.programs.contains(where: { $0.id == "pocketid" && $0.newer }) else { return said }
+        return sentences(said, String(localized: "Signing in with Pocket ID is off for a moment."))
     }
 
     private func versions(_ p: ServerUpkeep.Program) -> String {

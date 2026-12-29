@@ -90,7 +90,9 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
                 }
                 if (prog.newer) SmallButton(tr("Update…"), enabled = enabled) {
                     sheets.confirm(
-                        tr("Update %@?", prog.name), tr("It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own."),
+                        tr("Update %@?", prog.name),
+                        if (prog.id == "pocketid") tr("Its data is copied first. Signing in is off for a moment; if the new version doesn't start, the old one and that copy are put back.")
+                        else tr("It's tried with every configuration first, and put back if anything fails. Devices on it reconnect on their own."),
                         confirm = tr("Update"), destructive = false,
                     ) { run(tr("Updating %@…", prog.name)) { extras.update(prog.id, server, store) } }
                 }
@@ -100,9 +102,11 @@ internal fun UpkeepCard(store: Store, server: String, live: ServerLive, extras: 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Or all of them, one after the other."), fontSize = 13.sp, color = secondaryColor, modifier = Modifier.weight(1f))
                 SmallButton(tr("Update All…"), enabled = enabled) {
+                    var said = tr("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back.")
+                    if (installed.any { it.id == "pocketid" && it.newer }) said = sentences(said, tr("Signing in with Pocket ID is off for a moment."))
                     sheets.confirm(
                         tr("Update everything on %@?", server),
-                        tr("Each new version is tested with the server's settings first. Then devices on it drop for a few seconds and reconnect on their own; one that doesn't start is put back."),
+                        said,
                         confirm = tr("Update All"), destructive = false,
                     ) { run(tr("Updating everything…")) { extras.updateAll(server, store) } }
                 }

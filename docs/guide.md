@@ -435,6 +435,7 @@ The **+** next to the services installs more on a server:
 | AmneziaWG | TCP BBR |
 | | Netdata |
 | | Swap file, for a server with 512 MB or 1 GB of memory |
+| | Pocket ID, to sign in to your own apps with a passkey |
 
 - Hysteria2, Shadowsocks and TUIC run on sing-box. Each device gets a link and a QR code. Hysteria2 and TUIC
   use a certificate of the server's own, which no authority knows, so their links say to skip that check. The
@@ -445,7 +446,8 @@ The **+** next to the services installs more on a server:
   built on sing-box or Clash Meta, as Xray has no TUIC. Hysteria2's obfuscation password keeps strangers out either way.
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
   Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On
-  Lightsail, Hetzner, DigitalOcean and Vultr the range is opened in their firewall for you; elsewhere, open it there.
+  Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud the range is opened in their
+  firewall for you; elsewhere, open it there.
 - **Each device's data** on Hysteria2, Shadowsocks and TUIC (**Count Data** in the **+**, or
   `vpn-sync addon <server> count on`): counted like on the other VPNs, in usage, limits, pauses, alerts and both apps.
   Off until you turn it on, because it costs memory: a small program on the server (about 20 MB, never more than 64
@@ -469,6 +471,42 @@ The **+** next to the services installs more on a server:
 - **AmneziaWG** is WireGuard that's harder to recognise. Each device gets a profile and QR code for the AmneziaWG
   app. It needs Ubuntu 22.04 or newer, 900 MB of memory with swap, and no Secure Boot. Installing builds a kernel
   module: about 5 minutes, during which other changes to that server wait or ask you to try again.
+- **Pocket ID** ([pocket-id.org](https://pocket-id.org)) is a sign-in service of your own: apps you run yourself
+  (Nextcloud, Immich, Jellyfin, anything that knows OpenID Connect) let you in with a passkey instead of a password.
+  VPN Sync doesn't sign in with it, and a VPN connection can't.
+  - **It needs dynamic DNS** on that server: a passkey belongs to a name, and an IP address can't have one. It also
+    needs TCP 80, for a Let's Encrypt certificate: the one subscriptions have when they're on, else one of its own, and
+    you accept Let's Encrypt's terms as for subscriptions. It answers on TCP 8449, which is open to the internet, as
+    the apps that sign in with it must reach it; they need TLS 1.3.
+  - **Where it is:** like every add-on, it's installed and removed on the Mac or with the command.
+  - **Getting in:** once it's installed there's a **one-time sign-in link**: on the Mac in Pocket ID's entry in the
+    **+** (**Open Sign-In Link**, or copy it); in the iPhone and iPad app and the Android, Windows and Linux app on the
+    server's page, **Show…** next to Pocket ID, and these apps can update it too; in a terminal,
+    `vpn-sync addon <server> info pocketid`. The TV shows only the address. Open the link and add a passkey within
+    10 minutes. The link signs you in as the admin, works once, and for an hour at most; until there is a passkey, a
+    new one is made each time you look, and it ends the one before; once you have a passkey, those that are left end
+    too. Nobody else can become the admin: the admin is made before Pocket ID can be reached, and Pocket ID is never
+    started without a user in its database, whatever happened to its data. People, groups and the apps that sign in
+    are set up on Pocket ID's own pages.
+  - **What it does by itself:** it runs as a user of its own with about 70 MB of memory, and contacts nothing: its
+    usage statistics, its check for new versions and its look-ups of passkey makers and icons are switched off. What
+    you set up there yourself (a logo by its address, LDAP, SCIM) it fetches as you told it. People can't sign
+    themselves up, and need no e-mail address; those two can't be changed on its pages.
+  - **Updates** are listed with the server's others. Its data is copied first and put back, with the version before,
+    if the new one doesn't start. A Pocket ID you had stopped is started to try the new version, and stopped again.
+    **Backups** hold its people, passkeys and apps. When a broken Pocket ID can't hand over its data, the backup is
+    made all the same: with its files as they lie if it isn't running and its database isn't damaged, else without it,
+    and the backup says which. Restoring a backup never replaces a Pocket ID that couldn't be copied first and may still
+    be good: it stays as it is, and the restore says so. A damaged one is replaced, and kept in a folder on the server
+    that the restore names; it stays there until you delete it or remove Pocket ID. An update or a restore that is cut
+    off, by a power cut for one, is finished or taken back at the next start, and loses nothing.
+  - **The name is what counts.** A passkey made for one name doesn't work for another. When the dynamic DNS name
+    changes, Pocket ID moves to the new name once it has a certificate for it, and everyone needs a new passkey (you
+    with a new one-time link). With dynamic DNS turned off it stays on the old name for as long as that leads to the
+    server; after that it can't be reached and its certificate runs out. A backup restored onto a server with another
+    name brings back the people and the apps, and their passkeys don't work there.
+  - It has been tried with the real program in test containers, with a stand-in for Let's Encrypt and without a
+    browser: not yet with a real name, a real certificate, a real passkey or a real app signing in.
 - **Your own script:** you see it before it runs, as root. VPN Sync then manages the services and ports it added.
 - Removing an add-on takes out what it installed and restores the settings it changed. Packages it
   pulled in may stay. A custom script's files stay too.
@@ -480,7 +518,8 @@ Stash, Hiddify, Streisand or V2Box reads it again by itself, so new servers and 
 without sending anything. Apps that read Clash profiles also get Chinese sites going direct.
 
 - **Turn on** per server: the **+** next to its services, **Subscriptions** → **Turn On…**. The server makes a
-  Let's Encrypt account and gets a certificate for its IP. It needs TCP 80 and 8446, opened for you on Lightsail, Hetzner, DigitalOcean and Vultr.
+  Let's Encrypt account and gets a certificate for its IP. It needs TCP 80 and 8446, opened for you on Lightsail, Hetzner,
+  DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud.
 - **A device's address:** **Subscription Address…** in its menu on the Mac, or its page on the iPhone: QR code,
   copy, and **New Address…**, which makes the old one useless.
 - The address has the server's IP in it. With a static IP it stays; otherwise a new IP means a new address.
@@ -544,7 +583,7 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
 - **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
-  Shadowsocks 2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, the server alerts with the
+  Shadowsocks 2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, Pocket ID's people, passkeys and apps, the server alerts with the
   servers watched and the heartbeat, dynamic DNS with its token, whether IPv6 is on, whether each device's data on
   Hysteria2, Shadowsocks and TUIC is counted, and the limits (of places and devices at once
   too), last days, pauses and usage.
@@ -572,6 +611,9 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
   **AdGuard Home** gets the backup's settings if it answers with them; else it keeps its own and says so. A backup
   holds its settings and its login, not the lists it downloaded or its statistics: after a restore the lists have to be
   downloaded again, and **Check for updates** on the panel's blocklists page does that at once.
+  **Pocket ID** is restored last, once the server has its name: with the same name the passkeys work as before; with
+  another, or without dynamic DNS, the restore says what is missing. Its certificate isn't in the backup and is got
+  anew. Restoring it needs VPN Sync 1.23.0 or later.
   **Alerts** come from the new server under its own name.
 - A backup with AmneziaWG, AdGuard Home, Netdata, alerts, a heartbeat, dynamic DNS or IPv6 needs VPN Sync 1.6.0
   or later to restore; older versions refuse it before they change anything. VPN Sync 1.6.0 restores one with
@@ -1138,6 +1180,7 @@ vpn-sync backup <server> <file>            an encrypted backup: keys, devices, l
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
+vpn-sync addon <server> info <id>            a service's address; Pocket ID's one-time sign-in link
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    each device's data on Hysteria2, Shadowsocks and TUIC
 vpn-sync sub <server> on --accept-tos | off | link <device> | rotate <device> | push <device> <other-server>
@@ -1213,7 +1256,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
   checks, and its settings. **Subscriptions go too: every subscription address stops working.** `--dry-run` lists
   what would go and what stays and changes nothing; in a terminal it shows that list and asks before it goes on
   (`--yes` doesn't ask; a provider's firewall that guards other servers too still keeps the ports VPN Sync opened in it, unless its own question gets a yes). `--with-addons` also removes Reality and the add-ons VPN Sync installed, each with its own
-  uninstall (never OpenVPN or WireGuard). Backups in `/root/vpn-sync-backups` stay. This Mac keeps the server's
+  uninstall (never OpenVPN or WireGuard), and closes their ports in the provider's firewall, as removing one does. Backups in `/root/vpn-sync-backups` stay. This Mac keeps the server's
   entry and profiles: `vpn-sync server remove` forgets it, and **Set Up…** or `vpn-sync server install` puts the
   tools back. It can be run again; if something couldn't be taken out it says so and the tool stays for another try.
 - **`--json`** with `server list`, `usage`, `limits`, `online`, `ports`, `doctor`, `version` and `update <server> status`
@@ -1452,7 +1495,7 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **What else it contacts:** Lightsail, if you add a key, and Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba
   Cloud or Huawei Cloud, if you add a token or a key for one. Nothing is sent to a provider you haven't given one. Servers ask a public service for their own
   IP (checkip.amazonaws.com, then ipify.org or no-ip.com), and download software you install from its makers
-  and GitHub. Subscriptions use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
+  and GitHub. Subscriptions and Pocket ID use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
   A server you set up to watch another connects to that server's SSH port every minute (nothing is sent), and one
   with a heartbeat fetches the address you gave it every 5 minutes.
   With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and
@@ -1498,7 +1541,7 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **Labels and people's names** stay on your servers and in your apps.
 - **A setup link** holds a device's VPN keys: whoever opens it first gets them. The server keeps only a hash of
   the link, and the page loads nothing from anywhere else.
-- **Updates** of Xray and sing-box come from their GitHub releases. A server asks for the newest versions once a day.
+- **Updates** of Xray, sing-box and Pocket ID come from their GitHub releases. A server asks for the newest versions once a day.
 - **Blocking alerts** use a WireGuard peer made only for them on each server. It isn't a device and
   carries no traffic.
 - **The 24-hour report** keeps 7 days on the server, readable by root. Of a device's address it keeps
@@ -1554,7 +1597,7 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
 - **What was there stays:** an Xray or AdGuard Home that VPN Sync didn't set up, and profiles of other
   servers in the same folder, are left alone.
 - **Subscriptions** need TCP 80. With AdGuard Home on it, remove that, turn subscriptions on and install
-  it again (its panel is then on port 3001).
+  it again (its panel is then on port 3001). **Pocket ID** needs TCP 80 the same way.
 - **OpenVPN speeds** update once a minute, with its status file. Connects show within seconds.
 - **A WireGuard device** counts as connected while its last handshake is under 3 minutes old.
 - **Phones and TVs** can't be updated remotely: after an IP change they need their profile again, unless

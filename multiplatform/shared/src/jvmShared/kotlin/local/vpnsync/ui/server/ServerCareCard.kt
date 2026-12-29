@@ -34,10 +34,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import local.vpnsync.model.AuditFinding
 import local.vpnsync.model.DynamicDNS
 import local.vpnsync.model.SecurityAudit
 import local.vpnsync.model.ServerHome
+import local.vpnsync.model.sentences
 import local.vpnsync.store.ServerCare
 import local.vpnsync.store.ServerLive
 import local.vpnsync.store.Store
@@ -244,7 +246,28 @@ internal class DDNSModel(val sheets: Sheets, val store: Store, val server: Strin
 
     fun turnOffAsks() {
         if (working != null) return
-        sheets.confirm(tr("Turn off dynamic DNS?"), tr("Profiles and links have the server's IP again. The name is left where it points."), confirm = tr("Turn Off")) { set(null) }
+        var said = tr("Profiles and links have the server's IP again. The name is left where it points.")
+        care.ddnsNow?.let { d -> if (hasPocketID) said = sentences(said, DynamicDNS.pocketIDWarning(d.name)) }
+        sheets.confirm(tr("Turn off dynamic DNS?"), said, confirm = tr("Turn Off")) { set(null) }
+    }
+
+    private val hasPocketID: Boolean get() = live?.addons?.any { it.id == "pocketid" } == true
+
+    /** Turns it on with the name typed. Pocket ID keeps its own name while dynamic DNS is off: another one is asked about first. */
+    fun use() {
+        if (working != null) return
+        val p = provider
+        if (!hasPocketID) return set(p)
+        val new = DynamicDNS.fullName(name, p)
+        working = tr("Checking %@…", server)
+        store.launchCareWork {
+            val pocket = try {
+                DynamicDNS.pocketIDName(store.run(server, DynamicDNS.pocketIDNameCommand, timeout = 60).text)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            working = null
+            if (pocket == null || pocket == new) set(p)
+            else sheets.confirm(tr("Use %@?", new), DynamicDNS.pocketIDWarning(pocket), confirm = tr("Use This Name")) { set(p) }
+        }
     }
 
     fun set(p: DynamicDNS.Provider?) {
@@ -291,7 +314,7 @@ internal fun DynamicDNSContent(m: DDNSModel) {
                 row { Segments(DynamicDNS.Provider.entries.map { it to it.label }, m.provider, enabled = !busy, modifier = RowPadding.fillMaxWidth()) { m.provider = it } }
                 row { CareField(m.name, { m.name = it }, if (m.provider == DynamicDNS.Provider.cloudflare) "vpn.example.com" else "mytokyo", "ddns-name", enabled = !busy, url = true) }
                 row { CareField(m.token, { m.token = it }, tr("Dynamic DNS token"), "ddns-token", enabled = !busy, secret = true) }
-                row { ActionRow(tr("Use This Name"), enabled = m.typed && !busy) { m.set(m.provider) } }
+                row { ActionRow(tr("Use This Name"), enabled = m.typed && !busy) { m.use() } }
             }
         } else if (care.ddnsNote != null) {
             FormSection { row { NoteText(care.ddnsNote ?: "", palette.danger) } }

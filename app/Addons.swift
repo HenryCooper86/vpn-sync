@@ -58,6 +58,11 @@ struct AddonsSheet: View {
     @State private var done: String?
     /// counting each device's data on the sing-box add-ons (vpn-addon count status): COUNT, COUNTER
     @State private var count: [String: [String]] = [:]
+    // Pocket ID: its passkeys belong to a name (dynamic DNS), and its certificate is Let's Encrypt's
+    @State private var ddnsOff = false
+    @State private var editServer = false
+    @State private var askTerms: CatalogItem?
+    private static let pocketID = "pocketid"
 
     private var vpns: [CatalogItem] { catalog.filter { $0.kind == "vpn" } }
     private var services: [CatalogItem] { catalog.filter { $0.kind == "service" } }
@@ -67,23 +72,27 @@ struct AddonsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a VPN or service").font(.system(size: 22, weight: .bold, design: .rounded))
-            Text("Installs on \(server) next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean and Vultr their ports are opened for you, after a snapshot.")
+            Text("Installs on \(server) next to what's there. VPNs get a link and QR code for every device; on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud their ports are opened for you, after a snapshot (Huawei Cloud has none).")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if loading {
                 HStack { ProgressView().controlSize(.small); Text("Reading \(server)'s catalog…").foregroundStyle(.secondary) }
             } else if catalog.isEmpty, let error {
                 Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        section("VPNs", vpns)
-                        countRow
-                        SubscriptionSwitch(server: server)
-                        section("Services", services)
-                        customSection
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            section("VPNs", vpns)
+                            countRow
+                            SubscriptionSwitch(server: server)
+                            section("Services", services)
+                            customSection
+                        }
                     }
+                    .frame(maxHeight: 440)
+                    // (its sign-in link is what's next, and its row is far down)
+                    .onChange(of: info[Self.pocketID]?["SIGNIN"]) { if done != nil { withAnimation { scroll.scrollTo(Self.pocketID) } } }
                 }
-                .frame(maxHeight: 440)
             }
             if working != nil || (!m.opLog.isEmpty && (error != nil || done != nil)) { OutputView(text: m.opLog, height: 140) }
             if let error, !catalog.isEmpty { Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -100,12 +109,21 @@ struct AddonsSheet: View {
         .task { await load() }
         .sheet(isPresented: $disguise) { DisguiseSheet(server: server).environmentObject(m) }
         .sheet(isPresented: $custom) { CustomScriptSheet(server: server) { Task { await load() } }.environmentObject(m) }
+        .sheet(isPresented: $editServer, onDismiss: { Task { await loadDDNS() } }) { EditServerSheet(name: server).environmentObject(m) }
+        // (the terms subscriptions ask for, asked the same way; with those on they have been accepted)
+        .background(Color.clear.alert(String(localized: "Install Pocket ID on \(server)?"), isPresented: Binding(get: { askTerms != nil }, set: { if !$0 { askTerms = nil } }), presenting: askTerms) { a in
+            Button("Accept and Install") { Task { await install(a, acceptTerms: true) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its dynamic DNS name. It needs TCP 80 and 8449: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.")
+        })
         .alert("Remove \(confirmRemove?.name ?? "")?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), presenting: confirmRemove) { a in
             Button("Remove", role: .destructive) { Task { await remove(a.id, a.name) } }
             Button("Cancel", role: .cancel) {}
         } message: { a in
-            Text(a.kind == "vpn" ? String(localized: "Devices using \(a.name) lose it, and its ports are closed. The other VPNs aren't touched.")
-                                 : String(localized: "\(a.name) is removed and the server goes back to how it was before."))
+            Text(a.id == Self.pocketID ? String(localized: "Pocket ID is removed, with its users, their passkeys and the apps they signed in to.")
+                 : a.kind == "vpn" ? String(localized: "Devices using \(a.name) lose it, and its ports are closed. The other VPNs aren't touched.")
+                                   : String(localized: "\(a.name) is removed and the server goes back to how it was before."))
         }
     }
 
@@ -153,8 +171,17 @@ struct AddonsSheet: View {
                         TextField("Port", text: Binding(get: { portText(a) }, set: { ports[a.id] = $0 }))
                             .textFieldStyle(.roundedBorder).frame(width: 70)
                     }
-                    Button(working == a.id ? "Installing…" : "Install") { Task { await install(a) } }
-                        .glassButton(prominent: true).disabled(working != nil || portBad(a) || portUser(a) != nil)
+                    Button(working == a.id ? "Installing…" : "Install") { Task { if a.id == Self.pocketID { await installPocketID(a) } else { await install(a) } } }
+                        .glassButton(prominent: true).disabled(working != nil || portBad(a) || portUser(a) != nil || (a.id == Self.pocketID && ddnsOff))
+                        .accessibilityLabel(working == a.id ? String(localized: "Installing…") : String(localized: "Install \(a.name)"))
+                }
+            }
+            if !a.installed && a.id == Self.pocketID && ddnsOff {
+                HStack(spacing: 8) {
+                    Text("It needs dynamic DNS on this server first: a passkey belongs to a name.").font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 10)
+                    Button("Set Up Dynamic DNS…") { editServer = true }.disabled(working != nil)
                 }
             }
             if !a.installed && portBad(a) { Text("The port must be 1–65535.").font(.caption).foregroundStyle(.red) }
@@ -168,9 +195,13 @@ struct AddonsSheet: View {
                 }
             }
             else if a.installed, let i = info[a.id], !i.isEmpty { infoBlock(i) }
+            else if a.installed, a.id == Self.pocketID, info[a.id] == nil {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Getting the address…").font(.callout).foregroundStyle(.secondary) }
+            }
         }
         .padding(12)
         .glassPanel(14)
+        .id(a.id)
         .task(id: a.installed) { if a.installed && (a.kind == "service" || a.id == "hysteria2") { await loadInfo(a.id) } }
     }
 
@@ -264,21 +295,30 @@ struct AddonsSheet: View {
         await loadCount()
     }
 
-    /// The panel address and login of a service (AdGuard Home, Netdata).
+    /// The panel address and login of a service (AdGuard Home, Netdata, Pocket ID). Pocket ID's sign-in link is a secret:
+    /// it isn't written out, and each time this is read the server makes a new one.
     private func infoBlock(_ i: [String: String]) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if let p = i["PANEL"], let u = URL(string: p) {
                 HStack(spacing: 6) { Text("Panel").foregroundStyle(.secondary); Link(p, destination: u) }
             }
+            if let p = i["SIGNIN"], p.hasPrefix("https://"), let u = URL(string: p) {
+                HStack(spacing: 8) {
+                    Text("Sign-in link").foregroundStyle(.secondary)
+                    Button("Open Sign-In Link") { Outside.open(u) }.controlSize(.small)
+                    Button { Outside.copySecret(p) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the sign-in link")) }
+                        .buttonStyle(.borderless).iconInk().help("Copy the sign-in link")
+                }
+            }
             if let u = i["USER"], let pw = i["PASSWORD"] {
                 HStack(spacing: 6) {
                     Text("Login").foregroundStyle(.secondary)
                     Text("\(u) / \(pw)").textSelection(.enabled).font(.system(.callout, design: .monospaced))
-                    Button { Outside.copy(pw) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
+                    Button { Outside.copySecret(pw) } label: { LucideIcon("copy", size: 12, label: String(localized: "Copy the password")) }
                         .buttonStyle(.borderless).iconInk().help("Copy the password")
                 }
             }
-            if let n = i["NOTE"] { Text(n).foregroundStyle(.secondary) }
+            if let n = i["NOTE"] { Text(AddonText.note(n)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let b = i["BANNED"] { Text("Addresses banned right now: \(b.isEmpty ? "0" : b)").foregroundStyle(.secondary) }
             if let c = i["CONGESTION"] { Text("TCP congestion control: \(c)").foregroundStyle(.secondary) }
             if let size = i["SWAP_SIZE"].flatMap({ Int64($0) }), let used = i["SWAP_USED"].flatMap({ Int64($0) }) {
@@ -347,27 +387,49 @@ struct AddonsSheet: View {
             return CatalogItem(id: f[1], kind: f[2], installed: f[3] == "1", ports: f[4], name: AddonText.name(f[1], f[5]), desc: AddonText.about(f[1], f[6]))
         }
         if catalog.contains(where: { $0.installed && UsageState.countable.contains($0.id) }) { await loadCount() }
+        await loadDDNS()
+    }
+
+    /// Said under Pocket ID before Install is pressed; when it can't be read, the server says so itself.
+    private func loadDDNS() async {
+        guard catalog.contains(where: { $0.id == Self.pocketID && !$0.installed }) else { ddnsOff = false; return }
+        let (code, out) = await m.runCLI(["ddns", server, "status"], quiet: true)
+        if code == 0, let d = DynamicDNS.parse(out) { ddnsOff = d == nil } else { ddnsOff = false }
+    }
+
+    /// Asks for Let's Encrypt's terms first, unless subscriptions are on (read now: the switch above may have changed it).
+    private func installPocketID(_ a: CatalogItem) async {
+        working = a.id; error = nil; done = nil
+        let on = await m.subscription(server).state?.on == true
+        working = nil
+        if on { await install(a) } else { askTerms = a }
     }
 
     private func loadInfo(_ id: String) async {
         let (code, out) = await m.runCLI(["addon", server, "info", id], quiet: true)
         if code == 0 { info[id] = parseKV(out) }
+        else if id == Self.pocketID { info[id] = [:]; error = m.toolError(server, out) }        // (no spinner that never ends)
     }
 
-    private func install(_ a: CatalogItem) async {
+    private func install(_ a: CatalogItem, acceptTerms: Bool = false) async {
         working = a.id; error = nil; done = nil
         var args = ["addon", server, "install", a.id]
+        if acceptTerms { args.append("--accept-tos") }
         if ports[a.id] != nil, !portBad(a) { args += ["--port", portText(a)] }
         let (code, out) = await m.cli(args, label: String(localized: "Installing \(a.name) on \(server)…"))
         working = nil
         if code == 0 {
-            done = a.id == Device.amnezia ? String(localized: "\(a.name) is running. Every device has a profile and QR code for it (the QR button on each device).")
+            info[a.id] = nil
+            done = a.id == Self.pocketID ? String(localized: "Pocket ID is running. Open its sign-in link below and add a passkey.")
+                : a.id == Device.amnezia ? String(localized: "\(a.name) is running. Every device has a profile and QR code for it (the QR button on each device).")
                 : a.kind == "vpn" ? String(localized: "\(a.name) is running. Every device has a link and QR code for it (the QR button on each device).")
                                    : String(localized: "\(a.name) is running.")
             m.restartWatcher(server)
             await m.reloadAsync()
         } else {
-            error = String(localized: "\(a.name) wasn't installed: \(lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""))")
+            // (Pocket ID's refusals are sentences of its own, above vpn-sync's last word)
+            let why = (a.id == Self.pocketID ? AddonText.pocketIDRefusal(out) : nil) ?? lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: "")
+            error = String(localized: "\(a.name) wasn't installed: \(why)")
         }
         await load()
     }

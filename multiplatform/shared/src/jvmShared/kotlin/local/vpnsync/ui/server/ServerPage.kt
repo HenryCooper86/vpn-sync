@@ -152,7 +152,7 @@ internal fun ServerPage(store: Store, name: String, live: ServerLive, onBack: ((
                 CheckCard(live, onCheck = { actions.runCheck() }, onUpdateProfiles = { actions.askUpdateProfiles(sheets) })
                 PortsCard(store, name, live, extras, busy)
                 AllowanceCard(store, name, live)
-                HealthCard(live)
+                HealthCard(store, name, live)
                 SpeedCard(name, live)
                 TabPicker(tab, activityCount(live)) { tab = it }
                 when (tab) {

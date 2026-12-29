@@ -207,7 +207,9 @@ if [[ $links_changed -eq 1 ]]; then
 fi
 if [[ $reality_changed -eq 1 || $links_changed -eq 1 ]]; then sub_refresh; fi
 # a certificate for the new address (in the background; every 15 minutes until there is one)
-if sub_on && [[ "$(sub_get ip)" != "$target" ]]; then systemctl start --no-block vpnsync-sub-renew.service || true; fi
+# (Pocket ID after the subscriptions, which may have one for the same name; an IP address is nothing to it)
+if sub_on && [[ "$(sub_get ip)" != "$target" ]]; then systemctl start --no-block vpnsync-sub-renew.service || true
+elif [[ "$target" =~ $HOST_RE && "$(pocketid_name)" != "$target" ]]; then pocketid_again; fi
 ipv6_again
 [[ -z "$new_ip6" ]] || echo "IPV6=$new_ip6"
 [[ "$target" == "$new_ip" ]] || echo "HOST=$target"

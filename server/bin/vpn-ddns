@@ -201,6 +201,11 @@ after() {
 	if sub_on && [[ "$(sub_get ip)" != "$(profile_host "$1")" ]]; then
 		echo "subscription addresses become https://$(profile_host "$1"):$(sub_get port)/… once there is a certificate for it (a few minutes): devices that use one need it again, once (vpn-sync sub)"
 	fi
+	# a passkey belongs to the name it was made for
+	local was now; was=$(pocketid_name) now=$(ddns_name)
+	if ! addon_on pocketid || [[ "$was" == "$now" ]]; then return 0; fi
+	if [[ -n "$now" ]]; then echo "Pocket ID moves to $now once there is a certificate for it (a few minutes): passkeys made for $was stop working then, and everyone needs a new one, the admin with a new one-time link (vpn-sync addon)"
+	else echo "Pocket ID stays on $was: it and its passkeys stop working when that name no longer leads here (they belong to the name)"; fi
 }
 
 case "${1:-status}" in

@@ -2,6 +2,9 @@
 // buttons, Check Profiles' result, the ports with their dots, the allowance, server health and the speed test.
 package local.vpnsync.ui.server
 
+import local.vpnsync.model.ServiceInfo
+import local.vpnsync.ui.LocalSheets
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.FlowRow
 import local.vpnsync.ui.LocalRemote
 import androidx.compose.foundation.BorderStroke
@@ -384,7 +387,7 @@ internal fun AllowanceCard(store: Store, name: String, live: ServerLive? = null)
 
 /** CPU, memory and disk, from the live stream; add-on services listed underneath. */
 @Composable
-internal fun HealthCard(live: ServerLive) {
+internal fun HealthCard(store: Store, server: String, live: ServerLive) {
     val h = live.health ?: return
     val pts = live.healthHistory
     val p = palette
@@ -402,6 +405,15 @@ internal fun HealthCard(live: ServerLive) {
         val svc = live.addons.filter { !it.isVPN }
         if (svc.isNotEmpty()) {
             Text(svc.joinToString("   ") { a -> "${a.name} ${if (live.services[a.id]?.state == "active") "✓" else "·"}" }, fontSize = 12.sp, color = secondaryColor)
+        }
+        // those with an address to open, and Pocket ID's sign-in link
+        val sheets = LocalSheets.current
+        for (a in svc.filter { it.id in ServiceInfo.shown }) {
+            CardDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(a.name, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                LinkButton(tr("Show…"), modifier = Modifier.testTag("service-${a.id}")) { openService(sheets, store, server, a) }
+            }
         }
     }
 }

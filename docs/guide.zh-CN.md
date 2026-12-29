@@ -204,12 +204,21 @@ Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装
 | AmneziaWG | TCP BBR |
 | | Netdata |
 | | 交换文件，适合内存只有 512 MB 或 1 GB 的服务器 |
+| | Pocket ID，用通行密钥登录你自己的应用 |
 
 - **交换文件：** 适合内存只有 512 MB 或 1 GB 且没有交换空间的服务器。用 1 GB 磁盘空间充当内存，服务器自身的更新就不会把内存用完而导致服务器停止响应。服务器需要它时，“维护”中会有提示。服务器原有的交换空间不会被改动。在内存不到约 1.2 GB 且没有交换空间的服务器上，**配置…** 和更新服务器工具时会在安装其他东西之前自动添加它，所以 512 MB 的最小套餐也足够运行 OpenVPN、WireGuard 和 Reality。它需要 2 GB 空闲磁盘；不够时，配置过程会说明并继续。在附加组件里移除后，不会再自动添加。
 - **AmneziaWG** 是更难被识别的 WireGuard，每台设备有用于 AmneziaWG 应用的配置文件和二维码。需要 Ubuntu 22.04 或更新版本、900 MB 内存（含交换空间），且未启用 Secure Boot。安装时会编译内核模块，约需 5 分钟，期间对该服务器的其他更改会等待或提示稍后再试。
 - Hysteria2、Shadowsocks 和 TUIC 由 sing-box 运行，每台设备都有链接和二维码。Hysteria2 和 TUIC 使用服务器自己的证书，没有任何机构认识它，所以它们的链接会让应用跳过这项检查。链接里同时写明了证书本身（`pinSHA256`）：能把服务器与它绑定的应用，不会把别的服务器当成你的。Hysteria 自己的应用可以，使用订阅配置文件的基于 Clash Meta 的应用也可以；做不到的应用照旧。基于 Xray 的应用（例如 v2rayNG）已经完全不能跳过这项检查：它们只认链接里写明的证书，所以链接在这些应用里可以直接使用。TUIC 需要基于 sing-box 或 Clash Meta 的应用，因为 Xray 没有 TUIC。无论如何，Hysteria2 的混淆密码都能挡住陌生人。
-- **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上，这段端口会自动在它们的防火墙中开放；在其他服务商那里，请自己开放。
+- **端口跳跃**（**+** 中 Hysteria2 一栏）：一段 UDP 端口（默认 20000-20199）都通向 Hysteria2 自己的端口，并写在它的链接里，适合会对单个端口限速的网络。开启之前保持关闭。在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上，这段端口会自动在它们的防火墙中开放；在其他服务商那里，请自己开放。
 - **每台设备的流量**（Hysteria2、Shadowsocks 和 TUIC；**+** 中的 **统计流量**，或 `vpn-sync addon <server> count on`）：和其他 VPN 一样统计，计入用量、限额、暂停、提醒和两个应用。开启之前保持关闭，因为它要占用内存：服务器上的一个小程序（约 20 MB，最多 64 MB）一直连着 sing-box，sing-box 会告诉它每个连接的情况，它再按设备加总。只有装了这三者之一时它才运行。开启或关闭会让它们短暂重启；关闭后所有相关的东西都会被拿掉。无论哪一方重启、服务器重启、sing-box 更新，还是附加组件增减，它都会接着统计，而且不会重复计算。它可能漏掉的：sing-box 停止时每个仍打开的连接的最后一秒（添加、删除或暂停设备以及更新时它都会重启）；计数程序本身没有运行期间结束、而 sing-box 已经忘掉的连接（计数程序出错后几秒内会重新启动，sing-box 每次整理内存时都会忘掉已结束的连接；这样的连接最多漏掉最后约 12 秒）；服务器忙到计数程序跟不上每秒数千个连接时，sing-box 来不及等待的部分；以及偶尔，连接刚发完数据就关闭时的最后一点数据，因为 sing-box 有时在加完之前就报告连接结束（测试中，大约每一百个极短的连接里有一个少算了一次 82 字节的请求）。`vpn-sync addon <server> count status` 会按 sing-box 自己的总数说明漏掉了多少。
+- **Pocket ID**（[pocket-id.org](https://pocket-id.org)）是你自己的登录服务：你自己运行的应用（Nextcloud、Immich、Jellyfin，任何支持 OpenID Connect 的应用）可以用通行密钥代替密码登录。VPN Sync 自己不用它登录，VPN 连接也不能用它。
+  - **需要动态 DNS：** 该服务器必须开启动态 DNS，因为通行密钥属于一个域名，IP 地址不能有通行密钥。还需要 TCP 80，用来获取 Let's Encrypt 证书：订阅开启时用订阅的那一张，否则自己申请一张，并像开启订阅时一样接受 Let's Encrypt 的条款。它在 TCP 8449 上应答，这个端口对互联网开放，因为用它登录的应用必须能访问它；这些应用需要支持 TLS 1.3。
+  - **在哪里操作：** 和所有附加组件一样，它在 Mac 上或用命令安装和移除。
+  - **怎样进去：** 安装后会有一个**一次性登录链接**：在 Mac 上，它在 **+** 里 Pocket ID 那一栏（**打开登录链接**，或拷贝它）；在 iPhone、iPad 应用和 Android、Windows、Linux 应用里，在服务器页面上 Pocket ID 旁边的**显示…**，这些应用也可以更新它；在终端里用 `vpn-sync addon <server> info pocketid`。电视上只显示地址。打开链接，并在 10 分钟内添加通行密钥。这个链接让你以管理员身份登录，只能用一次，最多一小时有效；在有通行密钥之前，每次查看都会生成一个新的，前一个随即失效；你有了通行密钥之后，剩下的也都失效。其他人无法成为管理员：管理员在 Pocket ID 能被访问之前就已经建好，而且无论它的数据出了什么事，数据库里没有用户时 Pocket ID 都不会启动。人员、群组和用它登录的应用，都在 Pocket ID 自己的页面里设置。
+  - **它自己会做什么：** 它以专用用户运行，占用约 70 MB 内存，不联系任何地方：使用统计、新版本检查，以及对通行密钥厂商和图标的查询都已关闭。你自己在里面设置的内容（按地址指定的标志、LDAP、SCIM），它会按你说的去获取。别人不能自行注册，也不需要电子邮件地址；这两项无法在它的页面上更改。
+  - **更新**和服务器的其他更新列在一起。更新前会先复制它的数据；新版本无法启动时，数据和原来的版本一起恢复。你之前停掉的 Pocket ID 会被启动来试新版本，然后再停掉。**备份**包含它的人员、通行密钥和应用。Pocket ID 出了故障、交不出数据时，备份照样会做：它没在运行、数据库也没有损坏时，按原样带上它的文件；否则就不含它，备份会说明是哪一种。恢复备份时，如果这台服务器上的 Pocket ID 无法先复制一份、而它的数据可能还是好的，就不会替换它：它保持原样，恢复会说明这一点。已经损坏的会被替换，并保留在服务器上的一个文件夹里，恢复会说明是哪个文件夹；它会一直留在那里，直到你删除它或移除 Pocket ID。更新或恢复被打断（比如断电）时，下次启动会把它做完或者退回去，不会丢任何东西。
+  - **关键在域名。** 为一个域名创建的通行密钥不能用于另一个域名。动态 DNS 的域名改变时，Pocket ID 在拿到新域名的证书后搬到新域名，每个人都需要新的通行密钥（你需要一个新的一次性链接）。关闭动态 DNS 后，它留在旧域名上，只要旧域名还指向这台服务器就能用；之后就无法访问，证书也会过期。把备份恢复到另一个域名的服务器上，人员和应用会回来，但他们的通行密钥在那里不能用。
+  - 它已经用真实的程序在测试容器里试过，用的是 Let's Encrypt 的替身，也没有浏览器：还没有用真实的域名、真实的证书、真实的通行密钥或真实的应用登录试过。
 - **你自己的脚本：** 以 root 身份运行之前会先给你看。之后 VPN Sync 会管理它添加的服务和端口。
 - 移除附加组件会删除它安装的内容，并恢复它改过的设置。它带来的软件包可能会留下，自定义脚本的文件也会保留。
 
@@ -217,7 +226,7 @@ Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装
 
 每台设备一个 https 地址，包含它的 Reality、Hysteria2、Shadowsocks 和 TUIC 服务器。Shadowrocket、Stash、Hiddify、Streisand 或 V2Box 会自动重新读取，新增的服务器和更改的链接无需再发送。读取 Clash 配置的应用还会让中国网站直连。
 
-- **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail、Hetzner、DigitalOcean 和 Vultr 上会自动开放。
+- **开启**（每台服务器）：点按服务旁边的 **+**，选择**订阅** → **开启…**。服务器会创建 Let's Encrypt 账户并为其 IP 获取证书。需要 TCP 80 和 8446，在 Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上会自动开放。
 - **设备的地址：** 在 Mac 上选择设备菜单中的**订阅地址…**，或在 iPhone 上打开设备页面：二维码、复制，以及**新地址…**（旧地址随即失效）。
 - 地址中带有服务器的 IP。使用静态 IP 时保持不变；否则 IP 变化后地址也会改变。开启动态 DNS 后，地址里是域名，并带有该域名的证书，不会再变。开启或关闭动态 DNS 会让每个地址变一次（新证书就位后，旧地址失效）。
 - **一次性设置链接**（Mac 上与地址在一起，iPhone 上在设备页面）：一个包含设备配置文件、二维码和所需应用的页面，支持中英文。在 1 小时到 7 天内可以打开，打开后 15 分钟内有效，任何拿到链接的人都能用：请发给一个人，不要发到群里。打开需要点按，因此聊天应用的预览不会用掉它。**收回**会使其失效。这个页面会判断它是在什么设备上打开的，并把那个系统的指南放在最前面。在微信、QQ、钉钉、Line、Facebook、Instagram 或 Telegram 里打开时，它会说明：这些应用的浏览器无法把配置文件交给 VPN 应用。设备上装了 Hiddify 的话，**添加到 Hiddify** 一步就能把订阅地址添加进去。各个系统用哪个应用：见[应用页面](https://vpnsync.bionicloud.net/zh/apps/)。
@@ -239,14 +248,14 @@ vpn-sync backup tokyo ~/tokyo.vpnbackup
 vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
-- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，IPv6 是否开启，Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量是否统计，以及限额（包括同时使用的地方和设备的上限）、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
+- **包含：** OpenVPN 证书、WireGuard 对端、设备的配置文件，Reality、Hysteria2、Shadowsocks 2022、TUIC 和 AmneziaWG 及其用户，AdGuard Home 的设置，Pocket ID 的人员、通行密钥和应用，服务器提醒及所监视的服务器和心跳，带令牌的动态 DNS，IPv6 是否开启，Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量是否统计，以及限额（包括同时使用的地方和设备的上限）、最后一天、暂停状态和用量。安全更新、fail2ban、BBR 和 Netdata 会重新安装。
 - **不包含：** 订阅地址（其中带有服务器的地址）、你自己的脚本、24 小时报告，以及 AdGuard Home 的统计和查询日志。它会列出你原来用过哪些，方便重新设置。
 - **口令**不会保存在服务器或文件中（如果在“设置”里使用，Mac 的钥匙串中有一份），没有它就无法打开文件。如果文件被改动或口令错误，会在解密之前就拒绝。
 - **恢复**需要一台已添加到 VPN Sync 的服务器。它会在相同端口上安装相同的 VPN，放回密钥和设备，并把新 IP 写入每个配置文件。如果有 VPN 无法启动，服务器会恢复原状。
 - **设备会自动重连**的情况：新服务器接管了原来的静态 IP（如 Lightsail 或 EC2），或配置文件使用域名并且你在一周内将它指向新服务器。否则设备需要新的配置文件。如果 IP 直接设在服务器自己的网卡上，请在恢复之前先迁移 IP。
 - **备份中有动态 DNS** 时，新服务器会在恢复的最后一步接管域名（需几分钟），设备用已有的配置文件重新连接。请在旧服务器上关闭动态 DNS，或将它关机：只要它开着动态 DNS，就会在 15 分钟内把域名抢回去。如果域名无法移动，配置文件会改用新 IP，恢复时会说明；再用同一个域名开启后，设备的配置文件无需更改即可使用。
 - **备份中开启了 IPv6** 时，恢复会在动态 DNS 之前重新开启它，之后域名也会指向新服务器的 IPv6 地址。没有公网 IPv6 地址的服务器会说明这一点，恢复照常继续。
-- **AmneziaWG** 最先安装（需要编译模块的服务器上约 5 分钟）。在不支持它的服务器上，其余内容照常恢复，并说明原因；以后再安装时，它的设备会得到新的配置文件。**AdGuard Home** 如果能用备份的设置响应，就采用这些设置；否则保留自己的设置，并说明。备份里有它的设置和登录信息，没有它下载的列表和统计数据：恢复之后列表需要重新下载，在面板的拦截列表页面点**检查更新**可以立刻下载。**提醒**由新服务器以它自己的名称发出。
+- **AmneziaWG** 最先安装（需要编译模块的服务器上约 5 分钟）。在不支持它的服务器上，其余内容照常恢复，并说明原因；以后再安装时，它的设备会得到新的配置文件。**AdGuard Home** 如果能用备份的设置响应，就采用这些设置；否则保留自己的设置，并说明。备份里有它的设置和登录信息，没有它下载的列表和统计数据：恢复之后列表需要重新下载，在面板的拦截列表页面点**检查更新**可以立刻下载。**Pocket ID** 最后恢复，等服务器有了它的域名之后：域名相同，通行密钥照常可用；域名不同或没有动态 DNS 时，恢复会说明缺什么。它的证书不在备份里，会重新获取。恢复它需要 VPN Sync 1.23.0 或更高版本。**提醒**由新服务器以它自己的名称发出。
 - 含有 AmneziaWG、AdGuard Home、Netdata、提醒、心跳、动态 DNS 或 IPv6 的备份，需要 VPN Sync 1.6.0 或更高版本才能恢复；旧版本会在做任何更改之前拒绝它。VPN Sync 1.6.0 恢复含有 IPv6 的备份时，IPv6 保持关闭。
 - **已有 VPN 的服务器**不会被改动，除非加上 `--replace`。之后它的设备以备份为准：备份之后添加的设备会失效，之后删除的设备会重新可用。备份中没有的 Reality 和附加组件会保留现有用户。原有内容保存在 `/root/vpn-sync-backups/before-restore-….tar.gz`（未加密，仅 root 可读；可在服务器上用 `vpn-backup restore` 恢复）。
 - 新服务器正常后，请关闭旧服务器。两台同时运行时，同一组密钥对两台都有效。
@@ -558,6 +567,7 @@ vpn-sync backup <server> <file>            an encrypted backup: keys, devices, l
 vpn-sync backup --show <file>              when it was made, and what's in it
 vpn-sync restore <server> <file> [--replace]    set up a server from it
 vpn-sync addon <server> catalog | install <id> | uninstall <id>
+vpn-sync addon <server> info <id>            服务的地址；Pocket ID 的一次性登录链接
 vpn-sync addon <server> hop hysteria2 on [from-to] | off
 vpn-sync addon <server> count on | off | status    Hysteria2、Shadowsocks 和 TUIC 上每台设备的流量
 vpn-sync sub <server> on --accept-tos | off | link <device> | rotate <device> | push <device> <other-server>
@@ -610,7 +620,7 @@ vpn-sync server list | usage | limits | online | ports | doctor | version | upda
 - **`vpn-sync doctor`**：出问题时先运行它。它会检查这台 Mac（命令、应用、AWS 密钥）和每台服务器：SSH 密钥和已固定的主机密钥、是否有响应、服务器工具的版本、已停止的服务、磁盘是否已满、时钟是否偏差、内存小且没有交换空间，以及待安装的更新。标有 `!!` 的行需要处理，行尾给出对应的命令；`--` 是建议。它不会做任何更改。有更新的 VPN Sync 发布时，它也会以建议的形式告诉你（见**它还会连接**）。
 - **`vpn-sync version --latest`** 告诉你这是不是最新的 VPN Sync：它向 GitHub 的公开发布列表查询最新的一版，限时 6 秒，并说明哪个版本已发布、它的发布页面，以及如何更新（按你当初的安装方式：从那个页面下载应用，或 `brew upgrade vpn-sync`，或在 VPN Sync 的文件夹中运行 `git pull`，然后 `./install-mac.sh`）。离线时它会显示版本、说明无法查询，并以 1 退出。加 `--json` 时：`{version, latest, newer, url, error}`；已是最新时，`newer` 和 `url` 为 `null`；无法查询 GitHub 时，`latest`、`newer` 和 `url` 为 `null`，并带有 `error`。
 - **`vpn-sync cloud`** 输出应用能读取的内容：和 `vpn-sync aws` 一样的 `STATE=`、`IP=`、`STATIC_IP=`、`REQUESTED=`、`PORTS_CLOSED=` 等，以及字段之间用制表符分隔的 `SERVER`、`SNAPSHOT`、`FIREWALL`、`RULE` 和 `TOKEN` 行（`RULE` 行最后一项是它放行谁：`open` 为全部 IPv4 和 IPv6，`open4`、`open6`，或 `restricted` 只放行部分地址）；服务商没有的功能输出 `UNSUPPORTED=static-ip`（或 `allowance`、`list`）。防火墙同时保护其他服务器而又没有得到同意时，会输出 `FIREWALL_SHARED=`，带上它的 ID、名称和其他服务器；这时更改端口以退出码 3 结束。
-- **`vpn-sync server uninstall <server>`** 把 VPN Sync 从服务器上撤下，设备正在使用的连接一个都不会断。OpenVPN 和 WireGuard 原样保留，配置文件也在。VLESS + Reality 和 VPN Sync 安装的附加组件也一样：它们继续运行，只是不再有人管理。被拿掉的是 VPN Sync 加在它们周围的东西：它的工具和定时任务、防火墙拦截和限速（已暂停和已限速的设备恢复自由）、计数器（包括 sing-box 附加组件的流量计数程序；保留下来的附加组件会去掉 sing-box 的 API 并短暂重启）、限额和报告数据、第二个 SSH 端口、提醒设置、用于端口检查的 WireGuard 对端，以及它的设置。**订阅也会一起去掉：每个订阅地址都会失效。** `--dry-run` 列出会拿掉什么、保留什么，不做任何更改；在终端里它会显示这份清单，并在继续之前询问（`--yes` 则不问；但同时保护其他服务器的服务商防火墙，仍会保留 VPN Sync 在其中开放的端口，除非它自己的询问得到同意）。`--with-addons` 还会移除 Reality 和 VPN Sync 安装的附加组件，各自用它自己的卸载方式（绝不动 OpenVPN 或 WireGuard）。`/root/vpn-sync-backups` 中的备份保留。这台 Mac 保留服务器的条目和配置文件：`vpn-sync server remove` 会忘掉它，**配置…** 或 `vpn-sync server install` 会把工具装回去。可以重复运行；有东西没能拿掉时它会说明，这个工具会留着以便再试。
+- **`vpn-sync server uninstall <server>`** 把 VPN Sync 从服务器上撤下，设备正在使用的连接一个都不会断。OpenVPN 和 WireGuard 原样保留，配置文件也在。VLESS + Reality 和 VPN Sync 安装的附加组件也一样：它们继续运行，只是不再有人管理。被拿掉的是 VPN Sync 加在它们周围的东西：它的工具和定时任务、防火墙拦截和限速（已暂停和已限速的设备恢复自由）、计数器（包括 sing-box 附加组件的流量计数程序；保留下来的附加组件会去掉 sing-box 的 API 并短暂重启）、限额和报告数据、第二个 SSH 端口、提醒设置、用于端口检查的 WireGuard 对端，以及它的设置。**订阅也会一起去掉：每个订阅地址都会失效。** `--dry-run` 列出会拿掉什么、保留什么，不做任何更改；在终端里它会显示这份清单，并在继续之前询问（`--yes` 则不问；但同时保护其他服务器的服务商防火墙，仍会保留 VPN Sync 在其中开放的端口，除非它自己的询问得到同意）。`--with-addons` 还会移除 Reality 和 VPN Sync 安装的附加组件，各自用它自己的卸载方式（绝不动 OpenVPN 或 WireGuard），并像单独移除一个附加组件那样，在服务商防火墙里关闭它们的端口。`/root/vpn-sync-backups` 中的备份保留。这台 Mac 保留服务器的条目和配置文件：`vpn-sync server remove` 会忘掉它，**配置…** 或 `vpn-sync server install` 会把工具装回去。可以重复运行；有东西没能拿掉时它会说明，这个工具会留着以便再试。
 - **`--json`** 与 `server list`、`usage`、`limits`、`online`、`ports`、`doctor`、`version` 和 `update <server> status` 一起使用时，会在标准输出打印一个 JSON 文档，供脚本使用：名称用 snake_case，大小以字节为单位，时间用纪元秒，未知的内容为 `null`。消息和进度输出到 stderr，退出码与不加该选项时相同：有多台服务器时，没有响应的那台在原位显示为 `{"name", "error"}`，退出码为 1。
   - `server list`：`{"servers": [{name, host, last_ip, user, jump, provider, provider_id}]}`：`provider` 是
     `lightsail`、`hetzner`、`digitalocean`、`vultr` 或 `null`
@@ -752,7 +762,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 ## 隐私与安全
 
 - **只连接你的服务器：** 使用固定主机密钥的 SSH。VPN Sync 没有账号，没有自己的服务器，也没有遥测。
-- **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌或密钥的 Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云。没有给令牌或密钥的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。开启 IPv6 后，服务器还会经 IPv6 向公共地址服务（api6.ipify.org，其次是 ipv6.icanhazip.com）询问自己的 IPv6 地址。开启加密 DNS 后，服务器会把设备查询的网站名称发给你选的服务（Quad9、Cloudflare、Mullvad 或 AliDNS）。**我受到保护了吗？** 只在你打开它时向公共服务询问它们看到的地址：1.1.1.1 和 checkip.amazonaws.com，IPv6 则是 Cloudflare 和 api6.ipify.org。
+- **它还会连接：** 添加密钥后的 Lightsail，以及添加了令牌或密钥的 Hetzner、DigitalOcean、Vultr、腾讯云、阿里云或华为云。没有给令牌或密钥的服务商，不会收到任何内容。服务器会向公共服务查询自己的 IP（checkip.amazonaws.com，其次是 ipify.org 或 no-ip.com），并从其开发者和 GitHub 下载你安装的软件。订阅和 Pocket ID 使用 Let's Encrypt。Mac 大约每月从 GitHub 更新一次国家数据表。被你设为监视另一台服务器的服务器，每分钟会连接那台服务器的 SSH 端口（不发送任何内容），设有心跳的服务器每 5 分钟获取你给它的地址。开启动态 DNS 后，服务器会在 IP 变化时以及每天一次与它的提供商（DuckDNS 或 Cloudflare 的 API）通信，开启时还会向公共 DNS 解析器（Cloudflare 和 Google 的，经 HTTPS）询问域名是否指向它。开启 IPv6 后，服务器还会经 IPv6 向公共地址服务（api6.ipify.org，其次是 ipv6.icanhazip.com）询问自己的 IPv6 地址。开启加密 DNS 后，服务器会把设备查询的网站名称发给你选的服务（Quad9、Cloudflare、Mullvad 或 AliDNS）。**我受到保护了吗？** 只在你打开它时向公共服务询问它们看到的地址：1.1.1.1 和 checkip.amazonaws.com，IPv6 则是 Cloudflare 和 api6.ipify.org。
 - **更新的 VPN Sync：** Mac 应用打开时每天一次，向 GitHub 的公开发布列表（api.github.com）询问最新一版的编号，以便在有新版本时告诉你。除这个请求外不发送任何东西：没有账号，没有令牌，没有关于你或你的服务器的任何信息。**设置 → 通用 → 检查新版本**可以把它关掉：应用不再询问，它替你运行的命令也不再询问。在终端里，`vpn-sync version --latest` 和 `vpn-sync doctor` 在你运行时才询问；`doctor` 3 秒后放弃，无法询问时不显示任何内容。Android、Windows 和 Linux 应用的做法相同：打开时每天询问一次，开关在**设置 → 检查新版本**；它的示例从不询问。iPhone 和 iPad 应用从不询问。电视应用在你打开它时询问，每天最多一次；它没有这个开关。
 - **更新：** 在你按下新版本旁的**更新**之前，什么都不会下载。按下后，应用从 github.com 下载该发布版的文件列表及其签名，然后下载它自己的文件。只有当列表由 VPN Sync 的密钥签名、且文件与列表中的一致时才会安装；否则删除文件并说明原因。在 Mac 上，应用替换自身后重新打开。在 Android 上，Android 会先询问（第一次还会请你允许 VPN Sync 安装应用），之后需要你自己重新打开应用；在电视上，VPN 会断开片刻，然后自己恢复。在 Windows 上，应用关闭、安装更新后重新打开。在 Linux 上，`.deb` 或 `.rpm` 会要求输入密码；`.tar.gz` 的文件夹会被替换。不能替换自身的副本（放在“下载”文件夹或磁盘映像中的 Mac 应用、以其他方式安装的 Linux 应用）只有**发布页面**。iPhone 和 iPad 应用没有更新按钮。
 - **国旗**来自这个离线数据表，不会在线查询任何设备地址。
@@ -763,7 +773,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **备份**在 Mac 上加密（AES-256，配合 HMAC-SHA256 和 PBKDF2），其中包含服务器的全部密钥。
 - **标签和人员姓名**只保存在你的服务器和应用中。
 - **设置链接**包含设备的 VPN 密钥：先打开的人就能得到。服务器只保存链接的哈希，页面不会从其他地方加载任何内容。
-- **更新**：Xray 和 sing-box 来自其 GitHub 发布版。服务器每天查询一次最新版本。
+- **更新**：Xray、sing-box 和 Pocket ID 来自其 GitHub 发布版。服务器每天查询一次最新版本。
 - **封锁提醒**会在每台服务器上使用一个专用的 WireGuard 对端。它不是设备，也不传输流量。
 - **24 小时报告**在服务器上保留 7 天，仅 root 可读。设备地址只保留所在网段（203.0.113.0）；完整地址只在 OpenVPN 连接期间及断开后 15 分钟内保留。移除设备时，它的记录也会删除。
 - **服务器提醒**通过你选择的服务发送，该服务可以读到内容：其中有服务器和设备的名称，但没有设备的连接位置。地址保存在服务器上，仅 root 可读，不保存在 Mac 上。心跳地址同样保存，它也是机密，显示时只露出主机部分。关于被监视服务器的提醒，用的是它在 VPN Sync 中的名称，而不是它的地址。
@@ -787,7 +797,7 @@ VPN 的安装保持脚本原样，VPN Sync 只在旁边加上自己的工具，`
 - **限速**只适用于 WireGuard 和 OpenVPN。**AmneziaWG** 不限速，也不经 AdGuard Home 过滤；暂停对它有效。
 - **删除设备**会吊销它的 OpenVPN 证书，无法撤销，并立即停用它的订阅地址。如果它正通过 OpenVPN 连接，OpenVPN 会重启几秒以立即切断它；其他设备会自动重连。
 - **原有的内容保持不变：** 不是由 VPN Sync 安装的 Xray 或 AdGuard Home，以及同一文件夹中其他服务器的配置文件，都不会改动。
-- **订阅**需要 TCP 80。如果被 AdGuard Home 占用，请先移除它，开启订阅后再重新安装（面板会改用 3001 端口）。
+- **订阅**需要 TCP 80。如果被 AdGuard Home 占用，请先移除它，开启订阅后再重新安装（面板会改用 3001 端口）。**Pocket ID** 同样需要 TCP 80。
 - **OpenVPN 速度**随状态文件每分钟更新一次，连接则在几秒内显示。
 - **WireGuard 设备**最近一次握手距今不到 3 分钟时，视为已连接。
 - **手机和电视**无法远程更新：IP 变化后需要重新导入配置文件，除非开启了动态 DNS 且它们的配置文件里是域名。

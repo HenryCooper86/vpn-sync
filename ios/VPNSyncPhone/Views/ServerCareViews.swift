@@ -302,8 +302,16 @@ struct DynamicDNSSheet: View {
     @State private var working: String?
     @State private var confirmOff = false
     @State private var error: String?
+    /// Asked before a name takes the place of the one Pocket ID is on
+    @State private var renaming: (new: String, pocket: String)?
 
     private var typed: Bool { DynamicDNS.validName(name, provider) && DynamicDNS.tokenInput(token) != nil }
+    private var hasPocketID: Bool { live.addons.contains { $0.id == "pocketid" } }
+    private var offMessage: String {
+        let said = String(localized: "Profiles and links have the server's IP again. The name is left where it points.")
+        guard hasPocketID, let d = care.ddnsNow else { return said }
+        return sentences(said, DynamicDNS.pocketIDWarning(d.name))
+    }
 
     var body: some View {
         NavigationStack {
@@ -323,7 +331,10 @@ struct DynamicDNSSheet: View {
                             TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: provider == .cloudflare ? "vpn.example.com" : "mytokyo"))
                                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                             SecureField("Dynamic DNS token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            Button("Use This Name") { set(provider) }.disabled(!typed)
+                            Button("Use This Name") { use() }.disabled(!typed)
+                                .confirmationDialog(Text("Use \(renaming?.new ?? "")?"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), titleVisibility: .visible) {
+                                    Button("Use This Name", role: .destructive) { set(provider) }
+                                } message: { Text(DynamicDNS.pocketIDWarning(renaming?.pocket ?? "")) }
                         } header: { Text("Set up").textCase(nil) } footer: {
                             Text(provider == .cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
                                  : "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
@@ -343,11 +354,24 @@ struct DynamicDNSSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(working != nil) } }
             .confirmationDialog("Turn off dynamic DNS?", isPresented: $confirmOff, titleVisibility: .visible) {
                 Button("Turn Off", role: .destructive) { set(nil) }
-            } message: { Text("Profiles and links have the server's IP again. The name is left where it points.") }
+            } message: { Text(offMessage) }
         }
         .interactiveDismissDisabled(working != nil)
         .onDisappear { token = "" }
         .task { if !care.ddnsKnown { await care.loadDDNS(server, store) } }
+    }
+
+    /// Pocket ID keeps its own name while dynamic DNS is off: another one is asked about first.
+    private func use() {
+        guard hasPocketID else { set(provider); return }
+        let new = DynamicDNS.fullName(name, provider)
+        working = String(localized: "Checking \(server)…")
+        Task {
+            let read = try? await store.run(server, DynamicDNS.pocketIDNameCommand, timeout: 60)
+            working = nil
+            if let pocket = DynamicDNS.pocketIDName(read?.text ?? ""), pocket != new { renaming = (new, pocket) }
+            else { set(provider) }
+        }
     }
 
     private func set(_ p: DynamicDNS.Provider?) {
