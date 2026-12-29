@@ -296,7 +296,11 @@ jobs:
           Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', ('"Start-Sleep 660; if ((Get-Content ''' + $env:RUNNER_TEMP + '\watchdog'') -eq ''tried'') { sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe }"')
       - name: Installed, connected, blocked, removed
         timeout-minutes: 12
-        run: TRIAL_FOLDER=$(cygpath -w "$PWD/out/amd64") go test -tags trial -v -count 1 -timeout 10m ./trial
+        # (the driver taken away, put back, connected and disconnected at once: thirty times, for what goes wrong only now and then)
+        run: |
+          export TRIAL_FOLDER=$(cygpath -w "$PWD/out/amd64")
+          go test -tags trial -v -count 1 -timeout 10m ./trial
+          go test -tags trial -v -count 30 -failfast -timeout 5m -run '^TestRestart$' ./trial
       - name: The watchdog, for the next step
         shell: pwsh
         run: |
