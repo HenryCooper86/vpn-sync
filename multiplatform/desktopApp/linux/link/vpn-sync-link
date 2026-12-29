@@ -620,6 +620,8 @@ get_lock() {
 	[[ -d $STATE && -d $RUN/work ]] || FRESH=yes
 	trap leave EXIT
 	mkdir -p "$STATE" "$RUN/work" && chmod 700 "$STATE" "$RUN/work" || die 14 "its folders can't be made"
+	# (what one that was killed was writing, in the moment before the file had its name: a profile among them, with its key)
+	rm -f "$STATE/profile.new" "$STATE/options.new" "$STATE/trusted.new"
 }
 has_lock() { [[ $RUN/lock -ef /proc/$$/fd/9 ]]; }
 # The lock's file goes last: from then on the folder is somebody else's, who may have made a new one in it already
