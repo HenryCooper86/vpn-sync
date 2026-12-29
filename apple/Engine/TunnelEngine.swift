@@ -75,8 +75,12 @@ final class TunnelEngine {
 
     convenience init() { self.init(system: AppleTunnel()) }
 
-    init(system: TunnelSystem, pause: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1e9)) }) {
+    /// How long the Mac's installer may take to say something. (A question to the person ends the waiting: `approval`.)
+    private let patience: TimeInterval
+
+    init(system: TunnelSystem, patience: TimeInterval = 30, pause: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1e9)) }) {
         self.system = system
+        self.patience = patience
         self.pause = pause
         system.changed = { [weak self] in self?.changed() }
     }
@@ -108,13 +112,13 @@ final class TunnelEngine {
         // (what can't be read now is taken as it was)
         do { setup = try await loaded() } catch { return false }
         guard setup != nil else { return false }
-        return await system.partInstalled()
+        return await partInstalled()
     }
 
     /// The system's own questions: that the app may add a VPN; on the Mac first that it may install the part that connects.
     func ask() async throws {
         guard system.present else { throw TunnelFailed(why: .missing) }
-        if await !system.partInstalled() { try await system.installPart() }
+        if await !partInstalled() { try await installPart() }
         if let s = try await loaded() { setup = s } else { try await save(TunnelSetup()) }
     }
 
@@ -209,7 +213,7 @@ final class TunnelEngine {
         if system.startsToForget {
             guard var s = setup else { return }
             // (after an update, or when it was switched off, the system doesn't start it: this asks it to)
-            if await !system.partInstalled() { try? await system.installPart() }
+            if await !partInstalled() { try? await installPart() }
             if s.block || !s.enabled { s.block = false; s.enabled = true; try await save(s) }
         }
         let gone = await system.forgetProfile(setup?.id ?? "")
@@ -235,6 +239,18 @@ final class TunnelEngine {
     }
 
     // MARK: -
+
+    private func partInstalled() async -> Bool {
+        await answer(within: patience) { done in Task { done(await self.system.partInstalled()) } } ?? false
+    }
+
+    private func installPart() async throws {
+        let said: Result<Void, Error>? = await answer(within: patience) { done in
+            Task { do { try await self.system.installPart(); done(.success(())) } catch { done(.failure(error)) } }
+        }
+        guard let said else { throw TunnelFailed(why: .other) }
+        try said.get()
+    }
 
     private func loaded() async throws -> TunnelSetup? {
         do { return try await system.load() } catch { throw TunnelFailed(why: Self.why(error), kept: isUp) }

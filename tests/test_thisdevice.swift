@@ -585,6 +585,18 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         d.disconnect(); await d.settled()
         check("rules off before a tunnel that is up is stopped", Array(m.did().suffix(2)), ["save", "stop"])
     }
+    for asked in [true, false] {        // the Mac's installer never answers
+        let m = MadeUp(), e = TunnelEngine(system: m, patience: 0.2, pause: { [unowned m] _ in m.step() })
+        let d = ThisDevice(tunnel: e, prefs: MemoryPrefs(), secrets: MemorySecrets(), phone: false)
+        try? await d.setUp(MadeUpServers().access, server: "Tokyo", device: "pixel")
+        m.kept = TunnelSetup(); m.status = .disconnected; m.installed = false; m.silent = (asked, true)
+        d.connect()
+        for _ in 0..<40 where !d.atRest { try? await Task.sleep(nanoseconds: 50_000_000) }
+        check("an installer that never answers doesn't hold the card up", [d.atRest, d.state == .off, d.note == .failed], [true, true, true])
+        guard d.atRest else { continue }
+        m.silent = (false, false); d.connect(); await d.settled()
+        check("the next time it does", [m.status == .connected, d.note == nil], [true, true])
+    }
     do {        // one of two servers forgotten: the system's copy of its profile goes too
         for phone in [false, true] {
             let (m, d, _, p, k) = await made(phone: phone)

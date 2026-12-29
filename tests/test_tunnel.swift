@@ -283,8 +283,11 @@ func states() {
         guard byItself, status == .disconnected, next.isEmpty, kept?.onDemand.isEmpty == false else { return }
         done.append("starts by itself"); status = .connecting; next = fails == nil ? [.connected] : [.disconnecting, .disconnected]
     }
-    func partInstalled() async -> Bool { installed }
-    func installPart() async throws { done.append("install"); if let w = refusesInstall { throw TunnelFailed(why: w) }; installed = true }
+    /// The Mac's installer never answers: when it's asked what is there, and when it's asked to install.
+    var silent = (asked: false, installing: false)
+    private func never() async { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+    func partInstalled() async -> Bool { if silent.asked { await never() }; return installed }
+    func installPart() async throws { if silent.installing { await never() }; done.append("install"); if let w = refusesInstall { throw TunnelFailed(why: w) }; installed = true }
     func load() async throws -> TunnelSetup? { if loadFails { throw NSError(domain: "x", code: 1) }; return kept }
     func save(_ s: TunnelSetup) async throws {
         if let saveFails { throw saveFails }

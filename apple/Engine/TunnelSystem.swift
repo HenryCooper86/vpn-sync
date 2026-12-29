@@ -185,14 +185,14 @@ final class AppleTunnel: TunnelSystem {
             do { try session.sendProviderMessage(message) { done($0) } } catch { done(nil) }
         } ?? nil
     }
+}
 
-    /// What `ask` is answered with, or nil: an extension that is ended meanwhile never answers.
-    private func answer<T>(within seconds: Double = 40, _ ask: (@escaping @Sendable (T) -> Void) -> Void) async -> T? {
-        await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
-            let once = FirstAnswer(c)
-            ask { once.answer($0) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.answer(nil) }
-        }
+/// What `ask` is answered with, or nil: an extension that is ended meanwhile never answers, and nor may the system.
+func answer<T>(within seconds: Double = 40, _ ask: (@escaping @Sendable (T) -> Void) -> Void) async -> T? {
+    await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
+        let once = FirstAnswer(c)
+        ask { once.answer($0) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { once.answer(nil) }
     }
 }
 
