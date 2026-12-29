@@ -67,6 +67,14 @@ let demoDown = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_DOWN"] != nil
 func server(after i: Int) -> String? { args.count > i ? args[i] : nil }
 /// Where it's remembered that a server's security updates were installed (update NAME security), so that none wait after.
 func securedMark(_ s: String) -> String { (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-secured-" + s }
+/// A snapshot with Pocket ID in it, once it was installed here: the live view then lists it as a server's would.
+func withPocketID(_ lines: [String], _ server: String) -> [String] {
+    guard FileManager.default.fileExists(atPath: securedMark("pocketid-" + server)) else { return lines }
+    var out = lines
+    if let i = out.firstIndex(where: { $0.hasPrefix("PORT\tssh\t") }) { out.insert("PORT\tpocketid\ttcp\t8449", at: i) }
+    if let i = out.firstIndex(where: { $0.hasPrefix("SNAPSHOT\t") }) { out.insert(contentsOf: ["ADDON\tpocketid\tservice\tPocket ID", "SERVICE\tpocketid\tactive\t0"], at: i + 1) }
+    return out
+}
 
 switch args.first ?? "" {
 case "setup":
@@ -80,13 +88,13 @@ case "watch":
     var n = 0
     while true {
         let secured = FileManager.default.fileExists(atPath: securedMark(s))
-        for line in DemoData.snapshot(s, full: n % 10 == 0) { say(secured && line.hasPrefix("UPKEEP\t0\t2\t") ? line.replacingOccurrences(of: "UPKEEP\t0\t2\t", with: "UPKEEP\t0\t0\t") : line) }
+        for line in withPocketID(DemoData.snapshot(s, full: n % 10 == 0), s) { say(secured && line.hasPrefix("UPKEEP\t0\t2\t") ? line.replacingOccurrences(of: "UPKEEP\t0\t2\t", with: "UPKEEP\t0\t0\t") : line) }
         n += 1
         sleep(interval)
     }
 case "status":
     guard let s = server(after: 1) else { exit(1) }
-    for line in DemoData.snapshot(s) { say(line) }
+    for line in withPocketID(DemoData.snapshot(s), s) { say(line) }
 case "usage", "limits":
     guard let s = server(after: 1) else { exit(1) }
     for line in DemoData.usage(s) { say(line) }
