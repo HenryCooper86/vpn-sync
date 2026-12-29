@@ -46,6 +46,7 @@ import NetworkExtension
         if isUp || !rules.isEmpty { log.append("down") }
         status = .disconnected; blocked = false; rules = []
     }
+    func cancel() {}
     func forget() async throws {
         if forgetFails { throw TunnelFailed(why: .other) }
         try await down()
@@ -562,6 +563,20 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         await d.look(); check("still said", d.note, .stillUp)
         m.saveFails = nil; d.setAway(true); await d.settled(); d.setAway(false); await d.settled()
         check("the next time they go", [m.kept?.onDemand.isEmpty == true, d.armed, d.note == nil], [true, false, true])
+    }
+    do {        // Disconnect while it starts
+        let (m, d, _, _, _) = await made()
+        m.byItself = true; d.setAtStart(true); await d.settled(); _ = m.did()
+        var then: [String] = []
+        m.whileStarting = { d.disconnect(); then = m.did() }
+        d.connect(); await d.settled()
+        check("Disconnect during a start stops it right away", then, ["save", "hand over", "save", "start", "stop"])
+        check("and nothing starts it again", [m.did().contains { $0.contains("start") || $0.contains("rules") }, d.armed, m.status == .disconnected, d.state == .off, d.note == nil], [false, false, true, true, true])
+        m.whileStarting = { d.disconnect(); d.connect() }
+        d.connect(); await d.settled()
+        check("Disconnect, then Connect: it's up", [m.status == .connected, d.note == nil, d.wanted == d.chosen, d.armed], [true, true, true, true])
+        d.disconnect(); await d.settled()
+        check("rules off before a tunnel that is up is stopped", Array(m.did().suffix(2)), ["save", "stop"])
     }
     do {        // nor after a profile that can't be used
         let (m, d, _, _, k) = await made()

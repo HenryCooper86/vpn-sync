@@ -23,6 +23,8 @@ protocol LinkTunnel: AnyObject {
     func allowed() async -> Bool
     func ask() async throws
     func up(_ profile: String, options: TunnelOptions) async throws
+    /// Ends an `up` that is on its way, which then throws `cancelled`.
+    func cancel()
     func down() async throws
     func forget() async throws
     func stats() async -> TunnelStats?
@@ -87,7 +89,7 @@ enum LinkNote: Equatable {
         case .restart: self = .restart
         case .missing: self = .missing
         case .rules: self = .rulesNotSaved
-        case .other: self = .failed
+        case .cancelled, .other: self = .failed
         }
     }
 }
@@ -281,7 +283,8 @@ final class ThisDevice: ObservableObject {
     private func want(_ p: LinkEntry?) {
         wanted = p
         prefs.set(p != nil, forKey: Key.on)
-        if p == nil { blocks = false }
+        // (a start can take a minute, and may block meanwhile)
+        if p == nil { blocks = false; tunnel.cancel() }
         begin()
     }
 
@@ -334,6 +337,8 @@ final class ThisDevice: ObservableObject {
             let f = error as? TunnelFailed ?? TunnelFailed(why: .other)
             guard f.why == .rules else {
                 if !f.handed { holding(before) }
+                // (what is wanted now is next in line, also when it's this one again)
+                if f.why == .cancelled { return }
                 return await gaveUp(p, LinkNote(f), kept: f.kept, waits: f.handed && tunnel.ruled)
             }
             if due(p) { note = .rulesNotSaved }

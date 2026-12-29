@@ -267,8 +267,11 @@ func states() {
     /// When the server last answered; a new profile begins with none, as WireGuard does.
     var answered: Date?
     private var next: [NEVPNStatus] = []
+    /// Runs once, while the tunnel starts.
+    var whileStarting: (() -> Void)?
 
     func step() {
+        if status == .connecting, let w = whileStarting { whileStarting = nil; w() }
         if !next.isEmpty { status = next.removeFirst(); changed() }
         ruled()
     }

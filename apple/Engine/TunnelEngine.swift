@@ -32,6 +32,8 @@ struct TunnelFailed: Error, Equatable {
         case missing
         /// It's up, as it was asked for; only the rules for connecting by itself couldn't be saved.
         case rules
+        /// `cancel` was called.
+        case cancelled
         case other
     }
     let why: Why
@@ -91,6 +93,8 @@ final class TunnelEngine {
     private var setup: TunnelSetup?
     /// The profile the tunnel goes with, as far as this program put it up.
     private var has: String?
+    /// A start is under way; and it isn't wanted any more.
+    private var starting = false, cancelled = false
 
     /// Whether `profile` is what is up now, with the same block: `up` would see to the rules only, and nobody notices.
     func runs(_ profile: String, block: Bool) -> Bool { (status == .connected || status == .reasserting) && has == profile && setup?.block == block }
@@ -134,6 +138,8 @@ final class TunnelEngine {
             try await saveRules(options.onDemand, s)
             return
         }
+        starting = true; cancelled = false
+        defer { starting = false }
         // No rule may start anything while it's stopped and started: that would be the profile from before, or none.
         if !was.onDemand.isEmpty { var off = was; off.onDemand = []; try await save(off) }
         do { try await end() } catch {
@@ -145,6 +151,7 @@ final class TunnelEngine {
         do {
             // (the block is in there: it's set before the start)
             try await save(s)
+            if cancelled { throw TunnelFailed(why: .cancelled) }
             do { try system.start(start) } catch { throw TunnelFailed(why: Self.why(error)) }
             try await started()
         } catch {
@@ -156,6 +163,7 @@ final class TunnelEngine {
             throw f
         }
         has = profile
+        starting = false
         if !options.onDemand.isEmpty { try await saveRules(options.onDemand, s) }
     }
 
@@ -165,6 +173,14 @@ final class TunnelEngine {
         var s = s
         s.onDemand = rules
         do { try await save(s) } catch { if ruled || !rules.isEmpty { throw TunnelFailed(why: .rules, kept: true) } }
+    }
+
+    /// The start that is under way isn't wanted any more: it ends now, and `up` throws `cancelled`. Without one it does nothing:
+    /// a tunnel that is up may have rules, which have to go first (`down`).
+    func cancel() {
+        guard starting, !cancelled else { return }
+        cancelled = true
+        system.stop()
     }
 
     /// Everything as it was before `up`, the block and the rules too. Needs no network and no server. Throws only when the
@@ -221,6 +237,7 @@ final class TunnelEngine {
     private func started() async throws {
         var waited: TimeInterval = 0, moved = false
         while waited < Self.startTime {
+            if cancelled { throw TunnelFailed(why: .cancelled) }
             switch status {
             case .connected: return
             // (for a moment after the start it's still what it was)
