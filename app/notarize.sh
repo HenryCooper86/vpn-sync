@@ -62,6 +62,15 @@ if [ $sign_only -eq 0 ]; then
 	fi
 fi
 
+# (a build with VPNSYNC_TUNNEL=1 that was signed without provisioning profiles: Apple would take it, and macOS wouldn't load
+# what connects the Mac. Said before anything is signed or sent)
+for ext in "$app/Contents/Library/SystemExtensions/"*.systemextension; do
+	[ -d "$ext" ] || continue
+	[ ! -f "$app/Contents/embedded.provisionprofile" ] || [ ! -f "$ext/Contents/embedded.provisionprofile" ] || continue
+	echo "warning: this app has the part that connects the Mac, but not both provisioning profiles: macOS won't load it" >&2
+	[ $sign_only -eq 1 ] || die "not sent to Apple. Build it with VPNSYNC_APP_PROFILE and VPNSYNC_TUNNEL_PROFILE (docs/apple-release.md)"
+done
+
 # every program inside goes first (a signature covers what is inside, so the outer one is last), then the app
 while IFS= read -r f; do
 	kind=$(file -b "$f")
