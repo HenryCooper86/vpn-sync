@@ -34,6 +34,7 @@ struct ServerView: View {
     @State private var notice = false
     @State private var sites = false
     @State private var careSheet: CareSheet?
+    @State private var service: AddonInfo?
     @StateObject private var extras = ServerExtras()
     @StateObject private var care = ServerCare()
     @StateObject private var reach = HomeCare()
@@ -140,7 +141,7 @@ struct ServerView: View {
         // the import sheet is next: it can't be shown while one of these is
         .onChange(of: store.pendingImport) { _, d in
             guard d != nil else { return }
-            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; notice = false; sites = false; careSheet = nil; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
+            selected = nil; adding = false; guestPass = false; reporting = false; people = false; networks = false; notice = false; sites = false; careSheet = nil; service = nil; removing = nil; confirm = nil; powerHelp = false; confirmUpdate = false
         }
         .screenSheet(item: $selected) { d in DeviceSheet(server: name, device: d, live: live) }
         .sheet(isPresented: $adding) { AddDeviceSheet(server: name, live: live) }
@@ -150,6 +151,7 @@ struct ServerView: View {
         .screenSheet(isPresented: $networks) { NetworksSheet(server: name, extras: extras) }
         .screenSheet(isPresented: $notice) { NoticeSheet(server: name) }
         .screenSheet(isPresented: $sites) { CoverSiteSheet(server: name, live: live) }
+        .screenSheet(item: $service) { s in ServiceSheet(server: name, service: s) }
         .screenSheet(item: $careSheet) { s in
             switch s {
             case .privacy: PrivacySheet(server: name, care: care)
@@ -399,6 +401,16 @@ struct ServerView: View {
                 if !svc.isEmpty {
                     Text(svc.map { a in "\(a.name) \(live.services[a.id]?.state == "active" ? "✓" : "·")" }.joined(separator: "   "))
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                // those with an address to open, and Pocket ID's sign-in link
+                ForEach(svc.filter { ServiceInfo.shown.contains($0.id) }) { a in
+                    Divider()
+                    HStack {
+                        Text(verbatim: a.name).font(.subheadline)
+                        Spacer()
+                        Button("Show…") { service = a }.font(.subheadline.weight(.semibold))
+                            .accessibilityLabel(String(localized: "Show \(a.name)"))
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

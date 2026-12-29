@@ -44,7 +44,7 @@ final class ServerExtras: ObservableObject {
     func update(_ id: String, _ server: String, _ store: Store) async -> String {
         var said: String
         do {
-            let out = try await store.newTool(server, "vpn-update", "apply", shellQuoted(id), timeout: 300)
+            let out = try await store.newTool(server, "vpn-update", "apply", shellQuoted(id), timeout: id == "pocketid" ? 600 : 300)      // (a big download, and up to five minutes to start)
             let new = updatedPrograms(out).map { String(localized: "\(programName($0.id)) is now \($0.version).") }
             said = new.isEmpty ? String(localized: "Nothing newer to install.") : new.joined(separator: " ")
         } catch { said = error.localizedDescription }

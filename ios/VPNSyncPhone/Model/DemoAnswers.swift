@@ -176,6 +176,9 @@ enum DemoAnswers {
             default: lines = relayStatus(name)
             }
         }
+        else if let f = words("vpn-addon"), f.first == "info" {
+            lines = DemoData.serviceInfo(f[safe: 1] ?? "", server: name)
+        }
         else if let f = words("vpn-addon"), f.first == "strong" {
             // (two use the stronger disguise, one of them without its new profile; launch argument -demoDisguise off: the
             // server has no AmneziaWG; old: it has version 2 until it's renewed)
