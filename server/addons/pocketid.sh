@@ -455,26 +455,49 @@ sub-off)
 	if [[ -s "$(cert_of "$SUB_DIR" "$name")" ]]; then rm -rf /etc/vpn-sync/addons/pocketid/lego; cp -a "$SUB_DIR/lego" "$STATE/"; fi
 	[[ ! -f "$SUB_DIR/lego-ours" ]] || mv "$SUB_DIR/lego-ours" "$STATE/"
 	listed "$(ports alone)" ;;
-save) # its own export (it can be made while it runs), and what that is encrypted with
+save) # its own export (it can be made while it runs), and what that is encrypted with. When it can't make one and doesn't run
+	# either: its files, as nothing writes to them then
 	require_root
 	settle gently || true
 	d="$2/addons/$ID"; mkdir -p "$d"; log=$(mktemp); trap 'rm -f "${log:?}"' EXIT
 	# (first of all, there's someone in it: an export makes a new, empty database where there is none)
 	if ! why=$(has "$VAR/data" users); then echo "${why:-the database could not be read}" >&2; exit 1; fi
 	if ! ( umask 077; as_it export -p - > "$d/export.zip" 2> "$log" ) || [[ ! -s "$d/export.zip" ]]; then
-		tail -n 2 "$log" >&2; exit 1
+		tail -n 2 "$log" >&2; rm -f "${d:?}/export.zip"
+		! running && ! starting || exit 1
+		# (one that crashes again and again is held while they are copied)
+		again=0; stopped || { again=1; systemctl stop "$UNIT"; }
+		rc=0; ( umask 077; cd /; runuser -u "$U" -- tar -C "$VAR/data" --exclude=./cache --exclude='*.sock' -czf - . > "$d/files.tar.gz" ) || rc=1
+		[[ $again -eq 0 ]] || systemctl start --no-block "$UNIT" || true
+		[[ $rc -eq 0 ]] || exit 1
 	fi
 	install -m 600 "$STATE/key" "$STATE/conf" "$d/" ;;
 restore) # over the one that's here, which comes back when it doesn't answer with that
 	require_root
-	src="$2"; [[ -s "$src/export.zip" && -s "$src/key" && -s "$src/conf" ]] || { echo "the backup lacks part of it" >&2; exit 1; }
+	src="$2"; [[ ( -s "$src/export.zip" || -s "$src/files.tar.gz" ) && -s "$src/key" && -s "$src/conf" ]] || { echo "the backup lacks part of it" >&2; exit 1; }
 	val() { sed -n "s/^$1=//p" "$src/conf"; }
 	[[ "$(cat "$src/key")" =~ ^[A-Za-z0-9+/=]{16,100}$ && "$(val admin)" =~ ^[0-9a-f-]{36}$ && "$(val name)" =~ $HOST_RE ]] || { echo "the backup's settings for it can't be read" >&2; exit 1; }
 	settle
 	# into a folder of its own, while the one that's here runs on: it takes that one's place when there's an admin in it
 	new=$(mktemp -d "$VAR/data.import.XXXXXX"); chown "$U:$U" "$new"
 	trap 'rm -rf /var/lib/vpnsync-pocketid/data.import.*' EXIT; trap 'exit 130' INT TERM HUP PIPE
-	out=$(IN="$new" IN_KEY="$src/key" as_it import -y -p - < "$src/export.zip" 2>&1) || { tail -n 2 <<< "$out" >&2; exit 1; }
+	if [[ -s "$src/export.zip" ]]; then out=$(IN="$new" IN_KEY="$src/key" as_it import -y -p - < "$src/export.zip" 2>&1) || { tail -n 2 <<< "$out" >&2; exit 1; }
+	else
+		# (plain files only, each in that folder)
+		out=$(cd /; umask 077; runuser -u "$U" -- python3 -I -c 'import os, sys, tarfile
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|gz") as t:
+    for m in t:
+        p = os.path.normpath(m.name)
+        if p == "." or p.startswith(("/", "..")) or not (m.isfile() or m.isdir()): continue
+        q = os.path.join(sys.argv[1], p)
+        if m.isdir(): os.makedirs(q, exist_ok=True); continue
+        os.makedirs(os.path.dirname(q), exist_ok=True)
+        with open(q, "wb") as f, t.extractfile(m) as r:
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                f.write(b)' "$new" < "$src/files.tar.gz" 2>&1) || { tail -n 1 <<< "$out" >&2; exit 1; }
+	fi
 	out=$(has "$new" admins) || { echo "$out" | sed "s/^the database/the backup's database/" >&2; exit 1; }
 	was=1; ! stopped || was=0
 	# the way back first (see settle): from here on it's there at every moment
