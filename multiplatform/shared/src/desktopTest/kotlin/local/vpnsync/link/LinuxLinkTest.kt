@@ -59,15 +59,16 @@ class LinuxLinkTest {
         script.writeText(
             """
             d='${dir.path}'
-            echo "${'$'}*" >> "${'$'}d/args"
             code=''; [ ! -f "${'$'}d/code" ] || code=${'$'}(cat "${'$'}d/code")
+            case ${'$'}2 in up|trust) cat > "${'$'}d/stdin" ;; esac
+            # (noted only now: a test that has waited for a call reads what went in with it next)
+            echo "${'$'}*" >> "${'$'}d/args"
             if [ "${'$'}1" = /bin/sh ]; then
               cat > "${'$'}d/script"
               [ -z "${'$'}code" ] || exit ${'$'}code
               sed "s,/usr/,${'$'}d/root/usr/,g; s,/etc/systemd,${'$'}d/root/etc/systemd,g; s,/etc/NetworkManager,${'$'}d/root/etc/NetworkManager,g" "${'$'}d/script" | /bin/sh
               exit ${'$'}?
             fi
-            case ${'$'}2 in up|trust) cat > "${'$'}d/stdin" ;; esac
             net="${'$'}d/root/sys/class/net/vpnsync" run="${'$'}d/root/run/vpn-sync-link"
             if [ -f "${'$'}d/code-${'$'}2" ]; then
               c=${'$'}(cat "${'$'}d/code-${'$'}2")
