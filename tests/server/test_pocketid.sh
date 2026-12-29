@@ -119,7 +119,7 @@ U
 	s 'cat > /root/cut.env' <<'U'
 case "${0##*/}" in
 pocketid.sh|vpn-update|bash)          # (bash 5.1 has the script's name only after this)
-	CUTS='^(systemctl (stop|start|restart)|timeout|mv|rm|ln|cp|touch|install|data_dir|put|write_env|echo \$(was|tried)) '
+	CUTS='^(systemctl (stop|start|restart)|timeout|mv|rm|ln|cp|touch|install|data_dir|put|write_env|echo "?\$(1|was|tried)"?) '
 	cut_here() {
 		case "${0##*/}" in pocketid.sh|vpn-update) ;; *) return 0 ;; esac
 		if [[ -n "${AT:-}" ]]; then [[ ! "$1" =~ $AT ]] || kill -9 0; return 0; fi
@@ -155,6 +155,8 @@ tool() { bash /usr/local/lib/vpn-sync/addons/pocketid.sh "$@"; }
 state() { systemctl is-active vpnsync-pocketid; }
 # (its own failure starts what puts right what was cut off)
 calm() { sleep 1; settled; for _ in $(seq 40); do case "$(state)" in active|failed|inactive) break ;; esac; sleep 1; done; }
+# up: once it answers (the server just started, or something is being settled)
+up() { local _; for _ in $(seq 100); do [ "$(code /healthz)" != 204 ] || { echo up; return; }; sleep 1; done; echo down; }
 ada() { if [ $# -gt 0 ]; then db "UPDATE users SET first_name = '$1' WHERE username = 'ada'" >/dev/null; else db "SELECT first_name FROM users WHERE username = 'ada' AND EXISTS (SELECT 1 FROM users WHERE is_admin)"; fi; }
 left() { find / -xdev \( -path /proc -o -path /repo \) -prune -o -iname '*pocket*' -print 2>/dev/null | grep -vE '^(/usr/local/lib/vpn-sync/addons/pocketid.sh$|/usr/share/mime/|/srv/r/)'; getent passwd vpnsync-pocketid; iptables -S | grep -E 'dport (8449|80) '; ls /etc/vpn-sync/addons; }
 U
@@ -170,18 +172,20 @@ U
 knocked() { x 'touch /tmp/stop; sleep 3; [ $(wc -l < /tmp/seen) -gt 20 ] || echo "too few"; grep -vcE " (000|4[0-9][0-9]|503)$" /tmp/seen'; }
 ddns() { s "echo 0123456789abcdef-TOKEN-fedcba9876543210 | vpn-ddns set duckdns $1" > "$tmp/ddns" 2>&1; }
 
+# (from where Pocket ID is about to be stopped)
+first_cut() { s 'grep -nE "stopping|^systemctl stop" /root/cuts | head -n 1 | cut -d: -f1'; }
 # an update is cut off at each of its steps, from when it stops Pocket ID. The server starts again; someone uses it, it's
 # stopped, and the next update is done: what they did has to be there
 cut_updates() {
 	local n first last bad="" got
 	s "/root/release next $OLDER; cp /opt/pocket-id/pocket-id /root/older; /root/cut 9999 vpn-update apply pocketid; cp /run/cuts /root/cuts" > "$tmp/o" 2>&1
-	first=$(s 'grep -n "^systemctl stop" /root/cuts | head -n 1 | cut -d: -f1'); last=$(s 'wc -l < /root/cuts')
+	first=$(first_cut); last=$(s 'wc -l < /root/cuts')
 	for n in $(seq "${first:-1}" "$last"); do
 		s 'systemctl stop vpnsync-pocketid; cp /root/older /opt/pocket-id/new; mv /opt/pocket-id/new /opt/pocket-id/pocket-id; systemctl start vpnsync-pocketid'; f "ada Before$n"
 		s "/root/cut $n vpn-update apply pocketid" >/dev/null 2>&1; got=$?
 		s 'systemctl start vpnsync-pocketid' >/dev/null 2>&1; f calm
 		got+=",$(f 'code /healthz'),$(f ada)"; [[ "$got" == "137,204,Before$n" ]] || bad+=" $n:$got"
-		f "ada After$n"; s 'systemctl stop vpnsync-pocketid; vpn-update apply pocketid' >/dev/null 2>&1; got="$?,$(f state)"
+		f "sleep 2; ada After$n"; s 'systemctl stop vpnsync-pocketid; vpn-update apply pocketid' >/dev/null 2>&1; got="$?,$(f state)"
 		s 'systemctl start vpnsync-pocketid' >/dev/null 2>&1
 		got+=",$(f 'code /healthz'),$(f ada),$(s '/opt/pocket-id/pocket-id version')"; [[ "$got" == "0,inactive,204,After$n,pocket-id 9.9.8" ]] || bad+=" $n:$got"
 	done
@@ -190,13 +194,13 @@ cut_updates() {
 	s 'systemctl stop vpnsync-pocketid; mv /root/older /opt/pocket-id/pocket-id; systemctl start vpnsync-pocketid'; f 'ada Ada'
 }
 # a restore is cut off at each of its steps, from when it stops the one that's here; the server starts again, and the restore
-# is tried again and fails. Pocket ID has to have its data (what was here, or the backup's once it was up with that), and
+# is tried again and fails (that settles it, when the start hasn't). Pocket ID has to have its data (what was here, or the backup's once it was up with that), and
 # whoever knocks all the while must never find the set-up page
 cut_restores() {
 	local n first last bad="" got had="" r="bash /usr/local/lib/vpn-sync/addons/pocketid.sh restore"
 	s 'mkdir -p /root/b /root/bad; tar xzf /root/b.tgz -C /root/b; tar xzf /root/bad.tgz -C /root/bad' 2>/dev/null
 	s "/root/cut 9999 $r /root/b/addons/pocketid; cp /run/cuts /root/cuts" > "$tmp/o" 2>&1
-	first=$(s 'grep -n "^systemctl stop" /root/cuts | head -n 1 | cut -d: -f1'); last=$(s 'wc -l < /root/cuts')
+	first=$(first_cut); last=$(s 'wc -l < /root/cuts')
 	knock
 	for n in $(seq "${first:-1}" "$last"); do
 		f 'ada Here'; s "/root/cut $n $r /root/b/addons/pocketid" >/dev/null 2>&1; got=$?
@@ -214,7 +218,59 @@ cut_restores() {
 	f 'ada Here'; s "cp -a /run/ip /run/dns /root/; AT='^mv ..new. ' /root/cut 0 $r /root/b/addons/pocketid" >/dev/null 2>&1; got=$?
 	docker kill $T-srv >/dev/null; docker start $T-srv >/dev/null; boot; s 'cp -a /root/ip /root/dns /run/; : > /run/lego-calls; /root/release newest'; f 'calm; calm'
 	ok "the server goes off between the old data and the new: when it's on again, so is Pocket ID, as it was" "$got,$(f 'code /healthz'),$(f ada),$(s "ls $V | paste -sd' '")" "137,204,Here,data tls"
-	f 'ada Ada'; s 'rm -r /root/b /root/bad'
+	# a backup from another server has another key: Pocket ID can't start with the old key and the new data. Nothing is done
+	# after it's cut off but what the server does when it's on again
+	s 'mkdir -p /root/o; tar xzf /root/other.tgz -C /root/o' 2>/dev/null; bad="" had=""
+	s "/root/cut 9999 $r /root/o/addons/pocketid; cp /run/cuts /root/cuts; $r /root/b/addons/pocketid" > "$tmp/o" 2>&1
+	ok "(a backup from another server has another key)" "$(s "cmp -s /root/b/addons/pocketid/key /root/o/addons/pocketid/key; echo \$?"),$(f 'up; ada' | paste -sd, -)" 1,up,Ada
+	first=$(first_cut); last=$(s 'wc -l < /root/cuts')
+	for n in $(seq "${first:-1}" "$last"); do
+		f 'ada Here'; s "/root/cut $n $r /root/o/addons/pocketid" >/dev/null 2>&1; got=$?
+		s 'systemctl start --no-block vpnsync-pocketid' >/dev/null 2>&1
+		got+=",$(f 'sleep 1; up; ada' | paste -sd, -)"
+		case "$got" in 137,up,Here) had+=h ;; 137,up,Other) had+=b ;; *) bad+=" $n:$got" ;; esac
+		[[ "$got" == *,up,Here ]] || s "$r /root/b/addons/pocketid" >/dev/null 2>&1
+	done
+	ok "one with another key cut off at each of its $(( last - first + 1 )) steps: it's soon up, by itself" "$bad" ""
+	ok "  with what was here until the backup's was up, then that" "$(sed -E 's/^h+b+$/yes/' <<< "$had")" yes
+	s "$r /root/b/addons/pocketid" >/dev/null 2>&1; f 'ada Here'
+	s "cp -a /run/ip /run/dns /root/; AT='^write_env' /root/cut 0 $r /root/o/addons/pocketid" >/dev/null 2>&1; got=$?,$(s "ls -d $V/data.old | wc -l")
+	docker kill $T-srv >/dev/null; docker start $T-srv >/dev/null; boot; s 'cp -a /root/ip /root/dns /run/; : > /run/lego-calls; /root/release newest'
+	ok "the server goes off with the new data and the old key: when it's on again, Pocket ID soon is, as it was" "$got,$(f 'up; ada' | paste -sd, -),$(s "ls $V | paste -sd' '")" "137,1,up,Here,data tls"
+
+	# killed as soon as it's stopped, before anything else: it runs again without a restart of the server
+	for n in "restore /root/b/addons/pocketid" freeze; do
+		s "AT='^echo .{1,2}(was|tried|1).? >' /root/cut 0 bash /usr/local/lib/vpn-sync/addons/pocketid.sh $n" >/dev/null 2>&1; got="$?,$(f state)"
+		s 'systemctl start vpnsync-pocketid-renew' >/dev/null 2>&1; ok "${n%% *} is killed when it has just stopped it: the next renewal starts it" "$got,$(f state),$(s 'systemctl start vpnsync-pocketid'; f 'up; ada' | paste -sd, -),$(s "ls $V | paste -sd' '")" "137,inactive,active,up,Here,data tls"
+	done
+
+	# what is there goes back before anything is removed: cut off between the two names of the data, with the program not changed yet
+	s "cp -a $V/data /root/kept-data"
+	for n in "" "ln /opt/pocket-id/pocket-id /opt/pocket-id/pocket-id.vpnsync-old;"; do
+		s "systemctl stop vpnsync-pocketid; cd $V; mv data data.import.undone; cp -a data.import.undone data.before; $n echo 1 > $A/pocketid/untried"
+		f 'tool settle' >/dev/null 2>&1; ok "its data has only its two other names${n:+ (and the program a second one)}: it has it again, and runs" "$(s "ls $V /opt/pocket-id | paste -sd' '"),$(f state)" "/opt/pocket-id: pocket-id  $V: data tls,active"
+		s "[ -d $V/data ] || cp -a /root/kept-data $V/data; systemctl start vpnsync-pocketid" 2>/dev/null
+	done
+	# a step of settling that fails (a stand-in for mv): what comes after it doesn't remove what isn't back yet
+	s "AT='^mv ..new. ' /root/cut 0 $r /root/b/addons/pocketid" >/dev/null 2>&1
+	s 'cat > /usr/local/bin/mv; chmod +x /usr/local/bin/mv' <<'U'
+#!/bin/bash
+case "$*" in *data.old*/data) exit 1 ;; esac
+exec /usr/bin/mv "$@"
+U
+	s 'vpn-backup create > /dev/null' > "$tmp/o" 2>&1; got=$?,$(s "ls -d $V/data.old $A/pocketid/restoring 2>/dev/null | wc -l"),$(grep -c "^Pocket ID: what was cut off isn't settled yet: a step of that failed\. Nothing was removed" "$tmp/o")
+	s "rm /usr/local/bin/mv; systemctl start vpnsync-pocketid-renew" >/dev/null 2>&1; ok "a step of settling fails: nothing is removed, and the next time it's settled" "$got,$(f state),$(f ada),$(s "ls $V | paste -sd' '")" "0,2,1,active,Here,data tls"
+	# the same as a restore fails (the key isn't its data's) and takes itself back
+	s "[ -d $V/data ] || cp -a /root/kept-data $V/data; systemctl start vpnsync-pocketid; mkdir /root/k; cp /root/b/addons/pocketid/conf /root/k; openssl rand -base64 32 > /root/k/key; tar -C /root/kept-data -czf /root/k/files.tar.gz ." 2>/dev/null
+	s 'cat > /usr/local/bin/mv; chmod +x /usr/local/bin/mv' <<'U'
+#!/bin/bash
+case "$*" in *data.old*/data) exit 1 ;; esac
+exec /usr/bin/mv "$@"
+U
+	s "$r /root/k" > "$tmp/o" 2>&1; got=$?,$(tail -n 1 "$tmp/o"),$(f settled; s "ls -d $V/data.old | wc -l")
+	s "rm /usr/local/bin/mv; systemctl start vpnsync-pocketid-renew" >/dev/null 2>&1; ok "a restore fails, and so does a step of its way back: it says so, and the next time it's back" "$got,$(f state),$(f ada),$(s "ls $V | paste -sd' '")" "70,what was here isn't back yet either, as a step of that failed. Its data is in $V, and that is tried again,1,active,Here,data tls"
+	s "[ -d $V/data ] || cp -a /root/kept-data $V/data; rm -r /root/kept-data /root/k; systemctl start vpnsync-pocketid" 2>/dev/null
+	f 'ada Ada'; s 'rm -r /root/b /root/bad /root/o'
 }
 
 pocketid() {
@@ -234,6 +290,11 @@ pocketid() {
 	s 'systemctl stop panel; rm -r /etc/vpn-sync/addons/adguard /etc/vpn-sync/addons/adguard.conf'
 	s 'touch /run/no-lego; vpn-addon install pocketid --accept-tos; rc=$?; rm /run/no-lego; exit $rc' > "$tmp/o" 2>&1
 	ok "without a certificate: not installed, and nothing is left" "$?,$(grep -c "Let's Encrypt didn't give a certificate for $NAME" "$tmp/o"),$(f left)" 1,1,
+
+	s 'systemd-run -q --unit=held flock /run/vpn-sync-lego.lock sleep 900; sleep 1; LEGO_WAIT=2 vpn-addon install pocketid --accept-tos' > "$tmp/o" 2>&1
+	ok "another renewal has TCP 80 all the time: that's the reason it gives, and nothing is left" "$?,$(grep -c '^another renewal is under way; try again in a few minutes$' "$tmp/o"),$(grep -c 'is TCP 80 open' "$tmp/o"),$(f left)" 1,1,0,
+	s '( LEGO_WAIT=8 vpn-sub enable lab --accept-tos; echo "$?" ) > /tmp/sub 2>&1 & sleep 4; flock -n /run/vpn-sync.lock true; echo $?; wait' > "$tmp/o" 2>&1
+	ok "  subscriptions wait for it too, and hold up no other change meanwhile" "$(cat "$tmp/o"),$(s 'paste -sd, /tmp/sub')" "0,another renewal is under way; try again in a few minutes,75"; s 'systemctl stop held'
 
 	# ---- an older one first: updates
 	s "/root/release $OLDER && vpn-addon install pocketid --accept-tos" > "$tmp/o" 2>&1; ok "the release before: installed" "$?,$(s '/opt/pocket-id/pocket-id version')" "0,pocket-id $OLDER"; grep -q '^INSTALLED=pocketid' "$tmp/o" || tail -n 8 "$tmp/o"
@@ -262,6 +323,7 @@ pocketid() {
 	s 'rm -r /etc/systemd/system/vpnsync-pocketid.service.d; systemctl daemon-reload; systemctl stop vpnsync-pocketid; systemctl reset-failed vpnsync-pocketid 2>/dev/null; vpn-update apply pocketid' > "$tmp/o" 2>&1
 	ok "an update of one that's stopped: tried, and stopped again" "$?,$(grep '^UPDATED' "$tmp/o" | cut -f2,3),$(f state),$(s '/opt/pocket-id/pocket-id version'),$(s "ls $V /opt/pocket-id | paste -sd' '")" "0,pocketid	$OLDER,inactive,$n,/opt/pocket-id: pocket-id  $V: data tls"
 	s 'systemctl start vpnsync-pocketid'; ok "  with its data" "$(f 'code /healthz'),$(f ada)" 204,Ada
+	f 'ada Other'; s 'vpn-backup create > /root/other.tgz' 2>/dev/null; docker cp -q $T-srv:/root/other.tgz "$tmp/other.tgz"          # (for later: one with another key)
 	s 'vpn-addon uninstall pocketid' >/dev/null 2>&1
 
 	# ---- the newest, with strangers at the door all the while: one on the network, one on the server
@@ -315,6 +377,11 @@ U
 	audit() { s 'vpn-audit' | awk -F'\t' '$3=="pocketid" {print $2}'; }
 	ok "the audit: no passkey yet is fine for a day, not longer" "$(audit),$(s "sed -i 's/^made=.*/made=1700000000/' $A/pocketid/conf"; audit)" ok,warn
 	ok "  its files are as they should be" "$(s 'vpn-audit' | awk -F'\t' '$3=="file_perms" {print $2}')" ok
+	for n in 'tool waiting' 'vpn-addon info pocketid'; do
+		link=$(f 'info SIGNIN'); f "passkey; $n" >/dev/null
+		ok "a link isn't used, and there's a passkey: ${n#* } ends it" "$(f "signin '$link' -c /dev/null -o /dev/null -w '%{http_code}'" | cut -c1)" 4
+		f 'db "DELETE FROM webauthn_credentials"' >/dev/null
+	done
 	link=$(f 'info SIGNIN'); was=$(f '( set -a; . $A/pocketid/env; cd $V/data; runuser -u vpnsync-pocketid -- /opt/pocket-id/pocket-id one-time-access-token ada ) 2>/dev/null' | grep -o 'https://[^ ]*')
 	f passkey; ok "with a passkey: no link any more, and nothing to say" "$(s 'vpn-addon info pocketid' | paste -sd, -),$(audit)" "PANEL=https://$NAME:$P,ok"
 	s 'vpn-addon service pocketid stop' >/dev/null; ok "stopped: it says so, and so does the audit" "$(s 'vpn-addon info pocketid' | tail -n 1),$(audit)" "NOTE=Pocket ID isn't running.,warn"; s 'vpn-addon service pocketid start' >/dev/null
@@ -329,6 +396,11 @@ import sqlite3, sys
 c = sqlite3.connect(sys.argv[1]); c.execute("PRAGMA foreign_keys = OFF"); c.execute("DELETE FROM users"); c.commit()
 U
 	ok "  nor with a database that has no user" "$(f 'calm; state'),$(s 'journalctl -o cat -u vpnsync-pocketid' | grep -c "^Pocket ID isn't started: the database has no user\.")" failed,1
+	# (what passes is tried again: its folder is full, so that SQLite can't make the file it reads the database with)
+	s 'systemctl stop vpnsync-pocketid; systemctl reset-failed vpnsync-pocketid; cd /var/lib/vpnsync-pocketid; rm -rf data; mkdir data; mount -t tmpfs -o size=40m tmpfs data; cp -a kept/. data/; chown --reference=kept data; chmod 700 data; rm -f data/*-shm; dd if=/dev/zero of=data/full bs=4k 2>/dev/null; systemctl start vpnsync-pocketid' >/dev/null 2>&1
+	ok "  its disk is full: it isn't started then, and says why" "$(f 'sleep 12; state'),$(( $(s 'journalctl -o cat -u vpnsync-pocketid' | grep -c "^Pocket ID isn't started: the database can't be read: .*Without a user, whoever") > 1 ))" activating,1
+	s 'rm /var/lib/vpnsync-pocketid/data/full'; ok "  and is up by itself when there's room again" "$(f up)" up
+	s 'systemctl stop vpnsync-pocketid; umount /var/lib/vpnsync-pocketid/data; systemctl start vpnsync-pocketid' >/dev/null 2>&1
 	s 'systemctl restart vpnsync-pocketid' >/dev/null 2>&1; sleep 7; ok "  and the stranger was never let in" "$(knocked)" 0
 	s 'systemctl stop vpnsync-pocketid; rm -rf /var/lib/vpnsync-pocketid/data; mv /var/lib/vpnsync-pocketid/kept /var/lib/vpnsync-pocketid/data; systemctl start vpnsync-pocketid'; ok "  (its data is back)" "$(f 'code /healthz'),$(f 'db "SELECT name FROM clients"')" 204,Wiki
 
@@ -339,7 +411,13 @@ U
 	old_unit; s 'systemctl restart vpnsync-pocketid'; was=$(f pid); again; ok "other ones by these tools: written, and it's started with them" "$(new_unit),$([[ "$(f pid)" != "$was" ]] && echo restarted),$(f 'code /healthz')" 3,1,restarted,204
 	was=$(f pid); again; ok "  the same: it's left alone" "$(f pid)" "$was"
 	s 'systemctl stop vpnsync-pocketid'; old_unit; again; ok "  one that was stopped stays so" "$(new_unit),$(f state)" 3,1,inactive
-	s 'systemctl start vpnsync-pocketid'
+	s "sed -i /^ANALYTICS/d $A/pocketid/env; systemctl start vpnsync-pocketid; mkdir /etc/systemd/system/vpnsync-pocketid.service.d; cat > /etc/systemd/system/vpnsync-pocketid.service.d/t.conf; systemctl daemon-reload" <<U
+[Service]
+ExecStartPre=+/bin/sh -c "! grep ^ANALYTICS $A/pocketid/env"
+U
+	f 'tool renew' > "$tmp/o" 2>&1; ok "new settings it doesn't start with: it runs with the ones it had, and says so" "$?,$(grep -c "^Pocket ID: it didn't start with its new settings; it has the ones from before" "$tmp/o"),$(new_unit),$(f up)" 1,1,3,0,up
+	was=$(f pid); f 'tool renew; tool renew' > "$tmp/o" 2>&1; ok "  the next renewals leave it alone" "$?,$(cat "$tmp/o"),$(f pid)" "0,,$was"
+	s 'rm -r /etc/systemd/system/vpnsync-pocketid.service.d; systemctl daemon-reload; touch /opt/pocket-id/pocket-id'; again; ok "  another version of it is tried with them" "$(new_unit),$(f up),$(s "ls $A/pocketid | grep -c refused")" 3,1,up,0
 
 	# ---- the certificate
 	was=$(f 'pid; served' | paste -sd' ' -); n=$(s 'wc -l < /run/lego-calls'); s 'systemctl start vpnsync-pocketid-renew'
@@ -347,6 +425,8 @@ U
 	s "echo 90 > /run/days; c=$A/pocketid/lego/certificates/$NAME; openssl req -x509 -key \$c.key -days 9 -subj /CN=x -out \$c.crt 2>/dev/null; systemctl start vpnsync-pocketid-renew"; sleep 3
 	ok "due: a new one, served by the same process" "$(f pid),$([[ "$(f 'pid; served' | paste -sd' ' -)" != "$was" ]] && echo new),$(f 'code /healthz')" "${was%% *},new,204"
 	s "touch /run/no-lego; c=$A/pocketid/lego/certificates/$NAME; openssl req -x509 -key \$c.key -days 9 -subj /CN=x -out \$c.crt 2>/dev/null; bash /usr/local/lib/vpn-sync/addons/pocketid.sh renew" > "$tmp/o" 2>&1; ok "Let's Encrypt doesn't answer: it says so, and is tried again" "$?,$(grep -c "the certificate wasn't renewed; it ends 20" "$tmp/o"),$(s "rm /run/no-lego; systemctl reset-failed vpnsync-pocketid-renew 2>/dev/null; systemctl start vpnsync-pocketid-renew; echo \$?")" 1,1,0
+
+	s "c=$A/pocketid/lego/certificates/$NAME; openssl req -x509 -key \$c.key -days 9 -subj /CN=x -out \$c.crt 2>/dev/null; systemd-run -q --unit=held flock /run/vpn-sync-lego.lock sleep 900; sleep 1; LEGO_WAIT=1 bash /usr/local/lib/vpn-sync/addons/pocketid.sh renew" > "$tmp/o" 2>&1; ok "another renewal is under way: it says so" "$?,$(grep -c "the certificate wasn't renewed (another renewal is under way); it ends 20" "$tmp/o"),$(s "systemctl stop held; systemctl start vpnsync-pocketid-renew; echo \$?")" 1,1,0
 
 	# ---- with the subscriptions: one certificate
 	s "touch /run/slow-lego; c=$A/pocketid/lego/certificates/$NAME; openssl req -x509 -key \$c.key -days 9 -subj /CN=x -out \$c.crt 2>/dev/null; systemctl reset-failed vpnsync-pocketid-renew 2>/dev/null; systemctl start --no-block vpnsync-pocketid-renew; sleep 3"
@@ -361,7 +441,7 @@ U
 	# ---- a backup, and a fresh server
 	s 'vpn-backup create > /root/b.tgz'; ok "a backup" "$?" 0; docker cp -q $T-srv:/root/b.tgz "$tmp/b.tgz"
 	ok "it's in it: its export, key and name, and not its certificate" "$(tar xzOf "$tmp/b.tgz" manifest | grep -E '^(format|addon) ' | paste -sd, -),$(tar tzf "$tmp/b.tgz" | grep '^addons/pocketid/.' | sort | paste -sd, -)" "format 2,addon pocketid 8449 $NAME,addons/pocketid/conf,addons/pocketid/export.zip,addons/pocketid/key"
-	start; docker cp -q "$tmp/b.tgz" $T-srv:/root/b.tgz
+	start; docker cp -q "$tmp/b.tgz" $T-srv:/root/b.tgz; docker cp -q "$tmp/other.tgz" $T-srv:/root/other.tgz
 	s "vpn-backup restore --ip $IP < /root/b.tgz" > "$tmp/o" 2>&1; ok "a fresh server: restored, once it has the name" "$?,$(grep -c '^RESTORED=' "$tmp/o"),$(grep "Pocket ID: restored" "$tmp/o"),$(s 'vpn-ddns status' | cut -f4)" "0,1,Pocket ID: restored, on $NAME,$NAME"; grep -q 'Pocket ID: restored' "$tmp/o" || tail -n 12 "$tmp/o"
 	ok "the users, the app and the passkey are back" "$(f 'db "SELECT username FROM users ORDER BY username"'),$(f 'db "SELECT name FROM clients"'),$(f 'db "SELECT name FROM webauthn_credentials"'),$(s "cat $A/pocketid/key")" "ada,admin,Wiki,stand-in,$k"
 	ok "  it answers, still closed to strangers, and needs no new passkey" "$(f 'code /healthz'),$(f "code /api/signup/setup -d '{\"username\":\"evil\",\"firstName\":\"Evil\"}'"),$(s 'vpn-addon info pocketid' | paste -sd, -)" "204,409,PANEL=https://$NAME:$P"
@@ -373,15 +453,68 @@ U
 	( cd "$tmp/m" && COPYFILE_DISABLE=1 tar czf ../bad.tgz manifest $(ls | grep -v manifest) ); docker cp -q "$tmp/bad.tgz" $T-srv:/root/bad.tgz
 	s "vpn-backup restore --ip $IP < /root/bad.tgz" > "$tmp/o" 2>&1; ok "one that can't be read: it says so, and stays as it was" "$?,$(grep -c "^! Pocket ID wasn't restored: .*It's here as it was" "$tmp/o"),$(f 'code /healthz'),$(f 'db "SELECT name FROM clients"'),$(s "ls $V | paste -sd' '")" "0,1,204,Wiki,data tls"
 
+	# backups made of its files, as a stranger's could be: one without an admin, and one that reaches out of its folder
+	s 'mkdir -p /root/n/d; cd /root/n; systemctl stop vpnsync-pocketid; cp -a /var/lib/vpnsync-pocketid/data/. d/; systemctl start vpnsync-pocketid; cp /etc/vpn-sync/addons/pocketid/key /etc/vpn-sync/addons/pocketid/conf .; cat > make; python3 -I make' <<'U'
+import io, os, sqlite3, tarfile
+def pack(name, more=()):
+    with tarfile.open(name, "w:gz") as t:
+        t.add("d", ".", filter=lambda m: None if m.name.endswith(".sock") else m)
+        for n, kind, to in more:
+            m = tarfile.TarInfo(n); m.type = kind; m.linkname = to; b = b"" if to else b"evil"; m.size = len(b); t.addfile(m, io.BytesIO(b))
+up = "../" * 8
+pack("out.tar.gz", [(up + "tmp/evil1", tarfile.REGTYPE, ""), ("uploads/" + up + "tmp/evil2", tarfile.REGTYPE, ""), ("/tmp/evil3", tarfile.REGTYPE, ""),
+                    ("link", tarfile.SYMTYPE, "/tmp"), ("link/evil4", tarfile.REGTYPE, ""), ("hard", tarfile.LNKTYPE, "/etc/passwd"), ("pipe", tarfile.FIFOTYPE, "")])
+c = sqlite3.connect("d/pocket-id.db"); c.execute("UPDATE users SET is_admin = 0"); c.commit(); c.close()
+pack("none.tar.gz")
+U
+	was=$(f pid); s 'mkdir /root/n/none /root/n/out; cd /root/n; for n in none out; do cp key conf $n/; mv $n.tar.gz $n/files.tar.gz; done; bash /usr/local/lib/vpn-sync/addons/pocketid.sh restore /root/n/none' > "$tmp/o" 2>&1
+	ok "one whose database has no admin: refused before anything is changed" "$?,$(cat "$tmp/o"),$(f pid),$(f 'code /healthz'),$(f 'db "SELECT count(*) FROM users WHERE is_admin"'),$(s "ls $V | paste -sd' '")" "1,the backup's database has no admin,$was,204,1,data tls"
+	s 'bash /usr/local/lib/vpn-sync/addons/pocketid.sh restore /root/n/out' > "$tmp/o" 2>&1
+	ok "one with files outside its folder, and links: only its own files are taken" "$?,$(s "ls -d /tmp/evil* 2>/dev/null | wc -l; find $V/data ! -type f ! -type d ! -name '*.sock' | wc -l; ls $V/data | grep -cE '^(hard|pipe)$'" | paste -sd, -),$(f 'code /healthz'),$(f 'db "SELECT name FROM clients"')" 0,0,0,0,204,Wiki
+	s 'rm -r /root/n; rm -f /tmp/evil*'
+
 	cut_restores
+
+	# ---- one that runs and can't be copied isn't replaced: what was done there since would be gone
+	s 'cd /opt/pocket-id; mv pocket-id real; cat > pocket-id; chmod 755 pocket-id; systemctl restart vpnsync-pocketid' <<'U'
+#!/bin/bash
+[ "$1" != export ] || { echo "no room" >&2; exit 1; }
+exec /opt/pocket-id/real "$@"
+U
+	f 'ada Since'; was=$(f pid); s "vpn-backup restore --ip $IP < /root/b.tgz" > "$tmp/o" 2>&1
+	ok "it runs, and can't be copied: a restore leaves it alone, and says why" "$?,$(grep -c "^! Pocket ID wasn't restored: the one that's here couldn't be copied first, and what's in it would be lost\. It's here as it was; restore this backup again later$" "$tmp/o"),$(grep -c '^RESTORED=' "$tmp/o"),$(f ada),$(f pid)" "0,1,1,Since,$was"
+	s 'cd /opt/pocket-id; mv real pocket-id; systemctl restart vpnsync-pocketid'; f 'ada Ada'
 
 	# ---- one that's broken doesn't stop a backup, or a restore
 	s "f=/opt/pocket-id/pocket-id; mv \$f /root/kept; printf '#!/bin/bash\nexit 1\n' > \$f; chmod 755 \$f; systemctl restart vpnsync-pocketid; vpn-backup create > /root/c.tgz" > "$tmp/o" 2>&1; ok "its program is broken: the backup has its files" "$?,$(s 'tar tzf /root/c.tgz | grep "^addons/pocketid/." | sort | paste -sd, -')" 0,addons/pocketid/conf,addons/pocketid/files.tar.gz,addons/pocketid/key
+	ok "  and says so" "$(grep -c "^! Pocket ID isn't running and couldn't export its data (journalctl -u vpnsync-pocketid): the backup has its files as they are$" "$tmp/o")" 1
+	# (it's held while they are copied; here that takes a while)
+	s 'cat > /usr/local/bin/tar; chmod +x /usr/local/bin/tar' <<'U'
+#!/bin/bash
+case "$*" in *--exclude=./cache*) touch /tmp/copying; sleep 6 ;; esac
+exec /usr/bin/tar "$@"
+U
+	s 'vpn-backup create > /root/d.tgz & for _ in $(seq 60); do [ -e /tmp/copying ] && break; sleep 0.5; done; systemctl is-active vpnsync-pocketid; pkill -TERM -f "[p]ocketid.sh save"; wait; sleep 1; systemctl is-active vpnsync-pocketid | grep -c inactive' 2>/dev/null > "$tmp/o"
+	ok "  the backup is stopped while it copies them: what it held isn't left stopped" "$(paste -sd, "$tmp/o")" inactive,0
+	s 'rm -f /usr/local/bin/tar /root/d.tgz /tmp/copying; systemctl reset-failed vpnsync-pocketid; systemctl restart vpnsync-pocketid; mkdir /root/s; AT="tar -C" /root/cut 0 bash /usr/local/lib/vpn-sync/addons/pocketid.sh save /root/s' >/dev/null 2>&1; got="$?,$(f state)"
+	s 'systemctl start vpnsync-pocketid-renew; rm -r /root/s' >/dev/null 2>&1; ok "  nor when it's killed: the next renewal starts it" "$got,$(f state | grep -c inactive)" 137,inactive,0
+	# (a page in its database that counting its users doesn't touch)
+	s 'systemctl stop vpnsync-pocketid; cp -a /var/lib/vpnsync-pocketid/data /root/kept-data; cat > /tmp/damage; runuser -u vpnsync-pocketid -- python3 -I /tmp/damage; vpn-backup create > /root/d.tgz' > "$tmp/o" 2>&1 <<'U'
+import sqlite3
+p = "/var/lib/vpnsync-pocketid/data/pocket-id.db"
+c = sqlite3.connect(p); c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+size = c.execute("PRAGMA page_size").fetchone()[0]; page = c.execute("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'clients'").fetchone()[0]; c.close()
+with open(p, "r+b") as f: f.seek((page - 1) * size); f.write(b"damaged " * (size // 8))
+U
+	ok "its database is damaged, and its users can still be counted: it isn't passed off as sound" "$?,$(f 'db "SELECT count(*) FROM users"'),$(grep -cE "^the database (is damaged|can't be read: .*malformed)$" "$tmp/o"),$(grep -c "^! not in the backup: Pocket ID, because its data can't be read" "$tmp/o"),$(s 'tar xzOf /root/d.tgz manifest | grep -i pocket; tar tzf /root/d.tgz | grep -c pocket' | paste -sd, -)" "0,2,1,1,left-out Pocket ID,0"
+	s 'rm -rf /var/lib/vpnsync-pocketid/data /root/d.tgz /tmp/damage; mv /root/kept-data /var/lib/vpnsync-pocketid/data'
 	s "mv /root/kept /opt/pocket-id/pocket-id; systemctl restart vpnsync-pocketid"; f 'db "DELETE FROM clients"' >/dev/null
 	s "vpn-backup restore --ip $IP < /root/c.tgz" > "$tmp/o" 2>&1; ok "  which can be restored" "$?,$(grep "Pocket ID: restored" "$tmp/o"),$(f 'code /healthz'),$(f 'db "SELECT name FROM clients"'),$(f 'db "SELECT name FROM webauthn_credentials"')" "0,Pocket ID: restored, on $NAME,204,Wiki,stand-in"
 	s "systemctl stop vpnsync-pocketid; for f in $V/data/pocket-id.db*; do echo broken > \$f; done; vpn-backup create > /root/c.tgz" > "$tmp/o" 2>&1; ok "its database is broken: the backup goes on without it, and says so" "$?,$(grep -c "^! not in the backup: Pocket ID, because its data can't be read" "$tmp/o"),$(s 'tar xzOf /root/c.tgz manifest | grep -i pocket; tar tzf /root/c.tgz | grep -c pocket' | paste -sd, -)" "0,1,left-out Pocket ID,0"
 	s "vpn-backup restore --ip $IP < /root/c.tgz" > "$tmp/o" 2>&1; ok "  a restore of that one too" "$?,$(grep -c '^! not in the backup, set up again: Pocket ID' "$tmp/o"),$(grep -c '^RESTORED=' "$tmp/o")" 0,1,1
 	s "vpn-backup restore --ip $IP < /root/b.tgz" > "$tmp/o" 2>&1; ok "  and a backup that has it puts it right" "$?,$(grep "Pocket ID: restored" "$tmp/o"),$(f 'code /healthz'),$(f 'db "SELECT name FROM clients"')" "0,Pocket ID: restored, on $NAME,204,Wiki"
+
+	s 'systemctl stop vpnsync-pocketid; rm -rf /var/lib/vpnsync-pocketid/data'; s "vpn-backup restore --ip $IP < /root/b.tgz" > "$tmp/o" 2>&1; ok "  also when all its data is gone" "$?,$(grep "Pocket ID: restored" "$tmp/o"),$(f 'code /healthz'),$(f 'db "SELECT name FROM clients"')" "0,Pocket ID: restored, on $NAME,204,Wiki"
 
 	# ---- another name
 	s 'touch /run/no-lego'; ddns other-lab; f 'sleep 1; settled'
@@ -408,6 +541,7 @@ U
 	s "touch $A/pocketid/lego-ours; vpn-addon uninstall pocketid" > "$tmp/o" 2>&1; ok "removed with the subscriptions on: nothing is left but what's theirs" "$?,$(f left | grep -v 'dport 80 '),$(s "ls /usr/local/bin/lego /etc/vpn-sync/sub/lego-ours /etc/vpn-sync/sub/lego/certificates/$OTHER.crt | wc -l; systemctl is-active vpnsync-sub; iptables -S INPUT | grep -c 'dport 80 '" | paste -sd, -)" 0,,3,active,1
 	s 'vpn-addon install pocketid' > "$tmp/o" 2>&1; ok "installed again beside them: the terms were accepted, and it has their certificate" "$?,$(s "ls -d $A/pocketid/lego 2>/dev/null; sed -n 's/^PORTS=//p' $A/pocketid.conf" | paste -sd, -),$(f 'code /healthz')" '0,"tcp 8449",204'
 	s 'vpn-uninstall' > "$tmp/o" 2>&1; ok "VPN Sync is taken off: Pocket ID runs on, and renews by itself" "$?,$(f 'code /healthz'),$(s "ls /usr/local/sbin/ | grep -c vpn-; systemctl start vpnsync-pocketid-renew; echo \$?; ls -d $A/pocketid/lego" | paste -sd, -)" "0,204,0,0,$A/pocketid/lego"
+	was=$(f pid); s 'systemctl restart vpnsync-pocketid' >/dev/null 2>&1; ok "  and starts again without the tools" "$?,$([[ "$(f pid)" != "$was" ]] && echo another),$(f up)" 0,another,up
 	s 'install -m 644 /repo/server/lib/* /usr/local/lib/vpn-sync/; install -m 755 /repo/server/addons/*.sh /usr/local/lib/vpn-sync/addons/; install -m 755 /repo/server/bin/* /usr/local/sbin/; vpn-uninstall --with-addons' > "$tmp/o" 2>&1
 	ok "with its add-ons: nothing is left" "$?,$(f left 2>/dev/null),$(s 'ls -d /etc/vpn-sync /usr/local/lib/vpn-sync 2>/dev/null' | wc -l | tr -d ' ')" 0,,0
 }
