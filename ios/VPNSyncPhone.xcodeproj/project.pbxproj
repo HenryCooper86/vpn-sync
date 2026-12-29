@@ -10,12 +10,44 @@
 		A10000000000000000000B01 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000D01 /* NIOSSH */; };
 		A10000000000000000000B02 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000D02 /* NIOCore */; };
 		A10000000000000000000B03 /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000D03 /* NIOPosix */; };
+		A10000000000000000000B04 /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000D04 /* NIOSSH */; };
+		A10000000000000000000B05 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000D05 /* NIOCore */; };
+		A10000000000000000000B06 /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000D06 /* NIOPosix */; };
+		A10000000000000000000B07 /* VPNSyncTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000F05 /* VPNSyncTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000B08 /* VPNSyncTunnel-LICENSES.txt in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000F06 /* VPNSyncTunnel-LICENSES.txt */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A10000000000000000000901 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000900 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000803;
+			remoteInfo = VPNSyncTunnel;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000707 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000000000000000000B07 /* VPNSyncTunnel.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000F01 /* VPNSyncPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VPNSyncPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000F02 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		A10000000000000000000F03 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000F04 /* VPNSyncPhoneTunnel.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VPNSyncPhoneTunnel.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000F05 /* VPNSyncTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VPNSyncTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000F06 /* VPNSyncTunnel-LICENSES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "VPNSyncTunnel-LICENSES.txt"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -28,6 +60,15 @@
 			);
 			target = A10000000000000000000801 /* VPNSyncPhone */;
 		};
+		A100000000000000000005E2 /* Exceptions for "shared" folder in "VPNSyncPhoneTunnel" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				IPv6.swift,
+				SharedFirewall.swift,
+				ToolReports.swift,
+			);
+			target = A10000000000000000000802 /* VPNSyncPhoneTunnel */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -36,11 +77,17 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				A100000000000000000005E1 /* Exceptions for "shared" folder in "VPNSyncPhone" target */,
+				A100000000000000000005E2 /* Exceptions for "shared" folder in "VPNSyncPhoneTunnel" target */,
 			);
 			name = shared;
 			path = ../shared;
 			sourceTree = "<group>";
 		};
+		A10000000000000000000503 /* Link */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Link; sourceTree = "<group>"; };
+		A10000000000000000000504 /* Engine */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Engine; sourceTree = "<group>"; };
+		A10000000000000000000505 /* Tunnel */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tunnel; sourceTree = "<group>"; };
+		A10000000000000000000506 /* WireGuardKit */ = {isa = PBXFileSystemSynchronizedRootGroup; name = WireGuardKit; path = WireGuardKit/Sources/WireGuardKit; sourceTree = "<group>"; };
+		A10000000000000000000507 /* WireGuardKitC */ = {isa = PBXFileSystemSynchronizedRootGroup; name = WireGuardKitC; path = WireGuardKit/Sources/WireGuardKitC; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -54,6 +101,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000705 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000B04 /* NIOSSH in Frameworks */,
+				A10000000000000000000B05 /* NIOCore in Frameworks */,
+				A10000000000000000000B06 /* NIOPosix in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000070A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -64,6 +128,7 @@
 				A10000000000000000000502 /* shared */,
 				A10000000000000000000F02 /* Base.xcconfig */,
 				A10000000000000000000F03 /* Info.plist */,
+				A10000000000000000000603 /* apple */,
 				A10000000000000000000602 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -72,8 +137,32 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000F01 /* VPNSyncPhone.app */,
+				A10000000000000000000F04 /* VPNSyncPhoneTunnel.app */,
+				A10000000000000000000F05 /* VPNSyncTunnel.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000603 /* apple */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000503 /* Link */,
+				A10000000000000000000504 /* Engine */,
+				A10000000000000000000505 /* Tunnel */,
+				A10000000000000000000506 /* WireGuardKit */,
+				A10000000000000000000507 /* WireGuardKitC */,
+				A10000000000000000000604 /* WireGuardKit */,
+			);
+			name = apple;
+			path = ../apple;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000604 /* WireGuardKit */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000F06 /* VPNSyncTunnel-LICENSES.txt */,
+			);
+			path = WireGuardKit;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -105,6 +194,60 @@
 			productReference = A10000000000000000000F01 /* VPNSyncPhone.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A10000000000000000000802 /* VPNSyncPhoneTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000E03 /* Build configuration list for PBXNativeTarget "VPNSyncPhoneTunnel" */;
+			buildPhases = (
+				A10000000000000000000704 /* Sources */,
+				A10000000000000000000705 /* Frameworks */,
+				A10000000000000000000706 /* Resources */,
+				A10000000000000000000707 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A10000000000000000000902 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000501 /* VPNSyncPhone */,
+				A10000000000000000000502 /* shared */,
+				A10000000000000000000503 /* Link */,
+				A10000000000000000000504 /* Engine */,
+			);
+			name = VPNSyncPhoneTunnel;
+			packageProductDependencies = (
+				A10000000000000000000D04 /* NIOSSH */,
+				A10000000000000000000D05 /* NIOCore */,
+				A10000000000000000000D06 /* NIOPosix */,
+			);
+			productName = VPNSyncPhoneTunnel;
+			productReference = A10000000000000000000F04 /* VPNSyncPhoneTunnel.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000803 /* VPNSyncTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000E04 /* Build configuration list for PBXNativeTarget "VPNSyncTunnel" */;
+			buildPhases = (
+				A10000000000000000000708 /* WireGuard's Go part */,
+				A10000000000000000000709 /* Sources */,
+				A1000000000000000000070A /* Frameworks */,
+				A1000000000000000000070B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000503 /* Link */,
+				A10000000000000000000505 /* Tunnel */,
+				A10000000000000000000506 /* WireGuardKit */,
+				A10000000000000000000507 /* WireGuardKitC */,
+			);
+			name = VPNSyncTunnel;
+			productName = VPNSyncTunnel;
+			productReference = A10000000000000000000F05 /* VPNSyncTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -117,6 +260,12 @@
 				TargetAttributes = {
 					A10000000000000000000801 = {
 						CreatedOnToolsVersion = 27.2;
+					};
+					A10000000000000000000802 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					A10000000000000000000803 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 				};
 			};
@@ -140,6 +289,8 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000801 /* VPNSyncPhone */,
+				A10000000000000000000802 /* VPNSyncPhoneTunnel */,
+				A10000000000000000000803 /* VPNSyncTunnel */,
 			);
 		};
 /* End PBXProject section */
@@ -152,7 +303,48 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000706 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000070B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000B08 /* VPNSyncTunnel-LICENSES.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A10000000000000000000708 /* WireGuard's Go part */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../apple/WireGuardKit/build-go.sh",
+				"$(SRCROOT)/../apple/WireGuardKit/Sources/WireGuardKitGo/api-apple.go",
+				"$(SRCROOT)/../apple/WireGuardKit/Sources/WireGuardKitGo/go.mod",
+				"$(SRCROOT)/../apple/WireGuardKit/Sources/WireGuardKitGo/go.sum",
+			);
+			name = "WireGuard's Go part";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libwg-go.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "exec \"$SRCROOT/../apple/WireGuardKit/build-go.sh\" \"$PLATFORM_NAME\" --archs \"$ARCHS\" --out \"$DERIVED_FILE_DIR\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000701 /* Sources */ = {
@@ -162,7 +354,29 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000704 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000709 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A10000000000000000000902 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000803 /* VPNSyncTunnel */;
+			targetProxy = A10000000000000000000901 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A10000000000000000000C01 /* Debug */ = {
@@ -271,6 +485,138 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000C05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000F02 /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "$(VPNSYNC_APP_ICON)";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = ../apple/Phone/App.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 53;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "VPN Sync";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "VPN Sync uses Face ID to keep your servers' keys locked.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.22.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VPNSYNC_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) VPNSYNC_TUNNEL";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000000000000000000C06 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000F02 /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "$(VPNSYNC_APP_ICON)";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = ../apple/Phone/App.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 53;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "VPN Sync";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "VPN Sync uses Face ID to keep your servers' keys locked.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.22.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VPNSYNC_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) VPNSYNC_TUNNEL";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A10000000000000000000C07 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000F02 /* Base.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ../apple/Phone/Tunnel.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 53;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "../apple/Phone/Tunnel-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "VPN Sync";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(DERIVED_FILE_DIR)";
+				MARKETING_VERSION = 1.22.0;
+				OTHER_LDFLAGS = (
+					"-lwg-go",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VPNSYNC_BUNDLE_ID).tunnel";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) VPNSYNC_TUNNEL";
+				SWIFT_OBJC_BRIDGING_HEADER = "../apple/Tunnel/Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000000000000000000C08 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000F02 /* Base.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ../apple/Phone/Tunnel.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 53;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "../apple/Phone/Tunnel-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "VPN Sync";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(DERIVED_FILE_DIR)";
+				MARKETING_VERSION = 1.22.0;
+				OTHER_LDFLAGS = (
+					"-lwg-go",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VPNSYNC_BUNDLE_ID).tunnel";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) VPNSYNC_TUNNEL";
+				SWIFT_OBJC_BRIDGING_HEADER = "../apple/Tunnel/Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -288,6 +634,24 @@
 			buildConfigurations = (
 				A10000000000000000000C03 /* Debug */,
 				A10000000000000000000C04 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000E03 /* Build configuration list for PBXNativeTarget "VPNSyncPhoneTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000C05 /* Debug */,
+				A10000000000000000000C06 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000E04 /* Build configuration list for PBXNativeTarget "VPNSyncTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000C07 /* Debug */,
+				A10000000000000000000C08 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -325,6 +689,21 @@
 			productName = NIOCore;
 		};
 		A10000000000000000000D03 /* NIOPosix */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000A02 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOPosix;
+		};
+		A10000000000000000000D04 /* NIOSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000A01 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
+			productName = NIOSSH;
+		};
+		A10000000000000000000D05 /* NIOCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000A02 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOCore;
+		};
+		A10000000000000000000D06 /* NIOPosix */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000A02 /* XCRemoteSwiftPackageReference "swift-nio" */;
 			productName = NIOPosix;
