@@ -219,7 +219,8 @@ jobs:
 
   # Pocket ID, the real one, downloaded from GitHub: for pull requests that change what the test goes through (the tools it
   # runs, and those that these run: a restore and vpn-uninstall count the data and set the privacy switches), and on every
-  # system with the others under "real".
+  # system with the others under "real". On two of them here: an older systemd (252) doesn't say that a unit failed while it
+  # tries it again, and what puts a cut-off restore right then has a way of its own.
   pocketid-changed:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -238,9 +239,12 @@ jobs:
     if: ${{ !cancelled() && needs.pocketid-changed.outputs.yes == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { system: ["24.04", "debian:12"] }
     steps:
       - uses: actions/checkout@v4
-      - run: tests/server/test_pocketid.sh
+      - run: tests/server/test_pocketid.sh ${{ matrix.system }}
 
   real:
     if: inputs.real || github.event_name == 'schedule'
