@@ -2,6 +2,11 @@
 
 ## 1.23.0 (not released yet)
 
+- **Pocket ID** is a new add-on: a sign-in service of your own, so that apps you run yourself let you in with a passkey
+  instead of a password (OpenID Connect). VPN Sync installs it, updates it, keeps it in the backups and removes it; it
+  doesn't sign in with it itself. It needs dynamic DNS on the server (a passkey belongs to a name) and TCP 80 for its
+  certificate. After installing, its entry gives a one-time link to sign in and add your passkey; nobody else can become
+  its admin. It contacts nothing by itself. Not yet tried with a real name, a real certificate or a real passkey.
 - **Places at once**: limit from how many places a device may be in use at the same time, against a profile or link that was
   passed on. A place is a network, so people behind one router are one place. It only tells you, or pauses the device for at
   least an hour, and lifts by itself. **Devices at once** does the same for how many of a person's devices may be in use.

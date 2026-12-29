@@ -118,7 +118,7 @@ the tools, and enables the timers. Other VPNs are added later with their own too
 | OpenVPN, WireGuard | Nyr's road-warrior setups: `openvpn-server@server`, `wg-quick@wg0` |
 | VLESS + Reality | Xray, `xray.service`, set up by `vpn-reality` |
 | Hysteria2, Shadowsocks 2022, TUIC | sing-box, one `vpnsync-<id>.service` each, as `nobody`, by `vpn-addon` |
-| AmneziaWG, AdGuard Home, Netdata, fail2ban, swap, BBR, automatic security updates | add-ons, `vpn-addon install <id>` |
+| AmneziaWG, AdGuard Home, Netdata, Pocket ID, fail2ban, swap, BBR, automatic security updates | add-ons, `vpn-addon install <id>` |
 | The tools | `/usr/local/sbin/vpn-*`, libraries in `/usr/local/lib/vpn-sync/` |
 | Settings | `/etc/vpn-sync.conf`, `/etc/vpn-sync/` (add-ons, subscriptions, alerts, dynamic DNS, IPv6, second SSH port) |
 | State | `/var/lib/vpn-sync/` (usage, the 24-hour report, alert state, upkeep), `/var/lib/vpn-sync-sub/` (the subscription web root) |
@@ -257,7 +257,7 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
 - **What a secret opens:** a subscription address or a setup link gives the VPN to whoever has it; a device page
   address shows that device's use and nothing else; the local `vpn-sync web` dashboard listens on 127.0.0.1 only,
   with a key that is new at every start.
-- **Downloads are checked:** Nyr's installers are pinned by commit and SHA-256; Xray, sing-box, lego and AdGuard
+- **Downloads are checked:** Nyr's installers are pinned by commit and SHA-256; Xray, sing-box, lego, Pocket ID and AdGuard
   Home are checked against the SHA-256 published with their GitHub release (which catches a damaged or swapped
   download, not a release that was itself tampered with). AmneziaWG comes from its package repository through
   the system's package manager.
