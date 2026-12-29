@@ -13,7 +13,7 @@
 
 1. **注册。** [developer.apple.com/programs/enroll](https://developer.apple.com/programs/enroll/)。费用和步骤以那里为准，它们会变。
    - **个人**账号，商店里显示的卖家是你的法定姓名。**组织**账号显示公司名称，Apple 要求有法律实体和 D-U-N-S 编号（可免费申请，需要几天）。以后不能直接改成另一种，只能重新注册。
-   - App 审核指南 5.4 说，*提供 VPN 服务*的应用必须使用 `NEVPNManager`，并且“只能由以组织身份注册的开发者提供”。现在的版本不提供 VPN 服务（见[审核](#审核)），所以应该不适用；用 `VPNSYNC_TUNNEL` 构建的版本会连接设备，那就适用了。但如果审核员这样理解，组织账号是总能解决问题的办法。选择时请考虑这一点。
+   - App 审核指南 5.4 说，*提供 VPN 服务*的应用必须使用 `NEVPNManager`，并且“只能由以组织身份注册的开发者提供”。现在的版本不提供 VPN 服务（见[审核](#审核)），所以应该不适用。用 `VPNSYNC_TUNNEL` 构建的版本会连接设备，所以适用。审核员也可能认为现在的版本同样适用，这时组织账号是总能解决问题的办法。选择时请考虑这一点。
 2. **决定 iPhone 应用的 bundle ID。** 现在用的 `local.vpnsync.phone` 属于免费团队；付费团队要注册自己的 ID。建议用 `net.bionicloud.vpnsync`（这个域名是你的）。只有商店版本用它：项目里的其他东西不变。
    新的 bundle ID 在手机上是**一个新的应用**：Xcode 装的和 TestFlight 装的会并存，新的那个是空的。请从 Mac 的导出（设置 → 其他设备 → 导出到其他设备…）重新导入服务器。ID 一旦上了商店就不要再改。
 3. **创建 App Store Connect API 密钥。** [appstoreconnect.apple.com](https://appstoreconnect.apple.com/) → 用户和访问 → 集成 → App Store Connect API → 团队密钥 → 添加。角色选 **App 管理** (或管理员)。下载 `AuthKey_<KEY_ID>.p8`：Apple 只让下载一次。记下列表上方的密钥 ID 和 Issuer ID。
@@ -78,13 +78,14 @@
 
 ## 有了账号的那一天：这台 Mac 和 iPhone 上的 VPN
 
-Mac 和 iPhone 应用里有**在这台电脑上使用 VPN**和**在这台手机上使用 VPN**，和 Android、Windows、Linux 应用一样，由一个编译条件 `VPNSYNC_TUNNEL` 控制。不加它（现在一切都是这样构建的），应用里就没有这些东西。免费的 Apple ID 无法给负责连接的部分（Network Extension）签名，所以它**只编译过、做过单元测试，从来没有运行过**：在任何 Mac 或 iPhone 上一次都没有连接过。
+Mac 和 iPhone 应用里有**在这台电脑上使用 VPN**和**在这台手机上使用 VPN**，和 Android、Windows、Linux 应用一样，由一个编译条件 `VPNSYNC_TUNNEL` 控制。不加它（现在一切都是这样构建的），应用里就没有它的代码（只有它的文字在翻译文件里，从不显示）。免费的 Apple ID 无法给负责连接的部分（Network Extension）签名，所以它**只编译过、做过单元测试，从来没有运行过**：在任何 Mac 或 iPhone 上一次都没有连接过。
 
 开始之前请先看清：**App Store [只接受组织提交的 VPN 应用](https://developer.apple.com/app-store/review/guidelines/#vpn-apps)**。个人账号可以用于 Mac 版的下载和你自己的 iPhone。
 
-1. **注册 ID**：在 [developer.apple.com → 标识符](https://developer.apple.com/account/resources/identifiers/list)里注册，每个都开启 **Network Extensions** 能力。
-   - iPhone：`<你的 bundle ID>` 和 `<你的 bundle ID>.tunnel`（见上面第 2 步，例如 `net.bionicloud.vpnsync`），两者都要 packet tunnel，并开启 **Keychain Sharing**：应用和扩展共用的钥匙串组是 `<你的 bundle ID>.link`。
-   - Mac：`local.vpn-sync` 和 `local.vpn-sync.tunnel`，即 `app/Info.plist` 里的 ID，两者都要系统扩展形式的 packet tunnel，以及 app group `TEAM.local.vpn-sync`；应用本身还需要 **System Extension**。Apple 是否允许你的团队注册这两个名字还不知道。如果被拒绝，改 `app/Info.plist` 里的 bundle ID：`app/build-tunnel.sh` 从那里读取。
+1. **注册 ID**：在 [developer.apple.com → 标识符](https://developer.apple.com/account/resources/identifiers/list)里注册，每个都开启 **Network Extensions** 能力。网站上它只是一个开关；它是 packet tunnel 这一点写在项目的 entitlements 文件里。
+   - iPhone：`<你的 bundle ID>` 和 `<你的 bundle ID>.tunnel`（见上面第 2 步，例如 `net.bionicloud.vpnsync`）。
+   - Mac：`local.vpn-sync` 和 `local.vpn-sync.tunnel`，即 `app/Info.plist` 里的 ID；应用本身还需要 **System Extension**。Apple 是否允许你的团队注册这两个名字还不知道。如果被拒绝，改 `app/Info.plist` 里的 bundle ID：`app/build-tunnel.sh` 从那里读取。
+   - 据我们所知，构建用到的两样东西不需要在网站上做任何事：iPhone 应用和扩展共用的钥匙串组（`<你的 bundle ID>.link`），以及 Mac 的 app group `TEAM.local.vpn-sync`。两者都以你的团队 ID 开头，团队的每个描述文件都允许；网站上没有 Keychain Sharing 开关，也只能注册以 `group.` 开头的组。如果签名时对其中一项报错，就从这里查起。
 2. **把团队填进设置。** `ios/Local.xcconfig`：
 
    ```
@@ -92,7 +93,7 @@ Mac 和 iPhone 应用里有**在这台电脑上使用 VPN**和**在这台手机�
    VPNSYNC_BUNDLE_ID = net.bionicloud.vpnsync
    ```
 
-   以及上面第 6 步的 `apple.conf`。
+   以及上面第 6 步的 `apple.conf`。这个文件里的 bundle ID 也会改变现在的 scheme：Xcode 下一次安装的是手机上的一个新应用，里面是空的（上面第 2 步说了怎样把服务器带过去）。
 3. **证书和描述文件。** 一个 **Developer ID Application** 证书（见上面第 4 步），再在 Profiles 里给 Mac 的两个 ID 各建一个 **Developer ID** 描述文件，把两个 `.provisionprofile` 下载下来。iPhone 的描述文件由 Xcode 自己创建。
 4. **构建 iPhone 应用**，用带扩展的第二个 scheme（在 Xcode 里打开项目，选 **VPNSyncPhoneTunnel** 和你的 iPhone，运行），或者用命令行：
 
@@ -111,8 +112,8 @@ Mac 和 iPhone 应用里有**在这台电脑上使用 VPN**和**在这台手机�
    app/notarize.sh --app "$HOME/vpnsync-tunnel/VPN Sync.app"
    ```
 
-   然后自己把 **VPN Sync.app** 移到“应用程序”：macOS 只从那里加载系统扩展。发布工作流还不会构建这个版本。
-6. **批准负责连接的部分。** 在 Mac 上，第一次按**连接**时会要求：在系统设置里允许 VPN Sync（**通用 → 登录项与扩展 → 网络扩展**；卡片上有**打开系统设置**），再按一次**连接**，然后允许添加 VPN 配置。在 iPhone 上，用锁屏密码允许添加 VPN 配置。
+   然后自己把 **VPN Sync.app** 移到“应用程序”：macOS 只从那里加载系统扩展。发布工作流还不会构建这个版本。如果构建里带有负责连接的部分，签名时却没有用那两个描述文件，`app/notarize.sh` 会拒绝：macOS 不会加载它。
+6. **批准负责连接的部分。** 在 Mac 上，第一次按**连接**时会要求：在系统设置里允许 VPN Sync（**通用 → 登录项与扩展 → 网络扩展**；在 macOS 14 上我们认为是在**隐私与安全性**里，按钮在那里可能打开错误的页面；卡片上有**打开系统设置**），再按一次**连接**，然后允许添加 VPN 配置。在 iPhone 上，用锁屏密码允许添加 VPN 配置。
 7. **在真的 Mac 和 iPhone 上试一遍。** 下面的每一项都还没有人见过它能用：
    - 配置、连接，打开一个显示服务器地址的网页；断开连接。
    - 连接时退出应用（连接应该保持），再打开：应该显示现有的状态。
@@ -121,9 +122,18 @@ Mac 和 iPhone 应用里有**在这台电脑上使用 VPN**和**在这台手机�
    - 连接时切换服务器；同时开启**未连接 VPN 时阻止上网**再试一次，确认中间没有流量漏出。
    - 阻止功能：确认其他流量出不去、Apple 的例外放行了什么，以及负责连接的部分被结束时（用“活动监视器”）会怎样。
    - 更换这台设备的密钥、在服务器上删除它，以及**重新获取配置**。
-   - 配置文件有问题、服务器关机、另一个 VPN 应用接管：卡片是否说清楚了发生了什么。
-   - **停止在这台电脑 / 这台手机上使用 VPN**：系统设置里的 VPN 条目消失，Mac 上系统钥匙串里的配置文件也被删掉。
-8. **改掉“它不是 VPN 应用”的说法**：`ios/store/metadata/` 里的[审核备注和商店描述](#审核)，如果要上 App Store，还有隐私说明。
+   - 配置文件有问题、服务器关机、另一个 VPN 应用接管：卡片是否说清楚了发生了什么，并给出原因（原因来自负责连接的部分，它们能否传到应用还不知道）。
+   - **停止在这台电脑 / 这台手机上使用 VPN**：系统设置里的 VPN 条目消失，Mac 上系统钥匙串里的配置文件也被删掉。忘记两台服务器中的一台：它的配置文件也应该消失。
+   - **IPv6**，服务器只有 IPv4 地址时：打开一个显示你的 IPv6 地址的网页，开着和关着阻止各试一次。应该什么都不显示。如果显示的是你自己的地址，IPv6 就绕过了 VPN。
+   - **开着阻止、连接着的时候更新应用**：重新构建、替换应用，看设备是否还能上网，连接是否恢复。
+   - 连接时添加一个受信任的 Wi-Fi：连接应该保持原样。
+   - 从一台已关机的服务器切换到一台用域名的服务器。
+   - 睡眠三分钟以上，再唤醒。
+   - 连接、断开连接、再连接。
+   - iPhone：重启，看第一次解锁之前和之后它是否自己连接；做一次测速和一次大文件下载（iOS 给负责连接的部分的内存很少）。
+   - Mac：更新应用后，确认它仍能读取和删除系统钥匙串里的配置文件；第二个用户账户；Intel 的 Mac。
+   - **应用里有三句话说的是我们预期的情况，不是见过的情况。**“如果负责连接的部分意外停止，阻止也随之失效”：开着阻止时在“活动监视器”里结束它，看网络是通的还是断的。“在你信任的 Wi-Fi 上它保持关闭”：开着**离开受信任的 Wi-Fi 时自动连接**时在家里按连接，看连接是否保持。还有 Apple 允许绕过阻止的那份清单。如果设备的表现不同，就改正这些句子。
+8. **改掉“它不是 VPN 应用”的说法**：`ios/store/metadata/` 里的[审核备注和商店描述](#审核)，如果要上 App Store，还有隐私说明。到那时使用指南还要说明怎样移除它：删除 Mac 应用之前先点击**停止在这台电脑上使用 VPN…**，因为只删除应用会把这台电脑的配置文件留在系统钥匙串和你自己的钥匙串里。
 
 ## 审核
 
