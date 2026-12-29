@@ -9,6 +9,9 @@ import NetworkExtension
     var status = NEVPNStatus.disconnected
     var isUp: Bool { status == .connected || status == .connecting || status == .reasserting }
     var blocked = false
+    var ruled: Bool { !rules.isEmpty }
+    /// Rules can't be saved; what is asked for comes up without them.
+    var rulesFail = false
     var yes = true, refuses: TunnelFailed?
     /// What the next `up`s end with.
     var fails: TunnelFailed?
@@ -33,7 +36,9 @@ import NetworkExtension
             throw f
         }
         log.append("up \(to)\(options.block ? " block" : "")\(options.onDemand.isEmpty ? "" : " rules")")
-        status = .connected; blocked = options.block; profile = p; rules = options.onDemand; answered = nil
+        status = .connected; blocked = options.block; profile = p; answered = nil
+        if rulesFail { throw TunnelFailed(why: .rules, kept: true) }
+        rules = options.onDemand
     }
     func down() async throws {
         if downFails { throw TunnelFailed(why: .other, kept: true) }
@@ -276,6 +281,13 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         d.distrust("Home"); await f.go()
         check("none trusted any more", [d.trusted.isEmpty, f.tunnel.rules.count == 2], [true, true])
     }
+    do {        // up, but the system didn't take the rules
+        let f = await Fx.connected(), d = f.d
+        f.tunnel.rulesFail = true; d.setAtStart(true); await f.go(1)
+        check("it stays up, and that is said", [d.state == .connected, d.note == .rulesNotSaved, d.armed, d.sentence?.contains("by itself couldn't be saved") == true], [true, true, false, true])
+        f.tunnel.rulesFail = false; d.disconnect(); await f.go(); d.connect(); await f.go(1)
+        check("connected again, they are saved", [d.state == .connected, d.note == nil, d.armed], [true, true, true])
+    }
     do {        // switched on for the first time on a trusted Wi-Fi
         let f = Fx(), d = f.d
         try? await d.setUp(f.servers.access, server: "Tokyo", device: "pixel")
@@ -455,7 +467,7 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
     let d = ThisDevice(tunnel: e, prefs: MemoryPrefs(), secrets: MemorySecrets(), phone: false)
     try? await d.setUp(servers.access, server: "Tokyo", device: "pixel")
     d.setAtStart(true); d.connect(); await d.settled()
-    check("the engine's order", m.did(), ["save", "hand over", "save rules", "start"])
+    check("the engine's order", m.did(), ["save", "hand over", "save", "start", "save rules"])
     d.disconnect(); await d.settled()
     check("rules off, then down", m.did(), ["save", "stop"])
     d.stopUsing(); await d.settled()

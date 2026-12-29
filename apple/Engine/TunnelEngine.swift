@@ -8,8 +8,8 @@ import NetworkExtension
 struct TunnelOptions: Equatable {
     /// Nothing leaves outside the VPN while it's up (`includeAllNetworks`; the system lets a few things of its own past it).
     var block = false
-    /// HOOK, not used yet: when the system connects and disconnects by itself (at the start, away from trusted Wi-Fi). Empty: only
-    /// the person does. Whoever makes these rules needs to change nothing below: they are handed over with `up` and end with `down`.
+    /// When the system connects and disconnects by itself (at the start, away from trusted Wi-Fi). Empty: only the person does.
+    /// The system gets them once the tunnel is up, and they end with `down`.
     var onDemand: [NEOnDemandRule] = []
 }
 
@@ -30,6 +30,8 @@ struct TunnelFailed: Error, Equatable {
         case restart
         /// This build has no part that connects.
         case missing
+        /// It's up, as it was asked for; only the rules for connecting by itself couldn't be saved.
+        case rules
         case other
     }
     let why: Why
@@ -80,6 +82,8 @@ final class TunnelEngine {
     var isUp: Bool { [.connected, .connecting, .reasserting].contains(status) }
     /// Whether nothing gets past the tunnel now. It ends with the tunnel.
     var blocked: Bool { isUp && setup?.block == true }
+    /// Whether the system has rules of ours: it may connect by itself.
+    var ruled: Bool { setup?.onDemand.isEmpty == false }
 
     /// What the system has kept, as it was last read or written.
     private var setup: TunnelSetup?
@@ -107,23 +111,39 @@ final class TunnelEngine {
         let p: TunnelProfile
         do { p = try TunnelProfile(profile); _ = try p.whole(block: options.block) }
         catch { throw TunnelFailed(why: .profile((error as? TunnelProfile.Refused)?.why ?? .other), kept: isUp) }
-        guard var s = try await loaded() else { throw TunnelFailed(why: .notAllowed) }
-        let same = s.block == options.block
-        s.server = p.host; s.block = options.block; s.onDemand = options.onDemand; s.enabled = true
+        guard let was = try await loaded() else { throw TunnelFailed(why: .notAllowed) }
+        setup = was
+        var s = was
+        s.server = p.host; s.block = options.block; s.enabled = true
 
         // Up already, with the same block: the tunnel goes on with the new profile, so that nothing gets out in between.
-        if same, status == .connected || status == .reasserting, let answer = await system.send(TunnelMessage.profile(profile).data), let code = answer.first {
+        if was.block == options.block, status == .connected || status == .reasserting, let answer = await system.send(TunnelMessage.profile(profile).data), let code = answer.first {
             if let fault = TunnelFault(rawValue: Int(code)) { throw TunnelFailed(why: Self.why(fault), kept: true) }
             _ = try handOver(profile, s)
-            // (its name in Settings and its rules; the tunnel itself has what it needs)
-            try await save(s)
+            try await saveRules(options.onDemand, s)
             return
         }
-        if status != .disconnected, status != .invalid { try await end() }
+        // No rule may start anything while it's stopped and started: that would be the profile from before, or none.
+        if !was.onDemand.isEmpty { var off = was; off.onDemand = []; try await save(off) }
+        do { try await end() } catch {
+            if !was.onDemand.isEmpty { try? await save(was) }
+            throw error
+        }
+        s.onDemand = []
         let start = try handOver(profile, s)
+        // (the block is in there: it's set before the start)
         try await save(s)
         do { try system.start(start) } catch { throw TunnelFailed(why: Self.why(error)) }
         try await started()
+        if !options.onDemand.isEmpty { try await saveRules(options.onDemand, s) }
+    }
+
+    /// The rules of a tunnel that is up, and its name in Settings: the tunnel itself has what it needs, so it stays when they
+    /// can't be saved.
+    private func saveRules(_ rules: [NEOnDemandRule], _ s: TunnelSetup) async throws {
+        var s = s
+        s.onDemand = rules
+        do { try await save(s) } catch { if ruled || !rules.isEmpty { throw TunnelFailed(why: .rules, kept: true) } }
     }
 
     /// Everything as it was before `up`, the block and the rules too. Needs no network and no server. Throws only when the

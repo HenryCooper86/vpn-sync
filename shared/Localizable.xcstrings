@@ -11476,6 +11476,16 @@
         }
       }
     },
+    "It's connected, but what you chose about connecting by itself couldn't be saved. Disconnect, then connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接，但你对自动连接的选择没能保存。请断开连接，然后重新连接。"
+          }
+        }
+      }
+    },
     "It didn't connect just now. On a Wi-Fi you trust it stays off; elsewhere the system keeps trying.": {
       "localizations": {
         "zh-Hans": {

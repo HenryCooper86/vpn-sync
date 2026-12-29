@@ -16,6 +16,8 @@ protocol LinkTunnel: AnyObject {
     var status: NEVPNStatus { get }
     var isUp: Bool { get }
     var blocked: Bool { get }
+    /// Whether the system has rules of ours.
+    var ruled: Bool { get }
     func allowed() async -> Bool
     func ask() async throws
     func up(_ profile: String, options: TunnelOptions) async throws
@@ -68,6 +70,8 @@ enum LinkNote: Equatable {
     case stillUp
     /// It didn't come up, and a rule keeps trying.
     case awayWaiting
+    /// It's up, but what was chosen about connecting by itself couldn't be saved.
+    case rulesNotSaved
 
     init(_ f: TunnelFailed) {
         switch f.why {
@@ -80,6 +84,7 @@ enum LinkNote: Equatable {
         case .notInApplications: self = .notInApplications
         case .restart: self = .restart
         case .missing: self = .missing
+        case .rules: self = .rulesNotSaved
         case .other: self = .failed
         }
     }
@@ -320,10 +325,11 @@ final class ThisDevice: ObservableObject {
         do { try await tunnel.up(conf, options: options) }
         catch {
             let f = error as? TunnelFailed ?? TunnelFailed(why: .other)
-            return await gaveUp(p, LinkNote(f), kept: f.kept, ruled: !rules.isEmpty)
+            guard f.why == .rules else { return await gaveUp(p, LinkNote(f), kept: f.kept, ruled: !rules.isEmpty) }
+            if due(p) { note = .rulesNotSaved }
         }
         holding(p)
-        setArmed(!rules.isEmpty)
+        setArmed(tunnel.ruled)
         upWith = (conf, block)
         host = (try? TunnelProfile(conf))?.host
         blocks = tunnel.blocked
@@ -656,6 +662,7 @@ final class ThisDevice: ObservableObject {
         case .restart: return String(localized: "Restart this Mac, then press Connect.")
         case .missing: return String(localized: "This copy of VPN Sync has no part that connects.")
         case .stillUp: return Self.stillUpText
+        case .rulesNotSaved: return String(localized: "It's connected, but what you chose about connecting by itself couldn't be saved. Disconnect, then connect again.")
         case .awayWaiting: return String(localized: "It didn't connect just now. On a Wi-Fi you trust it stays off; elsewhere the system keeps trying.")
         }
     }

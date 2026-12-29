@@ -258,18 +258,31 @@ func states() {
     /// What the extension ends with, or nil: it comes up.
     var fails: Error?
     var stuck = false, answers: UInt8? = 0
+    /// Rules start the tunnel whenever it's down, as the system's own do.
+    var byItself = false
+    /// Settings that can't be written.
+    var cantSave: (TunnelSetup) -> Bool = { _ in false }
     var done: [String] = []
     var profile: String?
     private var next: [NEVPNStatus] = []
 
-    func step() { if !next.isEmpty { status = next.removeFirst(); changed() } }
+    func step() {
+        if !next.isEmpty { status = next.removeFirst(); changed() }
+        ruled()
+    }
+    private func ruled() {
+        guard byItself, status == .disconnected, next.isEmpty, kept?.onDemand.isEmpty == false else { return }
+        done.append("starts by itself"); status = .connecting; next = fails == nil ? [.connected] : [.disconnecting, .disconnected]
+    }
     func partInstalled() async -> Bool { installed }
     func installPart() async throws { done.append("install"); if let w = refusesInstall { throw TunnelFailed(why: w) }; installed = true }
     func load() async throws -> TunnelSetup? { if loadFails { throw NSError(domain: "x", code: 1) }; return kept }
     func save(_ s: TunnelSetup) async throws {
         if let saveFails { throw saveFails }
+        if cantSave(s) { throw NSError(domain: "x", code: 1) }
         done.append("save\(s.block ? " block" : "")\(s.onDemand.isEmpty ? "" : " rules")")
         kept = s; if status == .invalid { status = .disconnected }
+        ruled()
     }
     func remove() async throws { done.append("remove"); kept = nil; status = .invalid }
     func handOver(_ p: String, id: String) throws -> [String: NSObject] { done.append("hand over"); profile = p; return [:] }
@@ -334,6 +347,22 @@ func states() {
         m.saveFails = NSError(domain: "x", code: 1)
         check("rules that stay", await failure { try await e.down() }, TunnelFailed(why: .other, kept: true))
         check("then it's still up", e.isUp, true)
+    }
+    do {        // the system has rules only while it's up with the new profile: it would start the old one in between
+        let (m, e) = made(), always = [NEOnDemandRuleConnect()]
+        m.byItself = true
+        try? await e.ask(); _ = m.did()
+        check("up with rules", await failure { try await e.up(good, options: TunnelOptions(onDemand: always)) }, nil)
+        check("the rules last", m.did(), ["hand over", "save", "start", "save rules"])
+        check("the block with rules", await failure { try await e.up(good, options: TunnelOptions(block: true, onDemand: always)) }, nil)
+        check("rules off, stopped, started, rules on", m.did(), ["save", "stop", "hand over", "save block", "start", "save block rules"])
+        m.answers = nil
+        check("one that doesn't answer, with rules", await failure { try await e.up(`is`("Endpoint", "192.0.2.1:51820"), options: TunnelOptions(block: true, onDemand: always)) }, nil)
+        check("the same", m.did(), ["go on", "save block", "stop", "hand over", "save block", "start", "save block rules"])
+        try? await e.down(); _ = m.did()
+        m.cantSave = { !$0.onDemand.isEmpty }
+        _ = await failure { try await e.up(good, options: TunnelOptions(onDemand: always)) }
+        check("rules that can't be saved: it's up all the same", [m.did() == ["hand over", "save", "start"], e.isUp, m.kept?.onDemand.isEmpty == true], [true, true, true])
     }
     do {        // what goes wrong
         let (m, e) = made()
