@@ -13,12 +13,18 @@
 
 <p align="center">
   <a href="#功能">功能</a> ·
-  <a href="#截图">截图</a> ·
   <a href="#安装">安装</a> ·
   <a href="#上手">上手</a> ·
+  <a href="#截图">截图</a> ·
   <a href="docs/guide.zh-CN.md">指南</a> ·
   <a href="docs/architecture.zh-CN.md">工作原理</a> ·
   <a href="https://vpnsync.bionicloud.net/zh/">网站</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/HenryCooper86/vpn-sync/releases/latest"><img src="https://img.shields.io/github/v/release/HenryCooper86/vpn-sync?label=release" alt="最新版本"></a>
+  <a href="https://github.com/HenryCooper86/vpn-sync/actions/workflows/tests.yml"><img src="https://github.com/HenryCooper86/vpn-sync/actions/workflows/tests.yml/badge.svg?branch=main" alt="测试"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/HenryCooper86/vpn-sync" alt="MIT 许可"></a>
 </p>
 
 <p align="center">
@@ -29,25 +35,103 @@
 
 ## 功能
 
-| | |
+|  |  |
 |---|---|
-| **查看** | 谁在线、用哪种 VPN、来自哪个国家、速度多快，以及每台设备今天、本月和每小时用了多少流量。趋势：本月与上月对比、每日用量日历，以及限额大约哪天用完。连接质量如何，当前网络封锁了哪种 VPN。一次查看所有服务器，以及现在最好用的那台。24 小时报告：连接、掉线及原因 |
-| **控制** | 在所有 VPN 上一次添加或删除设备，为设备或人员设置流量限额和最后一天（Hiddify 等应用会让设备看到还剩多少，每台设备还有自己的页面，用图表显示用了多少，还能显示你写的消息），为设备设置上网时段和限速，限制一台设备（或某人的设备）最多可同时在几处使用，暂停设备，重启 VPN。一步生成访客通行证：过了最后一天就停用，还可以设为几天后自动删除。为丢失的设备换新密钥 |
-| **配置文件** | 每台设备的二维码和文件；服务器 IP 变化时由服务器自行重写，或使用随之变化的动态 DNS 域名。每台设备一个订阅地址，用于基于链接的 VPN；还有一次性设置链接，iPhone、iPad 和 Mac 可以外出时自动连接，以及中国网站直连的配置；还可以为每台设备选择哪些网站使用 VPN。也可以从一台服务器进、从另一台出 |
-| **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。记住每个网络上哪些可用。可添加 VLESS + Reality（含 XHTTP）、AmneziaWG（含更强的伪装）、Hysteria2（含端口跳跃）、Shadowsocks 2022 或 TUIC |
-| **服务器维护** | CPU、内存和磁盘状态及提醒，也可由服务器自行发送；服务器之间互相监视。更新自带的服务器工具、Xray 和 sing-box，并可随时安装系统的安全更新。定时加密备份，并可迁移到另一台服务器。一键附加组件：AdGuard Home、fail2ban、安全更新、适合小内存服务器的交换文件。访问家里：通过 VPN 打开家里的共享文件夹、打印机或摄像头。隐私开关：隔离设备、加密 DNS、少留日志。安全审计及安全加固。“我受到保护了吗？”检查你手上的设备。`vpn-sync doctor` 检查整套配置 |
-| **云服务器** | 在 AWS Lightsail、Hetzner Cloud、DigitalOcean、Vultr、腾讯云、阿里云和华为云上：创建服务器、启动、停止、删除、快照、防火墙端口和每月流量额度（服务商提供时），额度用完前可自动暂停设备，在 Lightsail 上还有静态 IP |
-| **iPhone 和 iPad** | 通过 SSH 管理同样的服务器，Mac 可以关机。支持快捷指令和 Siri：谁在线、最快的服务器、访客通行证、暂停设备、启动或停止服务器。在 iPad 上，服务器列在侧边栏，旁边是服务器页面。有些功能只在 Mac 上，见下 |
-| **Android、Windows 和 Linux** | 在 Android 手机或平板、Windows 或 Linux 电脑上使用 iPhone 应用的功能。服务器可以来自 Mac 的导出文件、手动输入的地址和密钥，或电脑上已有的 `vpn-sync` 命令；应用也能把服务器导出到其他设备。有些功能只在 Mac 上，见下 |
-| **Android TV 和 Google TV** | 让电视自己用 WireGuard 连接你的 VPN：只有一个按钮，还可以在电视每次开机时重新连接。配置由你的手机或电脑发送到电视，不必用遥控器输入。电视还可以显示你的服务器，并在输入 PIN 码后管理它们：设备、限额、重启和更新。[使用方法](docs/guide.zh-CN.md#发送到电视) |
-| **只在 Mac 上**（大多也可用命令） | 创建和删除云服务器、快照和静态 IP、自动停止闲置的服务器、附加组件和端口跳跃、更改端口、IPv6、开启订阅并选择分流方式、恢复备份和定时备份、自动删除过期的访客通行证、服务器互相监视、重命名和卸载服务器、通知和菜单栏 |
-| **终端** | `vpn-sync` 命令，可用于脚本，支持 `--json` 输出、zsh 和 bash 补全，以及浏览器中的小页面（`vpn-sync web`） |
+| **查看** | 谁在线、用哪种 VPN、来自哪里、速度多快。每台设备和每个人按小时、按天、按月的流量，还有趋势和 24 小时报告。 |
+| **控制** | 在所有 VPN 上一次添加、暂停或删除设备。为设备或人员设置限额、最后一天、上网时段和限速，限制同时使用的地点数，还有访客通行证。 |
+| **配置文件** | 随服务器 IP 变化的二维码和文件。每台设备一个订阅地址和一次性设置链接，外出时自动连接，还可以选择哪些网站使用 VPN。 |
+| **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。可添加 VLESS + Reality、AmneziaWG、Hysteria2、Shadowsocks 2022 或 TUIC。 |
+| **服务器维护** | 负载、提醒、更新、加密备份、附加组件、隐私开关和安全审计。访问家里：通过 VPN 打开家里的文件夹、打印机或摄像头。 |
+| **云服务器** | 在 AWS Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上创建、启动、停止、做快照和删除服务器，并留意流量额度。 |
+| **所有平台** | Mac、iPhone 和 iPad、Android、Windows 和 Linux 通过 SSH 管理同样的服务器，互不依赖。iPhone 上支持快捷指令和 Siri。 |
+| **Android TV** | 让电视自己连接，只有一个按钮。配置由你的手机或电脑发送。输入 PIN 码后还能管理你的服务器。[使用方法](docs/guide.zh-CN.md#发送到电视) |
+| **终端** | `vpn-sync` 命令：菜单（`vpn-sync tui`）、供脚本使用的 `--json`，以及浏览器中的小页面（`vpn-sync web`）。 |
+
+<details>
+<summary><b>只在 Mac 上</b>（大多也可用命令）</summary>
+
+创建和删除云服务器、快照和静态 IP、自动停止闲置的服务器、附加组件和端口跳跃、更改端口、IPv6、开启订阅并选择分流方式、恢复备份和定时备份、自动删除过期的访客通行证、服务器互相监视、重命名和卸载服务器、通知和菜单栏。
+
+</details>
 
 每项功能的详细说明见[**指南**](docs/guide.zh-CN.md)。从应用到服务器再到发布，内部如何工作见[**架构说明**](docs/architecture.zh-CN.md)。
+
+## 安装
+
+|  | 需要 | 获取 |
+|---|---|---|
+| **Mac** | macOS 14 或更高版本，Apple 芯片或 Intel | [最新版本](https://github.com/HenryCooper86/vpn-sync/releases/latest)里的 `VPN-Sync-….dmg`。它自带 `vpn-sync` 命令 |
+| **只要命令** | Mac，或带有 bash、python3、OpenSSH 和 curl 的 Linux | Mac 上 `brew install HenryCooper86/vpn-sync/vpn-sync`，Linux 上 `./install-linux.sh` |
+| **iPhone 和 iPad** | iOS 17 或更高版本 | 用 Xcode 从 `ios/` 构建 |
+| **Android** | Android 8 或更高版本 | `VPN-Sync-….apk` |
+| **Android TV、Google TV** | Android 8 或更高版本 | `VPN-Sync-…-android-tv.apk` |
+| **Windows** | Windows 10 或更高版本，x64 | `VPN-Sync-…-windows-x64.msi` |
+| **Linux 应用** | x64 或 arm64 | `.deb`、`.rpm` 或 `.tar.gz` |
+| **服务器** | Ubuntu、Debian、AlmaLinux、Rocky Linux、CentOS Stream 或 Fedora，带 SSH 和 `sudo` | 应用会安装所需的一切 |
+
+所有文件都在[最新版本](https://github.com/HenryCooper86/vpn-sync/releases/latest)里，也在网站的[下载页面](https://vpnsync.bionicloud.net/zh/download/)上。
+
+<details>
+<summary><b>每个平台的详细步骤</b>：第一次打开时的警告、校验下载的文件、自己构建，以及服务器怎样进入其他应用</summary>
+
+**Mac**：macOS 14 或更高版本，Apple 芯片或 Intel。从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….dmg`（或 `.zip`），打开后把 **VPN Sync** 移到“应用程序”。这个应用没有经过 Apple 公证，所以 macOS 会询问一次：打开它，然后到**系统设置 → 隐私与安全性 → 仍要打开**。它自带 `vpn-sync` 命令。用下载页上的 `SHA256SUMS` 运行 `shasum -a 256 -c SHA256SUMS`，可以核对文件就是该发布生成的那一个。
+
+只要命令的话，用 [Homebrew](https://brew.sh)：
+
+```bash
+brew install HenryCooper86/vpn-sync/vpn-sync
+```
+
+或者自己编译，需要 Xcode 26 或更高版本，或其 Command Line Tools：
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-mac.sh
+```
+
+**Linux**，只装命令（没有 Mac 应用）：需要 bash 3.2 或更高版本、python3、OpenSSH 和 curl。
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-linux.sh
+```
+
+哪些能用、哪些不能：[在 Linux 上](docs/guide.zh-CN.md#在-linux-上)
+
+**iPhone 和 iPad**：iOS 17 或更高版本。在 `ios/Local.xcconfig` 中填入你的开发团队（`DEVELOPMENT_TEAM = …`），用 Xcode 打开 `ios/VPNSyncPhone.xcodeproj` 并在手机上运行。使用免费 Apple ID 时，每 7 天需要重新安装一次。
+
+**Android**：8 或更高版本。在手机上从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….apk` 并打开；Android 会询问一次是否允许从浏览器或"文件"安装。之后的更新可以直接覆盖安装。
+
+**Android TV 和 Google TV**：8 或更高版本，下载 `VPN-Sync-…-android-tv.apk`。电视没有自带浏览器：可以在电视的 Play 商店安装 Downloader 之类的应用，在其中输入[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)里这个文件的地址，或者在电脑上用 `adb install` 安装。之后只要按**更新**，应用就会自己更新。
+
+**Windows**：10 或更高版本，x64，下载 `VPN-Sync-…-windows-x64.msi`。它没有签名，SmartScreen 会提示：点 **更多信息 → 仍要运行**。
+
+**Linux** 应用，x64 或 arm64：`VPN-Sync-…-linux-….deb`（Debian、Ubuntu）或 `.rpm`（Fedora、RHEL 等），其他发行版用 `.tar.gz`：解压后运行 `vpn-sync-app/vpn-sync-app`。它能读取你的 `vpn-sync` 命令已有的服务器（**文件 → 这台电脑的 vpn-sync…**）。
+
+服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → 其他设备 → 导出到其他设备…**），电脑上的这个应用也可以（**文件 → 导出到其他设备…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具可以由这个应用或 Mac 应用安装，也可以用 `vpn-sync server install` 安装。
+
+**服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需的工具由应用安装。
+
+**只想看看？** `demo/run-mac-demo.sh` 会用虚构的服务器运行应用，不会碰你自己的服务器。
+
+</details>
+
+## 上手
+
+1. **添加服务器…**：填写地址、SSH 用户和密钥。
+2. **配置…**：保留已有的 VPN，或安装新的。
+3. **添加设备**：扫描它的二维码，或从桌面导入它的文件。
+4. **其他设备**（iPhone、iPad、Android、Windows、Linux）：在 Mac 上点击**设置 → 其他设备 → 导出到其他设备…**，然后在那台设备上用 VPN Sync 打开该文件。
 
 ## 截图
 
 所有应用的外观一致，有深色（这里的 Mac 截图）和浅色：Mac、iPhone 和 iPad、Android、Windows 和 Linux。
+
+<sub>图中的服务器、设备和地址都是虚构的。</sub>
+
+### Mac
 
 <table>
   <tr>
@@ -60,79 +144,8 @@
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/images/zh/iphone-tour.gif" alt="iPhone 应用" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-server.webp" alt="iPhone 上的服务器" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-traffic.webp" alt="iPhone 上的流量" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-networks.webp" alt="每个网络上哪些可用" width="195">
-</p>
-
-<p align="center">
-  <img src="docs/images/zh/iphone-home.webp" alt="访问家里" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-sites.webp" alt="选择网站" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-disguise.webp" alt="更强的伪装" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-two.webp" alt="两台服务器串联" width="195">
-  <br>
-  <sub>通过 VPN 访问家里的东西、选择哪些网站使用 VPN、AmneziaWG 更强的伪装，以及两台服务器串联</sub>
-</p>
-
-<p align="center">
-  <img src="docs/images/zh/iphone-cover-site.webp" alt="为 Reality 查找更好的伪装网站" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-sample.webp" alt="用示例服务器试用应用" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-protected.webp" alt="我受到保护了吗？" width="195">
-  &nbsp;
-  <img src="docs/images/zh/iphone-auto.webp" alt="自动连接" width="195">
-  <br>
-  <sub>为 Reality 查找更好的伪装网站；还没有服务器时先用示例服务器看看；互联网能看到这台 iPhone 的什么；以及会自动开启的 VPN</sub>
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/zh/desktop.webp" alt="Windows 和 Linux 上的应用"></td>
-    <td width="50%"><img src="docs/images/zh/desktop-device.webp" alt="一台设备，深色模式"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Windows 和 Linux</b>：服务器列在旁边</td>
-    <td align="center"><b>设备</b>：连接、流量、配置文件和二维码</td>
-  </tr>
-</table>
-
-<p align="center">
-  <img src="docs/images/zh/android-servers.webp" alt="Android 上的服务器列表" width="195">
-  &nbsp;
-  <img src="docs/images/zh/android-server.webp" alt="Android 上的服务器" width="195">
-  &nbsp;
-  <img src="docs/images/zh/android-devices.webp" alt="Android 上的设备" width="195">
-  &nbsp;
-  <img src="docs/images/zh/android-traffic.webp" alt="Android 上的流量" width="195">
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/zh/tv.webp" alt="电视上的 VPN Sync"></td>
-    <td width="50%"><img src="docs/images/zh/tv-server.webp" alt="电视上的服务器"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>在电视上</b>：按一下就连接，旁边是你的服务器</td>
-    <td align="center"><b>电视上的服务器</b>：用遥控器查看负载、VPN、更新和设备</td>
-  </tr>
-</table>
-
-<p align="center">
-  <img src="docs/images/zh/icon-styles.webp" alt="图标的默认、深色、透明和着色样式" width="620"><br>
-  <sub><b>图标</b>在 iPhone 和 Mac 的默认、深色、透明和着色样式中的样子。打开 Android 的主题图标后，启动器会用它自己的颜色绘制图标。</sub>
-</p>
-
 <details>
-<summary><b>更多截图</b>：动态、全部服务器、菜单栏、访问家里、选择网站、两台服务器、伪装、隐私、安全审计、访客通行证、附加组件等</summary>
+<summary><b>Mac 应用的更多截图</b>：动态、所有服务器、菜单栏、访问家里、选择网站、两台服务器、伪装、隐私、审计、访客通行证、附加组件等</summary>
 <br>
 
 <b>查看</b>
@@ -229,58 +242,154 @@
 
 </details>
 
-<sub>图中的服务器、设备和地址都是虚构的。</sub>
+### iPhone 和 iPad
 
-## 安装
+<p align="center">
+  <img src="docs/images/zh/iphone-tour.gif" alt="iPhone 应用" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-server.webp" alt="iPhone 上的服务器" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-traffic.webp" alt="iPhone 上的流量" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-networks.webp" alt="每个网络上哪些可用" width="195">
+</p>
 
-**Mac**：macOS 14 或更高版本，Apple 芯片或 Intel。从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….dmg`（或 `.zip`），打开后把 **VPN Sync** 移到“应用程序”。这个应用没有经过 Apple 公证，所以 macOS 会询问一次：打开它，然后到**系统设置 → 隐私与安全性 → 仍要打开**。它自带 `vpn-sync` 命令。用下载页上的 `SHA256SUMS` 运行 `shasum -a 256 -c SHA256SUMS`，可以核对文件就是该发布生成的那一个。
+<details>
+<summary><b>iPhone 应用的更多截图</b>：访问家里、哪些网站使用 VPN、更强的伪装、两台服务器串联、更好的伪装站点、示例服务器、“我受到保护了吗？”和自动连接</summary>
+<br>
 
-只要命令的话，用 [Homebrew](https://brew.sh)：
+<p align="center">
+  <img src="docs/images/zh/iphone-home.webp" alt="访问家里" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-sites.webp" alt="选择网站" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-disguise.webp" alt="更强的伪装" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-two.webp" alt="两台服务器串联" width="195">
+  <br>
+  <sub>通过 VPN 访问家里的东西、选择哪些网站使用 VPN、AmneziaWG 更强的伪装，以及两台服务器串联</sub>
+</p>
 
-```bash
-brew install HenryCooper86/vpn-sync/vpn-sync
-```
+<p align="center">
+  <img src="docs/images/zh/iphone-cover-site.webp" alt="为 Reality 查找更好的伪装网站" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-sample.webp" alt="用示例服务器试用应用" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-protected.webp" alt="我受到保护了吗？" width="195">
+  &nbsp;
+  <img src="docs/images/zh/iphone-auto.webp" alt="自动连接" width="195">
+  <br>
+  <sub>为 Reality 查找更好的伪装网站；还没有服务器时先用示例服务器看看；互联网能看到这台 iPhone 的什么；以及会自动开启的 VPN</sub>
+</p>
 
-或者自己编译，需要 Xcode 26 或更高版本，或其 Command Line Tools：
+</details>
 
-```bash
-git clone https://github.com/HenryCooper86/vpn-sync.git
-cd vpn-sync
-./install-mac.sh
-```
+### Android、Windows 和 Linux
 
-**Linux**，只装命令（没有 Mac 应用）：需要 bash 3.2 或更高版本、python3、OpenSSH 和 curl。
+<p align="center">
+  <img src="docs/images/zh/android-servers.webp" alt="Android 上的服务器列表" width="195">
+  &nbsp;
+  <img src="docs/images/zh/android-server.webp" alt="Android 上的服务器" width="195">
+  &nbsp;
+  <img src="docs/images/zh/android-devices.webp" alt="Android 上的设备" width="195">
+  &nbsp;
+  <img src="docs/images/zh/android-traffic.webp" alt="Android 上的流量" width="195">
+</p>
 
-```bash
-git clone https://github.com/HenryCooper86/vpn-sync.git
-cd vpn-sync
-./install-linux.sh
-```
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/desktop.webp" alt="Windows 和 Linux 上的应用"></td>
+    <td width="50%"><img src="docs/images/zh/desktop-device.webp" alt="一台设备，深色模式"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Windows 和 Linux</b>：服务器列在旁边</td>
+    <td align="center"><b>设备</b>：连接、流量、配置文件和二维码</td>
+  </tr>
+</table>
 
-哪些能用、哪些不能：[在 Linux 上](docs/guide.zh-CN.md#在-linux-上)
+### Android TV 和 Google TV
 
-**iPhone 和 iPad**：iOS 17 或更高版本。在 `ios/Local.xcconfig` 中填入你的开发团队（`DEVELOPMENT_TEAM = …`），用 Xcode 打开 `ios/VPNSyncPhone.xcodeproj` 并在手机上运行。使用免费 Apple ID 时，每 7 天需要重新安装一次。
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/tv.webp" alt="电视上的 VPN Sync"></td>
+    <td width="50%"><img src="docs/images/zh/tv-server.webp" alt="电视上的服务器"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>在电视上</b>：按一下就连接，旁边是你的服务器</td>
+    <td align="center"><b>电视上的服务器</b>：用遥控器查看负载、VPN、更新和设备</td>
+  </tr>
+</table>
 
-**Android**：8 或更高版本。在手机上从[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)下载 `VPN-Sync-….apk` 并打开；Android 会询问一次是否允许从浏览器或"文件"安装。之后的更新可以直接覆盖安装。
+### 网站
 
-**Android TV 和 Google TV**：8 或更高版本，下载 `VPN-Sync-…-android-tv.apk`。电视没有自带浏览器：可以在电视的 Play 商店安装 Downloader 之类的应用，在其中输入[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)里这个文件的地址，或者在电脑上用 `adb install` 安装。之后只要按**更新**，应用就会自己更新。
+<p align="center">
+  <a href="https://vpnsync.bionicloud.net/zh/"><img src="docs/images/zh/site-home.webp" alt="网站首页" width="820"></a><br>
+  <sub><a href="https://vpnsync.bionicloud.net/zh/">vpnsync.bionicloud.net</a>，有中文和英文：下载、指南，以及每种设备用哪个应用连接</sub>
+</p>
 
-**Windows**：10 或更高版本，x64，下载 `VPN-Sync-…-windows-x64.msi`。它没有签名，SmartScreen 会提示：点 **更多信息 → 仍要运行**。
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/zh/site-try.webp" alt="网站上的 Mac 应用玩具版"></td>
+    <td width="50%"><img src="docs/images/zh/site-providers.webp" alt="网站上的服务器运行位置表"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>试用</b>：在网页里运行的 Mac 应用玩具版</td>
+    <td align="center"><b>服务器可以放在哪里</b>：各家云服务商支持哪些功能</td>
+  </tr>
+</table>
 
-**Linux** 应用，x64 或 arm64：`VPN-Sync-…-linux-….deb`（Debian、Ubuntu）或 `.rpm`（Fedora、RHEL 等），其他发行版用 `.tar.gz`：解压后运行 `vpn-sync-app/vpn-sync-app`。它能读取你的 `vpn-sync` 命令已有的服务器（**文件 → 这台电脑的 vpn-sync…**）。
+<details>
+<summary><b>网站的更多截图</b>：逐项介绍功能</summary>
+<br>
 
-服务器可以通过 `.vpnsync` 文件导入：Mac 可以导出它（**设置 → 其他设备 → 导出到其他设备…**），电脑上的这个应用也可以（**文件 → 导出到其他设备…**）；也可以用 **添加服务器…** 输入地址和密钥。服务器上的工具可以由这个应用或 Mac 应用安装，也可以用 `vpn-sync server install` 安装。
+<p align="center">
+  <img src="docs/images/zh/site-features.webp" alt="网站上的功能介绍" width="820"><br>
+  <sub><b>功能</b>：每项功能一句话或一张图</sub>
+</p>
 
-**服务器**：Ubuntu 22.04 至 26.04、Debian 12 或 13、AlmaLinux、Rocky Linux 或 CentOS Stream 9 或 10，或 Fedora，需有 SSH 和 `sudo`。所需的工具由应用安装。
+</details>
 
-**只想看看？** `demo/run-mac-demo.sh` 会用虚构的服务器运行应用，不会碰你自己的服务器。
+### 命令行
 
-## 上手
+Mac 应用能做的事，`vpn-sync` 命令也能做：直接输入、写进脚本、用菜单，或者在浏览器的小页面里。
 
-1. **添加服务器…**：填写地址、SSH 用户和密钥。
-2. **配置…**：保留已有的 VPN，或安装新的。
-3. **添加设备**：扫描它的二维码，或从桌面导入它的文件。
-4. **其他设备**（iPhone、iPad、Android、Windows、Linux）：在 Mac 上点击**设置 → 其他设备 → 导出到其他设备…**，然后在那台设备上用 VPN Sync 打开该文件。
+<p align="center">
+  <img src="docs/images/cli-online.webp" alt="vpn-sync live" width="820"><br>
+  <sub><b><code>vpn-sync live</code></b>：服务器的负载和谁在连接，每隔几秒刷新一次</sub>
+</p>
+
+<details>
+<summary><b>命令的更多截图</b>：流量、检查配置、菜单和浏览器中的页面</summary>
+<br>
+
+<p align="center">
+  <img src="docs/images/cli-usage.webp" alt="vpn-sync usage" width="820"><br>
+  <sub><b><code>vpn-sync usage</code></b>：每台设备今天和本月的流量，按人员分组，带限额</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/cli-doctor.webp" alt="vpn-sync doctor" width="820"><br>
+  <sub><b><code>vpn-sync doctor</code></b>：检查这台 Mac 和每台服务器；标有 <code>!!</code> 的每一行都附带修复它的命令</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/zh/cli-menu.webp" alt="vpn-sync tui" width="820"><br>
+  <sub><b><code>vpn-sync tui</code></b>：用菜单做同样的事，有中文和英文。每一项运行前都会显示它对应的命令</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/cli-web.webp" alt="vpn-sync web" width="820"><br>
+  <sub><b><code>vpn-sync web</code></b>：浏览器中的小页面，只在这台电脑上</sub>
+</p>
+
+</details>
+
+### 图标
+
+<p align="center">
+  <img src="docs/images/zh/icon-styles.webp" alt="图标的默认、深色、透明和着色样式" width="620"><br>
+  <sub><b>图标</b>在 iPhone 和 Mac 的默认、深色、透明和着色样式中的样子。打开 Android 的主题图标后，启动器会用它自己的颜色绘制图标。</sub>
+</p>
 
 ## 连接设备
 
@@ -305,12 +414,35 @@ VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 V
 - **应用、菜单或命令：** Mac 应用、`vpn-sync tui` 的终端菜单（有中文）和命令行能做同样的事。[各自在哪里](docs/guide.zh-CN.md#三种用法)
 - **IKEv2（IPsec）** 已不再支持。[如果你的服务器仍在运行它](docs/guide.zh-CN.md#ikev2ipsec)
 
+## 这个仓库里有什么
+
+| 文件夹 | 内容 |
+|---|---|
+| [`app/`](app)、[`shared/`](shared) | Mac 应用，以及它和 iPhone 应用共用的 Swift 代码 |
+| [`ios/`](ios) | iPhone 和 iPad 应用 |
+| [`multiplatform/`](multiplatform) | Android、Android TV、Windows 和 Linux 应用（Kotlin，Compose Multiplatform） |
+| [`vpn-sync`](vpn-sync) | 命令：一个 bash 文件 |
+| [`server/`](server) | 应用安装到服务器上的工具，以及附加组件 |
+| [`homegate/`](homegate) | “访问家里”背后的小程序（Go） |
+| [`tests/`](tests) | 对命令、应用共用代码和服务器工具（在容器里）的测试 |
+| [`docs/`](docs) | 指南、工作原理、各个应用的说明，以及这些图片 |
+| [`demo/`](demo)、[`examples/`](examples) | 虚构的服务器，用来随便看看，也用来截图；以及一份服务器配置示例 |
+| [`install-mac.sh`](install-mac.sh)、[`install-linux.sh`](install-linux.sh) | 从克隆的仓库构建并安装 |
+| [`packaging/`](packaging)、[`.github/`](.github) | 发布：签名、Homebrew，以及 GitHub 构建和测试的内容 |
+
 ## 了解更多
 
-| | |
+|  |  |
 |---|---|
-| [指南](docs/guide.zh-CN.md) | 所有功能、设置、Lightsail 密钥和其他云服务商的令牌、命令行、工作原理 |
-| [iPhone 应用](docs/ios-app.md) | 设计和安全说明（英文） |
-| [网站](https://vpnsync.bionicloud.net/zh/) | 在浏览器里试用一个小模型 |
+| [指南](docs/guide.zh-CN.md) | 每项功能、设置、云服务商的密钥、命令行 |
+| [工作原理](docs/architecture.zh-CN.md) | 从应用到服务器再到发布 |
+| [iPhone 应用](docs/ios-app.md) | 设计与安全说明（英文） |
+| [Android、Windows 和 Linux 应用](docs/multiplatform-app.md) | 它是怎样构建的、共用了什么（英文） |
+| [电视应用](docs/tv-app.md) | Android TV 和 Google TV 上的应用（英文） |
+| [更新](docs/updates.md) | 应用怎样自行更新（英文） |
+| [Apple 的商店和公证](docs/apple-release.zh-CN.md) | 付费的 Apple 开发者账号能带来什么 |
+| [更新日志](CHANGELOG.md) | 每个版本改了什么（英文） |
+| [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md) | 构建、测试和报告漏洞（英文） |
+| [网站](https://vpnsync.bionicloud.net/zh/) | 下载，以及可以在浏览器里试用的玩具版 |
 
 基于 [Nyr](https://github.com/Nyr) 的安装脚本、[Xray](https://github.com/XTLS/Xray-core)、[sing-box](https://github.com/SagerNet/sing-box)、[swift-nio-ssh](https://github.com/apple/swift-nio-ssh)、[Lucide](https://lucide.dev) 和 [ip-location-db](https://github.com/sapics/ip-location-db)。采用 [MIT 许可证](LICENSE)；它安装的软件沿用各自的许可证。
