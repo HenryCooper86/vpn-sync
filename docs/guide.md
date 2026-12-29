@@ -495,9 +495,10 @@ The **+** next to the services installs more on a server:
   - **Updates** are listed with the server's others. Its data is copied first and put back, with the version before,
     if the new one doesn't start. A Pocket ID you had stopped is started to try the new version, and stopped again.
     **Backups** hold its people, passkeys and apps. When a broken Pocket ID can't hand over its data, the backup is
-    made all the same: with its files as they lie if it isn't running, without it if it is, and the backup says which.
-    An update or a restore that is cut off, by a power cut for one, is finished or taken back at the next start, and
-    loses nothing.
+    made all the same: with its files as they lie if it isn't running and its database isn't damaged, else without it,
+    and the backup says which. Restoring a backup never replaces a Pocket ID that couldn't be copied first and may still
+    be good: it stays as it is, and the restore says so. An update or a restore that is cut off, by a power cut for one,
+    is finished or taken back at the next start, and loses nothing.
   - **The name is what counts.** A passkey made for one name doesn't work for another. When the dynamic DNS name
     changes, Pocket ID moves to the new name once it has a certificate for it, and everyone needs a new passkey (you
     with a new one-time link). With dynamic DNS turned off it stays on the old name for as long as that leads to the
