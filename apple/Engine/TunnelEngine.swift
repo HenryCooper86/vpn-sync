@@ -216,15 +216,21 @@ final class TunnelEngine {
     func forgetProfile() async throws {
         try await down()
         setup = try await loaded()
+        var other = false
         if system.partKeeps {
             guard var s = setup else { return }
             // (after an update, or when it was switched off, the system doesn't start it: this asks it to)
             if await !partInstalled() { try? await installPart() }
-            if s.block || !s.enabled { s.block = false; s.enabled = true; try await save(s) }
+            // (only the VPN that is switched on can be started: another app's may be, and is the one again afterwards)
+            other = !s.enabled
+            if s.block || other { s.block = false; s.enabled = true; try await save(s) }
         }
         let gone = await system.forgetProfile(setup?.id ?? "")
         // (Mac: it was started once more to forget it)
-        try await end()
+        var stuck: Error?
+        do { try await end() } catch { stuck = error }
+        if other, var s = setup { s.enabled = false; try? await save(s) }
+        if let stuck { throw stuck }
         if !gone { throw TunnelFailed(why: .profileStays) }
     }
 

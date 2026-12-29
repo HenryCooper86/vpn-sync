@@ -417,7 +417,13 @@ func states() {
         m.kept?.enabled = false; m.installed = false; _ = m.did()
         check("forget", await failure { try await e.forget() }, nil)
         check("switched on, no block, no rules", [m.whenForgetting?.enabled, m.whenForgetting?.block, m.whenForgetting?.onDemand.isEmpty], [true, false, true])
-        check("the part that does it is installed first", m.did(), ["save block", "stop", "install", "save", "forget", "remove"])
+        check("the part that does it is installed first", Array(m.did().prefix(5)), ["save block", "stop", "install", "save", "forget"])
+        try? await e.ask(); try? await e.up(good); try? await e.down()
+        for fails in [false, true] {
+            m.kept?.enabled = false; m.forgetFails = fails; _ = await failure { try await e.forgetProfile() }
+            check("afterwards the other VPN app's is the chosen one again", [m.whenForgetting?.enabled, m.kept?.enabled], [true, false])
+        }
+        try? await e.down()
         try? await e.ask(); try? await e.up(good); m.refusesInstall = .approval; m.installed = false; m.forgetFails = true
         check("one that isn't allowed", await failure { try await e.forget() } == nil, false)
         check("its place in the settings stays", m.kept != nil, true)
