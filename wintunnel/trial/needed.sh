@@ -75,5 +75,6 @@ without "nobody else once it goes" TestNewDrop  drop_windows.go    'if err = all
 without "nothing goes later by its path" TestClear install_windows.go 'errors.Join(err, atRestart(to))' 'errors.Join(err, atRestart(f))'
 without "the driver when it's loaded" TestLoadDriver install_windows.go 'if !isDLL(b) {' 'if len(b) == 0 {'
 without "the service, not its program" TestWall wall_windows.go    '"D:(A;;CC;;;" + service.String() + ")"' '"D:(A;;CC;;;WD)"'
+without "a status being written anew" TestStatusRead keep.go 'if err == nil || errors.Is(err, fs.ErrNotExist) || i == 40 {' 'if err == nil || i >= 0 {'
 without "the block is looked at"   TestGuard    wall_windows.go    'if r, _, _ := filterGet.Call(uintptr(e), uintptr(unsafe.Pointer(&w.rules[i])), uintptr(unsafe.Pointer(&f))); r != 0 {' 'if r := 0; i < r {'
 exit $rc
