@@ -484,14 +484,20 @@ The **+** next to the services installs more on a server:
     server's page, **Show…** next to Pocket ID, and these apps can update it too; in a terminal,
     `vpn-sync addon <server> info pocketid`. The TV shows only the address. Open the link and add a passkey within
     10 minutes. The link signs you in as the admin, works once, and for an hour at most; until there is a passkey, a
-    new one is made each time you look. Nobody else can become the admin: the admin is made before Pocket ID can be
-    reached. People, groups and the apps that sign in are set up on Pocket ID's own pages.
+    new one is made each time you look, and it ends the one before; once you have a passkey, those that are left end
+    too. Nobody else can become the admin: the admin is made before Pocket ID can be reached, and Pocket ID is never
+    started without a user in its database, whatever happened to its data. People, groups and the apps that sign in
+    are set up on Pocket ID's own pages.
   - **What it does by itself:** it runs as a user of its own with about 70 MB of memory, and contacts nothing: its
     usage statistics, its check for new versions and its look-ups of passkey makers and icons are switched off. What
     you set up there yourself (a logo by its address, LDAP, SCIM) it fetches as you told it. People can't sign
     themselves up, and need no e-mail address; those two can't be changed on its pages.
   - **Updates** are listed with the server's others. Its data is copied first and put back, with the version before,
-    if the new one doesn't start. **Backups** hold its people, passkeys and apps.
+    if the new one doesn't start. A Pocket ID you had stopped is started to try the new version, and stopped again.
+    **Backups** hold its people, passkeys and apps. When a broken Pocket ID can't hand over its data, the backup is
+    made all the same: with its files as they lie if it isn't running, without it if it is, and the backup says which.
+    An update or a restore that is cut off, by a power cut for one, is finished or taken back at the next start, and
+    loses nothing.
   - **The name is what counts.** A passkey made for one name doesn't work for another. When the dynamic DNS name
     changes, Pocket ID moves to the new name once it has a certificate for it, and everyone needs a new passkey (you
     with a new one-time link). With dynamic DNS turned off it stays on the old name for as long as that leads to the
