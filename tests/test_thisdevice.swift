@@ -10,6 +10,7 @@ import NetworkExtension
     var isUp: Bool { status == .connected || status == .connecting || status == .reasserting }
     var blocked = false
     var ruled: Bool { !rules.isEmpty }
+    func runs(_ p: String, block: Bool) -> Bool { status == .connected && profile == p && blocked == block }
     /// Rules can't be saved; what is asked for comes up without them.
     var rulesFail = false
     var yes = true, refuses: TunnelFailed?
@@ -36,7 +37,7 @@ import NetworkExtension
             throw TunnelFailed(why: f.why, kept: f.kept, handed: !f.kept)
         }
         log.append("up \(to)\(options.block ? " block" : "")\(options.onDemand.isEmpty ? "" : " rules")")
-        status = .connected; blocked = options.block; profile = p; answered = nil
+        status = .connected; blocked = options.block; if profile != p { answered = nil }; profile = p
         if rulesFail { throw TunnelFailed(why: .rules, kept: true) }
         rules = options.onDemand
     }
@@ -312,6 +313,20 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         check("waits", d.note, .awayWaiting)
         f.tunnel.fails = nil; f.tunnel.status = .connected; await d.look()
         check("and what the system then connects is known", [d.on, d.leftOver == nil, d.chosen == tokyo], [true, true, true])
+    }
+    do {        // only a rule changes: the server isn't asked again, and the time goes on
+        let m = MadeUp(), e = TunnelEngine(system: m, pause: { [unowned m] _ in m.step() }), s = MadeUpServers()
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let d = ThisDevice(tunnel: e, prefs: MemoryPrefs(), secrets: MemorySecrets(), phone: false, now: { clock })
+        try? await d.setUp(s.access, server: "Tokyo", device: "pixel")
+        d.setAway(true); await d.settled()
+        m.answered = clock; await d.look(); clock += 50; await d.look()
+        check("connected", [d.state == .connected, d.connectedFor() == 50], [true, true])
+        _ = m.did(); d.trust("Home"); await d.settled(); await d.look()
+        check("a Wi-Fi trusted: only the rules go to the system", [m.did() == ["save rules"], m.kept?.onDemand.count == 3], [true, true])
+        check("connected as before", [d.state == .connected, d.connectedFor() == 50], [true, true])
+        d.setBlock(true); await d.settled()
+        check("the block is another start", m.did().contains("start"), true)
     }
     do {        // a phone: mobile data only
         let f = await Fx.connected("Tokyo", phone: true), d = f.d

@@ -264,6 +264,8 @@ func states() {
     var cantSave: (TunnelSetup) -> Bool = { _ in false }
     var done: [String] = []
     var profile: String?
+    /// When the server last answered; a new profile begins with none, as WireGuard does.
+    var answered: Date?
     private var next: [NEVPNStatus] = []
 
     func step() {
@@ -292,8 +294,8 @@ func states() {
     func lastError() async -> Error? { fails }
     func send(_ m: Data) async -> Data? {
         switch TunnelMessage(m) {
-        case .stats: return try? JSONEncoder().encode(TunnelStats(received: 5, sent: 6))
-        case .profile: done.append("go on"); return answers.map { Data([$0]) }
+        case .stats: return try? JSONEncoder().encode(TunnelStats(received: 5, sent: 6, answered: answered))
+        case .profile: answered = nil; done.append("go on"); return answers.map { Data([$0]) }
         case nil: return nil
         }
     }
@@ -324,7 +326,9 @@ func states() {
         check("with the block", await failure { try await e.up(good, options: TunnelOptions(block: true)) }, nil)
         check("that needs another start", m.did(), ["stop", "hand over", "save block", "start"])
         check("it blocks", e.blocked, true)
-        check("another server, and the block stays", await failure { try await e.up(good, options: TunnelOptions(block: true)) }, nil)
+        check("the same again", await failure { try await e.up(good, options: TunnelOptions(block: true)) }, nil)
+        check("nothing is sent to the tunnel", m.did().contains("go on"), false)
+        check("another server, and the block stays", await failure { try await e.up(`is`("Endpoint", "192.0.2.1:51820"), options: TunnelOptions(block: true)) }, nil)
         check("without a gap", m.did(), ["go on", "hand over", "save block"])
         check("down", await failure { try await e.down() }, nil)
         check("only stopped", m.did(), ["stop"])
@@ -364,6 +368,24 @@ func states() {
         _ = await failure { try await e.up(good, options: TunnelOptions(onDemand: always)) }
         check("rules that can't be saved: it's up all the same", [m.did() == ["hand over", "save", "start"], e.isUp, m.kept?.onDemand.isEmpty == true], [true, true, true])
     }
+    do {        // only the rules change
+        let (m, e) = made(), always = [NEOnDemandRuleConnect()]
+        try? await e.ask(); try? await e.up(good); _ = m.did()
+        try? await e.up(good, options: TunnelOptions(onDemand: always))
+        check("rules for what is up: only they are saved", m.did(), ["save rules"])
+        try? await e.up(good)
+        check("and taken away", m.did(), ["save"])
+        try? await e.down(); try? await e.up(good); _ = m.did()
+        try? await e.up(good, options: TunnelOptions(onDemand: always))
+        check("also after another start", m.did(), ["save rules"])
+        m.answers = UInt8(TunnelFault.noName.rawValue)
+        _ = await failure { try await e.up(`is`("Endpoint", "nowhere.example:51820")) }; _ = m.did(); m.answers = 0
+        try? await e.up(good)
+        check("a switch that failed: it's still the one before", m.did(), ["save"])
+        let next = TunnelEngine(system: m, pause: { [unowned m] _ in m.step() })
+        _ = await next.allowed(); try? await next.up(good)
+        check("the app opened again doesn't know what is up", m.did(), ["go on", "hand over", "save"])
+    }
     do {        // a start that fails, with rules: the system has them all the same, and tries by itself
         let (m, e) = made(), always = [NEOnDemandRuleConnect()]
         try? await e.ask(); _ = m.did()
@@ -390,10 +412,11 @@ func states() {
         m.fails = nil
         try? await e.up(good); _ = m.did()
         m.answers = UInt8(TunnelFault.noName.rawValue)
-        check("the next server isn't found", await failure { try await e.up(good) }, TunnelFailed(why: .noName, kept: true))
+        let next = `is`("Endpoint", "192.0.2.1:51820")
+        check("the next server isn't found", await failure { try await e.up(next) }, TunnelFailed(why: .noName, kept: true))
         check("the tunnel is as it was", [m.did() == ["go on"], e.isUp], [true, true])
         m.answers = nil
-        check("a tunnel that doesn't answer the app", await failure { try await e.up(good) }, nil)
+        check("a tunnel that doesn't answer the app", await failure { try await e.up(next) }, nil)
         check("is started again", m.did(), ["go on", "stop", "hand over", "save", "start"])
         m.stuck = true
         check("one that doesn't stop", await failure { try await e.down() }, TunnelFailed(why: .other, kept: true))

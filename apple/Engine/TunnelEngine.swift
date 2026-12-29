@@ -89,12 +89,18 @@ final class TunnelEngine {
 
     /// What the system has kept, as it was last read or written.
     private var setup: TunnelSetup?
+    /// The profile the tunnel goes with, as far as this program put it up.
+    private var has: String?
+
+    /// Whether `profile` is what is up now, with the same block: `up` would see to the rules only, and nobody notices.
+    func runs(_ profile: String, block: Bool) -> Bool { (status == .connected || status == .reasserting) && has == profile && setup?.block == block }
 
     // MARK: whether it may
 
     /// Whether the person has said yes to everything `ask` asks. Call it once when the app starts: `status` and `blocked` are known only after it.
     func allowed() async -> Bool {
-        setup = try? await loaded()
+        // (what can't be read now is taken as it was)
+        do { setup = try await loaded() } catch { return false }
         guard setup != nil else { return false }
         return await system.partInstalled()
     }
@@ -118,10 +124,13 @@ final class TunnelEngine {
         var s = was
         s.server = p.host; s.block = options.block; s.enabled = true
 
+        // (the same once more would make WireGuard shake hands anew, and count from nothing)
+        if runs(profile, block: options.block) { return try await saveRules(options.onDemand, s) }
         // Up already, with the same block: the tunnel goes on with the new profile, so that nothing gets out in between.
         if was.block == options.block, status == .connected || status == .reasserting, let answer = await system.send(TunnelMessage.profile(profile).data), let code = answer.first {
             if let fault = TunnelFault(rawValue: Int(code)) { throw TunnelFailed(why: Self.why(fault), kept: true) }
             _ = try handOver(profile, s)
+            has = profile
             try await saveRules(options.onDemand, s)
             return
         }
@@ -146,6 +155,7 @@ final class TunnelEngine {
             if f.why == .noName || f.why == .other, !s.onDemand.isEmpty { try? await save(s) }
             throw f
         }
+        has = profile
         if !options.onDemand.isEmpty { try await saveRules(options.onDemand, s) }
     }
 
@@ -225,6 +235,7 @@ final class TunnelEngine {
 
     private func end() async throws {
         var waited: TimeInterval = 0
+        has = nil
         if status != .disconnected, status != .invalid { system.stop() }
         while status != .disconnected, status != .invalid {
             guard waited < Self.endTime else { throw TunnelFailed(why: .other, kept: true) }

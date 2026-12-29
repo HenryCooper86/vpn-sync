@@ -18,6 +18,8 @@ protocol LinkTunnel: AnyObject {
     var blocked: Bool { get }
     /// Whether the system has rules of ours.
     var ruled: Bool { get }
+    /// Whether `up` with these would change nothing but the rules.
+    func runs(_ profile: String, block: Bool) -> Bool
     func allowed() async -> Bool
     func ask() async throws
     func up(_ profile: String, options: TunnelOptions) async throws
@@ -139,8 +141,6 @@ final class ThisDevice: ObservableObject {
     private var running: LinkEntry?
     /// The system has rules of ours: it may connect by itself.
     private(set) var armed = false
-    /// What the tunnel was last put up with, while it is.
-    private var upWith: (conf: String, block: Bool)?
     private var began = Date.distantPast
     /// Where the running profile goes.
     private var host: String?
@@ -242,7 +242,7 @@ final class ThisDevice: ObservableObject {
 
     /// It went by itself: a rule's doing when there are rules, else another VPN app, or the system.
     private func wentDown() {
-        wanted = nil; state = .off; stats = nil; since = nil; blocks = false; upWith = nil
+        wanted = nil; state = .off; stats = nil; since = nil; blocks = false
         went(false)
         if armed, !rules.isEmpty { return }
         note = .takenOver
@@ -325,7 +325,7 @@ final class ThisDevice: ObservableObject {
         let rules = rules
         let options = TunnelOptions(block: block, onDemand: rules.map(\.system))
         // (only the rules change: what is connected stays as it is shown)
-        if !(tunnel.isUp && upWith?.conf == conf && upWith?.block == block) { state = .connecting; since = nil; stats = nil; began = now() }
+        if !tunnel.runs(conf, block: block) { state = .connecting; since = nil; stats = nil; began = now() }
         // (written down before: the app may be ended while it comes up, and the tunnel comes up all the same)
         let before = running
         holding(p)
@@ -339,7 +339,6 @@ final class ThisDevice: ObservableObject {
             if due(p) { note = .rulesNotSaved }
         }
         setArmed(tunnel.ruled)
-        upWith = (conf, block)
         host = (try? TunnelProfile(conf))?.host
         blocks = tunnel.blocked
         went(true)
@@ -362,7 +361,7 @@ final class ThisDevice: ObservableObject {
             if tunnel.ruled, wanted == nil, holds == 0 { note = .stillUp }
         }
         setArmed(tunnel.ruled)
-        upWith = nil; blocks = tunnel.blocked
+        blocks = tunnel.blocked
         if !tunnel.isUp { went(false) }
     }
 
@@ -376,7 +375,7 @@ final class ThisDevice: ObservableObject {
         }
         // (the system has the rules and goes on trying: on another network, or when there is one)
         if waits {
-            setArmed(true); upWith = nil
+            setArmed(true)
             wanted = nil; state = .off; since = nil; stats = nil; note = away ? .awayWaiting : .waiting; blocks = false
             went(false)
             return
@@ -384,7 +383,6 @@ final class ThisDevice: ObservableObject {
         try? await tunnel.down()
         setArmed(tunnel.ruled)
         guard due(p) else { return }
-        upWith = nil
         wanted = nil; prefs.set(false, forKey: Key.on)
         state = .off; since = nil; stats = nil; note = armed ? .stillUp : why; blocks = tunnel.blocked
         went(false)
@@ -517,7 +515,7 @@ final class ThisDevice: ObservableObject {
             for e in self.profiles { self.secrets.remove(self.account(e.server)) }
             self.profiles = []; self.write(); self.choice(nil)
             self.clearChoices()
-            self.wanted = nil; self.holding(nil); self.setArmed(false); self.upWith = nil
+            self.wanted = nil; self.holding(nil); self.setArmed(false)
             self.prefs.set(false, forKey: Key.on)
             self.state = .off; self.since = nil; self.stats = nil; self.blocks = false; self.leftOver = nil
             self.went(false)
@@ -532,7 +530,7 @@ final class ThisDevice: ObservableObject {
                 try await self.tunnel.down()
                 if self.profiles.isEmpty { try await self.tunnel.forget() }
                 self.leftOver = nil; self.note = nil; self.blocks = false
-                self.holding(nil); self.setArmed(false); self.upWith = nil
+                self.holding(nil); self.setArmed(false)
                 self.went(false)
             } catch { self.problem = Self.stillUpText }
         }
