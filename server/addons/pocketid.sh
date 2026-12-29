@@ -4,8 +4,8 @@
 # when they are on for the same name, else one of its own, got the same way (common.sh, vpn-sub).
 # In $STATE (root's only): conf (name, port, the admin's id, since when it's there and under this name), key (what its
 # database is encrypted with), env (its settings, made from those), lego/ (its own certificate, while it needs one), loaded
-# (the settings and unit it last started with); and while something new is tried: untried (it hasn't been up with that yet),
-# restoring/ (the settings from before a restore).
+# (the settings and unit it last started with), links (the sign-in links it gave, as hashes); and while something new is
+# tried: untried (it hasn't been up with that yet), restoring/ (the settings from before a restore).
 # In $VAR: data/ (only Pocket ID's user reads it), tls/ (a copy of the certificate and key, for that user); and while
 # something new is tried, the data from before it: data.old (a restore), data.before (an update).
 # Besides what every add-on has:
@@ -298,6 +298,25 @@ c = sqlite3.connect("file:%s?mode=ro" % sys.argv[1], uri=True, timeout=10)
 r = c.execute("SELECT username, (SELECT count(*) FROM webauthn_credentials w WHERE w.user_id = u.id AND w.created_at >= ?) FROM users u WHERE id = ? AND is_admin AND NOT disabled", (int(sys.argv[3] or 0), sys.argv[2])).fetchone()
 if r: print("%s\t%d" % r)' "$VAR/data/pocket-id.db" "$(get admin)" "$(get renamed)" ) 2>/dev/null || true
 }
+# end_links: the sign-in links it gave (their hashes are in $STATE/links, with when each was made) stop working, used or not.
+# Pocket ID keeps each as a row by its hash, which it looks up when one is opened and deletes when its hour is over; its own
+# command writes them there too while it runs. (Nobody else's: the admin can make links on Pocket ID's pages)
+end_links() {
+	local h; h=$(awk -v t="$(( $(date +%s) - 3660 ))" '$1 > t && length($2) == 64 { print $2 }' "$STATE/links" 2>/dev/null || true)
+	# shellcheck disable=SC2086
+	[[ -z "$h" ]] || ( cd /; runuser -u "$U" -- python3 -I -c 'import sqlite3, sys
+c = sqlite3.connect("file:%s?mode=rw" % sys.argv[1], uri=True, timeout=10)
+with c: c.executemany("DELETE FROM francis_actor_state WHERE actor_type = ? AND actor_id = ?", [("OneTimeAccessToken", h) for h in sys.argv[2:]])' "$VAR/data/francis.db" $h ) 2>/dev/null || return 0
+	rm -f "$STATE/links"
+}
+new_link() { # new_link ADMIN: a one-time sign-in link; the ones before it end
+	local l
+	exec 5>> "$STATE/.links.lock"; flock -w 20 5 || true
+	l=$(as_it one-time-access-token "$1" 2>/dev/null 5>&- | grep -oE 'https://[^ ]+/lc/[A-Za-z0-9]+' | tail -n 1) && [[ -n "$l" ]] || { exec 5>&-; return 1; }
+	end_links
+	( umask 077; echo "$(date +%s) $(printf %s "${l##*/}" | sha256sum | cut -d' ' -f1)" >> "$STATE/links" )
+	exec 5>&-; echo "$l"
+}
 api() { # api METHOD PATH [JSON]: asked of the one that's being set up; prints the answer, then its code. AS_ADMIN=1: with the key
 	printf '%s' "${AS_ADMIN:+header = \"X-API-Key: $SETUP_KEY\"}" | curl -sS -m 30 -K - --unix-socket "$SOCK" -X "$1" \
 		-H 'Content-Type: application/json' ${3:+--data-raw "$3"} -w '\n%{http_code}\n' "http://localhost$2"
@@ -381,7 +400,8 @@ info)
 	now=$(ddns_name) name=$(get name)
 	if ! running; then echo "NOTE=Pocket ID isn't running."; exit 0; fi
 	IFS=$'\t' read -r admin keys < <(admin_is) || true
-	if [[ -n "${admin:-}" && "$keys" == 0 ]] && link=$(as_it one-time-access-token "$admin" 2>/dev/null | grep -oE 'https://[^ ]+/lc/[A-Za-z0-9]+' | tail -n 1) && [[ -n "$link" ]]; then
+	[[ "${keys:-0}" == 0 ]] || end_links
+	if [[ -n "${admin:-}" && "$keys" == 0 ]] && link=$(new_link "$admin"); then
 		echo "SIGNIN=$link"
 		echo "NOTE=Open the sign-in link and add a passkey within 10 minutes. It signs you in as $admin, works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown."
 	elif [[ -z "$now" ]]; then echo "NOTE=Dynamic DNS is off. Pocket ID and its passkeys work only while $name still leads to this server: turn dynamic DNS on again with that name."
@@ -478,7 +498,7 @@ restore) # over the one that's here, which comes back when it doesn't answer wit
 	write_env; on_disk
 	restart && answers || { journalctl -u "$UNIT" -n 5 --no-pager >&2 || true; exit 1; }
 	trap - EXIT; trap '' INT TERM HUP PIPE
-	forget_undo; rm -f "$UNTRIED"
+	forget_undo; rm -f "$UNTRIED" "$STATE/links"
 	[[ "$(val name)" == "$(get name)" ]] || echo "its passkeys were made for $(val name) and don't work on $(get name): everyone needs a new one" ;;
 settle)
 	require_root
@@ -506,6 +526,7 @@ answers) # (one that couldn't start again, as its database has another form now,
 	answers && has "$VAR/data" users >/dev/null ;;
 waiting)
 	IFS=$'\t' read -r admin keys < <(admin_is) || true
+	[[ "${keys:-0}" == 0 ]] || end_links
 	if [[ -n "${admin:-}" && "$keys" == 0 ]]; then r=$(get renamed) m=$(get made); echo "$(( ${r:-0} > ${m:-0} ? ${r:-0} : ${m:-0} ))"; fi ;;
 users|profiles) ;;
 esac
