@@ -10,7 +10,8 @@
 # In $VAR: data/ (only Pocket ID's user reads it), tls/ (a copy of the certificate and key, for that user); and while
 # something new is tried, the data from before it: data.old (a restore), data.before (an update).
 # Besides what every add-on has:
-#   run | started        (its unit) Pocket ID itself, unless it has no user; and what is noted once it's up
+#   run | started | ended    (its unit) Pocket ID itself, unless it has no user; what is noted once it's up; and when it ends
+#                        by a fault, "failed" below is started, if there's something for it
 #   may PORTS            (vpn-addon) 0 when it can be installed here; else why not
 #   renew                (vpnsync-pocketid-renew.timer, vpn-sub, vpn-endpoint-sync, install.sh) the certificate when it's due,
 #                        the name, the unit and settings as these tools write them, and what a restore or an update that was
@@ -18,26 +19,35 @@
 #   failed               (vpnsync-pocketid-failed.service, when its unit fails) only that last one. (Not a renewal: a change of
 #                        name that fails would start the next try by itself, again and again)
 #   sub-on | sub-off     (vpn-sub) the subscriptions take over the certificate and TCP 80, or leave them
-#   save DIR | restore DIR   (vpn-backup) what a backup has of it
+#   save DIR | restore DIR   (vpn-backup) what a backup has of it. save ends with 78 when what's here can't be read for good (then
+#                        there is nothing to lose), else 1; restore with 70 when what was here couldn't be put back either
 #   settle               (vpn-update) what an update or a restore that was cut off left: finished, or taken back
 #   freeze | thaw | drop     (vpn-update) a copy of its data from before an update; back to that; not needed any more
 #   answers              0 when it answers over HTTPS, and could start again
 #   waiting              since when its admin has had no passkey (epoch); nothing when there is one
 set -euo pipefail
-# counted DIR WHAT [COMMAND...]: 0 when the database in DIR has a user (WHAT: users) or an admin (admins); 78 when it has none,
-# or there is no database, or it's broken (it says which); 1 when it can't be told now. COMMAND: what python3 is run with
+# counted DIR WHAT [COMMAND...]: 0 when the database in DIR has a user (WHAT: users) or an admin (admins), or has no damage by SQLite's
+# own check (whole). 78 when it hasn't for certain, also as there is no database, or it's broken; 1 for all that may pass (a
+# full disk, a lock, a fault of the disk, anything unknown). It says which. COMMAND: what python3 is run with
 counted() {
 	"${@:3}" python3 -I -c 'import os, sqlite3, sys
-p = sys.argv[1]
-if not os.path.exists(p): print("there is no database"); sys.exit(78)
-try: n = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=10).execute("SELECT count(*) FROM users" + (" WHERE is_admin" if sys.argv[2] == "admins" else "")).fetchone()[0]
-except sqlite3.Error as e: print("the database can\x27t be read: %s" % e); sys.exit(1 if "locked" in str(e) or "unable to open" in str(e) else 78)
-if not n: print("the database has no " + sys.argv[2][:-1]); sys.exit(78)' "$1/pocket-id.db" "$2"
+p, what = sys.argv[1:]
+ask = {"users": "SELECT count(*) FROM users", "admins": "SELECT count(*) FROM users WHERE is_admin", "whole": "PRAGMA integrity_check(1)"}[what]
+try: os.stat(p)
+except (FileNotFoundError, NotADirectoryError): print("there is no database"); sys.exit(78)
+except OSError as e: print("the database can\x27t be read: %s" % e.strerror); sys.exit(1)
+try: n = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=10).execute(ask).fetchone()[0]
+except sqlite3.Error as e:
+    print("the database can\x27t be read: %s" % e)
+    sys.exit(78 if any(t in str(e) for t in ("no such table", "not a database", "malformed")) else 1)
+if what == "whole":
+    if n != "ok": print("the database is damaged"); sys.exit(78)
+elif not n: print("the database has no " + what[:-1]); sys.exit(78)' "$1/pocket-id.db" "$2"
 }
 # Every start of Pocket ID comes through here, as its own user (before anything below: the settings are in the environment, and
 # a variable of this script would take the place of one). Whoever asks a Pocket ID without users first becomes its admin:
 # so one that would listen on its public port isn't started without any, however its database was lost. 78: not to be
-# tried again and again (the unit). On its socket (set_up) only root and its own user reach it
+# tried again and again (the unit); 1, when that can't be told now: it's tried again. On its socket (set_up) only root and its own user reach it
 if [[ "${1:-}" == run ]]; then
 	if [[ -z "${UNIX_SOCKET:-}" ]]; then
 		rc=0; why=$(counted "$DB_CONNECTION_STRING" users) || rc=$?
@@ -103,7 +113,8 @@ unit_text() {
 Description=Pocket ID, sign-in with passkeys (set up by vpn-sync)
 After=network-online.target
 Wants=network-online.target
-# (at once, so that what a restore or an update that was cut off left is settled, and it runs again)
+# (at once, so that what a restore or an update that was cut off left is settled, and it runs again. This is when it isn't
+# tried again; while it is, before systemd 254, only ExecStopPost below comes to it)
 OnFailure=$FAILED
 [Service]
 # (it says when it's ready: after a crash it waits 90 seconds first, to be sure that it's the only one)
@@ -114,6 +125,7 @@ WorkingDirectory=$VAR/data
 ExecStart=/bin/bash $LIB_DIR/addons/pocketid.sh run
 # (as root)
 ExecStartPost=-+/bin/bash $LIB_DIR/addons/pocketid.sh started
+ExecStopPost=-+/bin/bash $LIB_DIR/addons/pocketid.sh ended
 SyslogIdentifier=pocket-id
 Restart=on-failure
 RestartSec=5
@@ -248,54 +260,91 @@ settings_again() {
 # ---- what a restore or an update leaves when it is cut off (killed, or the power goes)
 # Both keep the data from before, and $UNTRIED says that Pocket ID hasn't been up yet with what took its place: its unit
 # takes that away as soon as it is (started). While it's there, nothing was written that isn't in the old data too: back to
-# that. Once it's gone, the old data is only old, and goes. In $UNTRIED: 1, or 0 when Pocket ID was stopped before
+# that. Once it's gone, the old data is only old, and goes, also when the new version stops working later: what people did
+# since is only in the new. In $UNTRIED: 1, or 0 when Pocket ID was stopped before; and "stopping" while a tool is about to
+# stop it. Every step here can be done again, and one that fails ends it, before anything is removed (by || return, as
+# set -e is off in a function whose failure is looked at)
 leftovers() { [[ -d "$UNDO" || -d "$VAR/data.old" || -d "$VAR/data.before" || -e "$BIN.vpnsync-old" ]]; }
 on_disk() { sync -f "$VAR" "$STATE" 2>/dev/null || sync; }          # (before a step that counts on what was written)
-forget_undo() { rm -rf /etc/vpn-sync/addons/pocketid/restored; [[ ! -d "$UNDO" ]] || mv "$UNDO" "$STATE/restored"; rm -rf /etc/vpn-sync/addons/pocketid/restored /var/lib/vpnsync-pocketid/data.old; }
+# hold 1|0: Pocket ID is stopped for a change. Whether it ran is noted first, so that it's started again (settle) also when
+# this is cut off as soon as it's stopped
+hold() { echo "$1 stopping" > "$UNTRIED" && on_disk && touch "$UNTRIED" && systemctl stop "$UNIT" && echo "$1" > "$UNTRIED" && on_disk; }
+# ran: it has to run again after what $UNTRIED is about: it ran before, and nobody stopped it since. (An empty one: the disk
+# was full)
+ran() {
+	local mark since when=InactiveEnterTimestamp more=0
+	stopped || return 0
+	[[ -e "$UNTRIED" ]] || return 1
+	mark=$(cat "$UNTRIED"); [[ "$mark" != 0* ]] || return 1
+	# (a stop that began right then was the tool's own)
+	[[ "$mark" != *stopping ]] || { when=ActiveExitTimestamp; more=2; }
+	since=$(systemctl show -p $when --value "$UNIT" 2>/dev/null || true)
+	[[ -z "$since" ]] || (( $(date -d "$since" +%s) <= $(stat -c %Y "$UNTRIED") + more ))
+}
+forget_undo() {
+	rm -rf /etc/vpn-sync/addons/pocketid/restored
+	[[ ! -d "$UNDO" ]] || mv "$UNDO" "$STATE/restored" || return 1
+	rm -rf /etc/vpn-sync/addons/pocketid/restored /var/lib/vpnsync-pocketid/data.old
+}
 # old_data data.old|data.before: Pocket ID is stopped, and has that data again. It may have been up with the new (and not have
 # answered): from here on it's on its way back all the same, also when this is cut off. The new data goes in one step, so
 # that Pocket ID never starts with half of it
 old_data() {
-	systemctl stop "$UNIT" 2>/dev/null || true
-	# (stopped by this, not by someone)
-	if [[ -e "$UNTRIED" ]]; then touch "$UNTRIED"; elif [[ -d "$VAR/$1" ]]; then echo 1 > "$UNTRIED"; fi
+	local was
+	was=$(cut -c1 "$UNTRIED" 2>/dev/null || true)
+	if [[ -z "$was" ]]; then was=1; [[ -e "$UNTRIED" || -d "$VAR/$1" ]] || ! stopped || was=0; fi
+	hold "$was" || systemctl stop "$UNIT" 2>/dev/null || true          # (a full disk can't keep it from going back)
 	[[ -d "$VAR/$1" ]] || return 0
+	if [[ -d "$VAR/data" ]]; then rm -rf /var/lib/vpnsync-pocketid/data.import.undone; mv "$VAR/data" "$VAR/data.import.undone" || return 1; fi
+	mv "$VAR/$1" "$VAR/data" || return 1
 	on_disk; rm -rf /var/lib/vpnsync-pocketid/data.import.undone
-	[[ ! -d "$VAR/data" ]] || mv "$VAR/data" "$VAR/data.import.undone"
-	mv "$VAR/$1" "$VAR/data"; rm -rf /var/lib/vpnsync-pocketid/data.import.undone
 }
-undo_restore() { # each step can be done again. (Links to the old files, not copies: a full disk can't stop it)
+undo_restore() { # (links to the old files, not copies: a full disk can't stop it)
 	local f
-	old_data data.old
+	old_data data.old || return 1
 	for f in key conf env; do
-		[[ "$UNDO/$f" -ef "$STATE/$f" ]] || { ln -f "$UNDO/$f" "$STATE/$f.new" && mv -f "$STATE/$f.new" "$STATE/$f"; }
+		[[ "$UNDO/$f" -ef "$STATE/$f" ]] || { ln -f "$UNDO/$f" "$STATE/$f.new" && mv -f "$STATE/$f.new" "$STATE/$f"; } || return 1
 	done
 	forget_undo
 }
 thaw() { old_data data.before; }
 settle() { # settle [gently]: gently leaves one alone that is starting right now
-	local again=0 since
-	rm -rf /var/lib/vpnsync-pocketid/data.new /var/lib/vpnsync-pocketid/data.import.* /etc/vpn-sync/addons/pocketid/restoring.new
+	settled "$@" || { fail "what was cut off isn't settled yet: a step of that failed. Nothing was removed ($VAR), and it's tried again"; return 1; }
+}
+settled() {
+	local again=0 d
+	# never without data: first what there is of it goes back, before anything is removed (cut off between two names)
+	if [[ ! -d "$VAR/data" ]]; then
+		for d in data.old data.before data.import.undone; do
+			[[ -d "$VAR/$d" ]] || continue
+			mv "$VAR/$d" "$VAR/data" || return 1
+			on_disk; break
+		done
+	fi
+	[[ ! -d "$VAR/data" ]] || rm -rf /var/lib/vpnsync-pocketid/data.new /var/lib/vpnsync-pocketid/data.import.*
+	rm -rf /etc/vpn-sync/addons/pocketid/restoring.new
 	rm -f "$STATE/key.new" "$STATE/conf.new" "$STATE/env.new"
-	leftovers || { rm -f "$UNTRIED"; return 0; }
+	if ! leftovers; then
+		# (cut off as soon as it was stopped)
+		if stopped && ran; then again=1; fi
+		rm -f "$UNTRIED"; [[ $again -eq 0 ]] || restart || true
+		return 0
+	fi
 	if [[ "${1:-}" == gently && -e "$UNTRIED" ]] && starting; then return 0; fi
 	! running || rm -f "$UNTRIED"
-	if [[ -e "$UNTRIED" ]]; then
-		# (stopped by someone since then, or before: it isn't started again)
-		again=$(cat "$UNTRIED")
-		if ! stopped; then again=1
-		elif since=$(systemctl show -p InactiveEnterTimestamp --value "$UNIT") && [[ -n "$since" ]] && (( $(date -d "$since" +%s) > $(stat -c %Y "$UNTRIED") )); then again=0; fi
-	elif ! stopped; then again=1; fi
+	# (stopped by someone since then, or before: it isn't started again, also when this is cut off too)
+	if ran; then again=1; elif [[ -e "$UNTRIED" ]]; then echo 0 > "$UNTRIED" || true; fi
 	if [[ -d "$UNDO" ]] && [[ -e "$UNTRIED" || ! -d "$VAR/data.old" || ! -d "$VAR/data" ]]; then
-		undo_restore
+		undo_restore || return 1
 		logger -t vpn-sync "Pocket ID: a restore was cut off; it has the data from before again" 2>/dev/null || true
 	elif [[ -e "$BIN.vpnsync-old" && -e "$UNTRIED" && ! "$BIN" -ef "$BIN.vpnsync-old" ]]; then
-		thaw; mv -f "$BIN.vpnsync-old" "$BIN"
+		thaw && mv -f "$BIN.vpnsync-old" "$BIN" || return 1
 		logger -t vpn-sync "Pocket ID: an update was cut off; it has the version and data from before again" 2>/dev/null || true
 	elif running; then again=0; fi
-	forget_undo; rm -f /opt/pocket-id/pocket-id.vpnsync-old; rm -rf /var/lib/vpnsync-pocketid/data.before
+	forget_undo || return 1
+	rm -f /opt/pocket-id/pocket-id.vpnsync-old; rm -rf /var/lib/vpnsync-pocketid/data.before
 	rm -f "$UNTRIED"
-	[[ "$again" != 1 ]] || restart || true
+	[[ $again -eq 0 ]] || restart || true
 }
 
 # ---- its admin
@@ -381,6 +430,8 @@ may) # (the ports as vpn-addon has them: tcp 8449 tcp 80)
 started) # (as root, each time it's up)
 	loaded > "$STATE/loaded" || true
 	rm -f "$UNTRIED"; on_disk ;;
+ended) # (as root, each time it ends, also as it was starting: with an older systemd, OnFailure doesn't come while it's tried again)
+	[[ "${SERVICE_RESULT:-success}" == success ]] || ! leftovers || systemctl start --no-block "$FAILED" 2>/dev/null || true ;;
 install)
 	require_root
 	port="${3:-$PORT}"; name=$(ddns_name)
@@ -429,7 +480,7 @@ info)
 renew)
 	require_root
 	addon_on "$ID" || exit 0
-	if leftovers; then take_lock 600; settle gently; drop_lock; fi
+	if leftovers || [[ -e "$UNTRIED" ]]; then take_lock 600; settle gently; drop_lock; fi
 	# the certificate first, outside the tools' lock, as vpn-sub does: Let's Encrypt can take minutes
 	exec 8>> "$STATE/.renew.lock"; flock -w 600 8 || { echo "another renewal is under way" >&2; exit 75; }
 	rc=0 old=$(get name) name=$(ddns_name)
@@ -481,17 +532,22 @@ save) # its own export (it can be made while it runs), and what that is encrypte
 	# either: its files, as nothing writes to them then
 	require_root
 	settle gently || true
-	d="$2/addons/$ID"; mkdir -p "$d"; log=$(mktemp); trap 'rm -f "${log:?}"' EXIT
+	d="$2/addons/$ID"; mkdir -p "$d"; log=$(mktemp); again=0
+	# (one that's held while its files are copied runs again, also when this is stopped; and if it's killed, from settle)
+	saved() { rm -f "${log:?}"; [[ $again -eq 0 ]] || { systemctl reset-failed "$UNIT" 2>/dev/null || true; systemctl start --no-block "$UNIT" || true; rm -f "$UNTRIED"; }; }
+	trap saved EXIT; trap 'exit 130' INT TERM HUP PIPE
+	# sound users|whole: what is here is fine by that; else it says why, and this ends
+	sound() { local rc=0 why; why=$(has "$VAR/data" "$1") || rc=$?; [[ $rc -eq 0 ]] || { echo "${why:-the database could not be read}" >&2; [[ $rc -eq 78 ]] || rc=1; exit $rc; }; }
 	# (first of all, there's someone in it: an export makes a new, empty database where there is none)
-	if ! why=$(has "$VAR/data" users); then echo "${why:-the database could not be read}" >&2; exit 1; fi
+	sound users
 	if ! ( umask 077; as_it export -p - > "$d/export.zip" 2> "$log" ) || [[ ! -s "$d/export.zip" ]]; then
 		tail -n 2 "$log" >&2; rm -f "${d:?}/export.zip"
-		! running && ! starting || exit 1
-		# (one that crashes again and again is held while they are copied)
-		again=0; stopped || { again=1; systemctl stop "$UNIT"; }
-		rc=0; ( umask 077; cd /; runuser -u "$U" -- tar -C "$VAR/data" --exclude=./cache --exclude='*.sock' -czf - . > "$d/files.tar.gz" ) || rc=1
-		[[ $again -eq 0 ]] || systemctl start --no-block "$UNIT" || true
-		[[ $rc -eq 0 ]] || exit 1
+		! running && ! starting && ! leftovers || exit 1
+		# (one that crashes again and again)
+		if ! stopped; then again=1; hold 1; fi
+		# (damage may be why it can't. These are the very files that are copied: nothing writes to them now)
+		sound whole
+		( umask 077; cd /; runuser -u "$U" -- tar -C "$VAR/data" --exclude=./cache --exclude='*.sock' -czf - . > "$d/files.tar.gz" ) || exit 1
 	fi
 	install -m 600 "$STATE/key" "$STATE/conf" "$d/" ;;
 restore) # over the one that's here, which comes back when it doesn't answer with that
@@ -500,6 +556,7 @@ restore) # over the one that's here, which comes back when it doesn't answer wit
 	val() { sed -n "s/^$1=//p" "$src/conf"; }
 	[[ "$(cat "$src/key")" =~ ^[A-Za-z0-9+/=]{16,100}$ && "$(val admin)" =~ ^[0-9a-f-]{36}$ && "$(val name)" =~ $HOST_RE ]] || { echo "the backup's settings for it can't be read" >&2; exit 1; }
 	settle
+	[[ -d "$VAR/data" ]] || data_dir          # (its data was lost: that's what this is for)
 	# into a folder of its own, while the one that's here runs on: it takes that one's place when there's an admin in it
 	new=$(mktemp -d "$VAR/data.import.XXXXXX"); chown "$U:$U" "$new"
 	trap 'rm -rf /var/lib/vpnsync-pocketid/data.import.*' EXIT; trap 'exit 130' INT TERM HUP PIPE
@@ -526,13 +583,19 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|gz") as t:
 	install -d -m 700 "$UNDO.new"; for f in key conf env; do ln "$STATE/$f" "$UNDO.new/"; done
 	on_disk; mv "$UNDO.new" "$UNDO"
 	back() {
-		trap '' INT TERM HUP PIPE; trap - EXIT; set +e
-		undo_restore; rm -f "$UNTRIED"; rm -rf /var/lib/vpnsync-pocketid/data.import.*
-		[[ $was -eq 0 ]] || restart || echo "! Pocket ID doesn't run as it was either: journalctl -u $UNIT" >&2
-		exit 1
+		local rc=1; trap '' INT TERM HUP PIPE; trap - EXIT; set +e
+		if undo_restore; then
+			rm -f "$UNTRIED"; rm -rf /var/lib/vpnsync-pocketid/data.import.*
+			[[ $was -eq 0 ]] || restart || echo "! Pocket ID doesn't run as it was either: journalctl -u $UNIT" >&2
+		else
+			# (not started with what is there now: it would pass for the one to keep)
+			rc=70; echo "what was here isn't back yet either, as a step of that failed. Its data is in $VAR, and that is tried again" >&2
+			systemctl start --no-block "$FAILED" 2>/dev/null
+		fi
+		exit $rc
 	}
 	trap back EXIT
-	systemctl stop "$UNIT"; echo $was > "$UNTRIED"; on_disk
+	hold $was
 	mv "$VAR/data" "$VAR/data.old"; mv "$new" "$VAR/data"
 	install -m 600 "$src/key" "$STATE/key.new"; mv "$STATE/key.new" "$STATE/key"
 	# (since when it has its name: as the backup says, or it never had another)
@@ -543,24 +606,24 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|gz") as t:
 	write_env; on_disk
 	restart && answers || { journalctl -u "$UNIT" -n 5 --no-pager >&2 || true; exit 1; }
 	trap - EXIT; trap '' INT TERM HUP PIPE
-	forget_undo; rm -f "$UNTRIED" "$STATE/links"
+	forget_undo || true; rm -f "$UNTRIED" "$STATE/links"
 	[[ "$(val name)" == "$(get name)" ]] || echo "its passkeys were made for $(val name) and don't work on $(get name): everyone needs a new one" ;;
 settle)
 	require_root
-	settle ;;
+	settle "${2:-}" ;;
 failed)
 	require_root
 	addon_on "$ID" && leftovers || exit 0
 	take_lock 600; settle gently ;;
 freeze) # (a newer version changes the database as it starts, and there's no way back but the copy. Stopped, so that it's whole)
 	require_root
+	[[ -d "$VAR/data" ]] || { echo "Pocket ID's data isn't there" >&2; exit 1; }
 	rm -rf /var/lib/vpnsync-pocketid/data.before /var/lib/vpnsync-pocketid/data.new
 	need=$(du -sk "$VAR/data" | cut -f1) have=$(df -Pk "$VAR" | awk 'NR==2 { print $4 }')
 	(( have > need * 2 + 20480 )) || { echo "there's too little free disk for a copy of Pocket ID's data" >&2; exit 1; }
 	was=0; ! running || was=1
 	tried=1; ! stopped || tried=0
-	systemctl stop "$UNIT"
-	if ! cp -a "$VAR/data" "$VAR/data.new" || ! on_disk || ! mv "$VAR/data.new" "$VAR/data.before" || ! echo $tried > "$UNTRIED" || ! on_disk; then
+	if ! hold $tried || ! cp -a "$VAR/data" "$VAR/data.new" || ! on_disk || ! mv "$VAR/data.new" "$VAR/data.before" || ! on_disk; then
 		rm -rf /var/lib/vpnsync-pocketid/data.new; [[ $was -eq 0 ]] || restart || true; exit 1
 	fi ;;
 thaw)

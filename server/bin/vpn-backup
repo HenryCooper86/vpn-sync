@@ -67,6 +67,7 @@ present() {
 
 # ---------------------------------------------------------------- create
 
+uncopied=0          # (what Pocket ID's save ended with: 78 when there's nothing of it that could be lost)
 # collect DIR: the backup's files. The caller holds both locks.
 PART_RE='^[A-Za-z0-9_@+=,.-]{1,120}$'          # what a name in a backup can be (unpack)
 fits() { # fits PATH: it can be in a backup; says so when not
@@ -129,7 +130,10 @@ collect() {
 	if addon_on pocketid && [[ "$(addon_get pocketid SOURCE)" == catalog ]]; then
 		# (one that's broken doesn't keep the VPNs from being backed up, or anything from being restored: that needs a copy
 		# of what's here too. The manifest says that it's left out)
-		if ! bash "$ADDON_LIB/pocketid.sh" save "$d"; then
+		uncopied=0; bash "$ADDON_LIB/pocketid.sh" save "$d" || uncopied=$?
+		if [[ $uncopied -eq 0 ]]; then
+			[[ ! -f "$d/addons/pocketid/files.tar.gz" ]] || echo "! Pocket ID isn't running and couldn't export its data (journalctl -u vpnsync-pocketid): the backup has its files as they are" >&2
+		else
 			rm -rf "${d:?}/addons/pocketid"
 			echo "! not in the backup: Pocket ID, because its data can't be read (journalctl -u vpnsync-pocketid). Everything else is in it" >&2
 		fi
@@ -669,7 +673,11 @@ d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", "")
 			# (one that was here already, on another name: on the new one first)
 			if addon_on pocketid && [[ "$(pocketid_name)" != "$(ddns_name)" ]]; then bash "$ADDON_LIB/pocketid.sh" renew >/dev/null 2>&1 </dev/null || true; fi
 			if ! addon_on pocketid; then echo "! Pocket ID wasn't restored: it couldn't be installed here${out:+ (${out#vpn-addon: })}. Install it (vpn-sync addon) and restore this backup again"
-			elif out=$(take_lock 120; bash "$ADDON_LIB/pocketid.sh" restore "$work/b/addons/pocketid" 2>&1 </dev/null); then echo "Pocket ID: restored, on $(pocketid_name)"; [[ -z "$out" ]] || echo "! Pocket ID: $out"
+			# (what people did there since that backup would be gone for good. One that's broken isn't kept for that)
+			elif [[ $uncopied -ne 0 ]] && { [[ $uncopied -ne 78 ]] || systemctl is-active --quiet vpnsync-pocketid.service; }; then
+				echo "! Pocket ID wasn't restored: the one that's here couldn't be copied first, and what's in it would be lost. It's here as it was; restore this backup again later"
+			elif out=$(take_lock 120; bash "$ADDON_LIB/pocketid.sh" restore "$work/b/addons/pocketid" 2>&1 </dev/null) || { n=$?; false; }; then echo "Pocket ID: restored, on $(pocketid_name)"; [[ -z "$out" ]] || echo "! Pocket ID: $out"
+			elif [[ $n -eq 70 ]]; then echo "! Pocket ID wasn't restored: ${out##*$'\n'}"
 			else echo "! Pocket ID wasn't restored: ${out##*$'\n'}. It's here as it was; restore this backup again later"; fi
 		fi
 	fi
