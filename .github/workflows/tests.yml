@@ -207,6 +207,8 @@ jobs:
         run: tests/test_ios.sh
       - name: The release signing script, with stand-ins for GitHub (nothing is signed for real)
         run: tests/test_sign_release.sh
+      - name: Apple's notarization, with stand-ins for Apple (nothing is signed or sent)
+        run: tests/test_notarize.sh
       - name: The Mac app's sources, also with the oldest Xcode 26 here
         run: |
           tests/test_mac_sources.sh
@@ -225,11 +227,12 @@ jobs:
       - name: The Mac app, for Apple silicon and Intel (nothing is installed)
         run: app/build.sh --no-install --out "$RUNNER_TEMP/out" && lipo -archs "$RUNNER_TEMP/out/VPN Sync.app/Contents/Helpers/vpn-sync-home"
       # Switched off until there is an Apple account that can sign it (VPNSYNC_TUNNEL): in no app people get. The one just built
-      # must have no trace of it. Then it's put into that one, unsigned, instead of building the whole app a second time.
+      # must have no trace of it (10ThisDeviceC: our class, as Swift writes it into a program; other names have ThisDevice in
+      # them too). Then it's put into that one, unsigned, instead of building the whole app a second time.
       - name: What connects the Mac by itself (switched off, only compiled and tested)
         run: |
           app="$RUNNER_TEMP/out/VPN Sync.app"
-          [ ! -e "$app/Contents/Library" ] && ! grep -rqiE 'NETunnelProvider|TunnelEngine|systemextension|ThisMacCard|LinkKeychain' "$app/Contents" || { echo "::error::the app people get has something of the tunnel in it"; exit 1; }
+          [ ! -e "$app/Contents/Library" ] && ! grep -rqiE 'NETunnelProvider|TunnelEngine|systemextension|ThisMacCard|LinkKeychain|ProfileKeeper|MacTunnelInstaller|10ThisDeviceC' "$app/Contents" || { echo "::error::the app people get has something of the tunnel in it"; exit 1; }
           VPNSYNC_TUNNEL=1 tests/test_mac_sources.sh
           app/build-tunnel.sh "$app" && app/build-tunnel.sh --sign "$app" - && codesign --verify --deep --strict "$app"
           tests/test_tunnel.sh "$app"
