@@ -242,12 +242,15 @@ enable)
 	# (it's how the file server gets its certificate)
 	v=$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}'); v=${v%%[!0-9]*}
 	[[ -z "$v" ]] || (( v >= 247 )) || die "this needs systemd 247 or newer, and the server has $v (RHEL 8 and Ubuntu 20.04 are too old)"
+	# (Pocket ID's renewal may be using TCP 80 right now: that is waited for here, while other changes to the server go on.
+	# Then taken for good, under the tools' lock)
+	on || { lego_lock || exit 75; lego_unlock; }
 	take_lock
 	on && { echo "already on"; exit 0; }
 	if addon_on adguard && [[ "$(cat "$ADDON_DIR/adguard/web-port" 2>/dev/null)" == 80 ]]; then
 		die "AdGuard Home's panel has TCP 80, which the certificate checks need: remove AdGuard Home and install it again after this (its panel then uses 3001)"
 	fi
-	lego_lock || exit 75          # (Pocket ID's renewal may be using TCP 80 right now)
+	lego_lock 20 || exit 75
 	for p in 80 "$port"; do
 		owner=$(port_owner tcp "$p")
 		# (Pocket ID has TCP 80 for the same checks, and leaves them to this from now on)
@@ -454,12 +457,14 @@ renew)
 	# the certificate first, outside the lock: Let's Encrypt can take minutes (TCP 80 closed), and every
 	# other change to the server would wait for it. One renewal at a time, by a lock of its own.
 	exec 8> "$ST/.renew.lock"; flock -w 600 8 || { echo "another renewal is under way" >&2; exit 75; }
-	rc=0 now=$(profile_host) old=$(get ip) got=""
+	rc=0 now=$(profile_host) old=$(get ip) got="" lego=0
 	moved=$([[ ( "$now" =~ ^[0-9.]+$ || "$now" =~ $HOST_RE ) && "$now" != "$old" ]] && echo 1 || true)
 	if [[ -n "$moved" ]]; then      # new address (IP, or dynamic DNS on or off): a new certificate, same tokens
-		lego_run "$ST" "$now" 8>&- && [[ -s "$(cert "$now")" ]] && got=1
-	elif (( $(ends) - $(date +%s) < $(due) )) && ! lego_run "$ST" "$old" 8>&-; then
-		fail "the certificate wasn't renewed; $([[ $(ends) == 0 ]] && echo "there's none" || date -d "@$(ends)" '+it ends %F %H:%M')"; rc=1
+		lego_run "$ST" "$now" 8>&- || lego=$?
+		if [[ $lego -eq 0 && -s "$(cert "$now")" ]]; then got=1; fi
+	elif (( $(ends) - $(date +%s) < $(due) )); then
+		lego_run "$ST" "$old" 8>&- || lego=$?
+		[[ $lego -eq 0 ]] || { fail "the certificate wasn't renewed$([[ $lego -ne 75 ]] || echo " (another renewal is under way)"); $([[ $(ends) == 0 ]] && echo "there's none" || date -d "@$(ends)" '+it ends %F %H:%M')"; rc=1; }
 	fi
 	exec 8>&-         # (before the global lock: a tool holding that may be waiting in bring_up for this one)
 	take_lock 600
@@ -469,7 +474,7 @@ renew)
 		# DNS was turned on or off meanwhile)
 		if [[ "$(profile_host)" != "$now" ]]; then rc=1
 		elif [[ -n "$got" ]]; then sed -i "s/^ip=.*/ip=$now/" "$ST/conf"; unit "$now"
-		else fail "no certificate for this server's new address $now yet (is TCP 80 open?)"; rc=1; fi
+		else fail "no certificate for this server's new address $now yet ($([[ $lego -eq 75 ]] && echo "another renewal is under way" || echo "is TCP 80 open?"))"; rc=1; fi
 	fi
 	render
 	bring_up || { fail "the file server didn't start"; rc=1; }

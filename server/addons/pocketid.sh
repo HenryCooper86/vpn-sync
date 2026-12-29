@@ -185,7 +185,7 @@ data_dir() { install -d -m 700 -o "$U" -g "$U" "$VAR/data"; }
 
 # ---- the certificate
 subs_have() { sub_on && [[ "$(sub_get ip)" == "$1" && -s "$(cert_of "$SUB_DIR" "$1")" ]]; }      # the subscriptions have one for that name
-get_cert() { # get_cert NAME: there is one for it, and not about to end (the subscriptions renew theirs themselves)
+get_cert() { # get_cert NAME: there is one for it, and not about to end (the subscriptions renew theirs themselves). 75: another renewal
 	local c left
 	! subs_have "$1" || return 0
 	c=$(cert_of "$STATE" "$1")
@@ -391,7 +391,9 @@ install)
 	install -d -m 750 -g "$U" "$VAR"; data_dir
 	# (its own port stays closed until it has its admin)
 	sub_on || fw_open "$ID" "tcp 80" || echo "! couldn't open TCP 80 in this server's firewall" >&2
-	get_cert "$name" && put_cert "$name" || { echo "Let's Encrypt didn't give a certificate for $name (is TCP 80 open?)" >&2; exit 1; }
+	rc=0; get_cert "$name" || rc=$?
+	[[ $rc -ne 75 ]] || exit 1          # (the reason is said: another renewal)
+	[[ $rc -eq 0 ]] && put_cert "$name" || { echo "Let's Encrypt didn't give a certificate for $name (is TCP 80 open?)" >&2; exit 1; }
 	( umask 077; openssl rand -base64 32 > "$STATE/key" )
 	set_up
 	restart && answers || { journalctl -u "$UNIT" -n 5 --no-pager >&2 || true; echo "Pocket ID didn't start" >&2; exit 1; }
@@ -425,9 +427,11 @@ renew)
 	rc=0 old=$(get name) name=$(ddns_name)
 	# (dynamic DNS off: it keeps the name it has, which its passkeys belong to, for as long as that leads here)
 	[[ -n "$name" ]] || name=$old
-	if ! get_cert "$name" 8>&-; then
-		if [[ "$name" == "$old" ]]; then fail "the certificate wasn't renewed; it ends $(date -d "@$(cert_ends "$VAR/tls/cert.pem")" '+%F %H:%M')"
-		else fail "no certificate for its new name $name yet (is TCP 80 open?)"; fi
+	get_cert "$name" 8>&- || rc=$?
+	if [[ $rc -ne 0 ]]; then
+		why=""; [[ $rc -ne 75 ]] || why="another renewal is under way"
+		if [[ "$name" == "$old" ]]; then fail "the certificate wasn't renewed${why:+ ($why)}; it ends $(date -d "@$(cert_ends "$VAR/tls/cert.pem")" '+%F %H:%M')"
+		else fail "no certificate for its new name $name yet (${why:-is TCP 80 open?})"; fi
 		rc=1
 	fi
 	exec 8>&-

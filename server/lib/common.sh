@@ -457,12 +457,13 @@ lego_get() { # lego_get DIR: the program, when it isn't here
 }
 # lego_lock: one of them at a time, as each needs TCP 80 for the checks (the subscriptions can be for the IP while Pocket ID
 # has a name). It waits three minutes at most: a check takes seconds, and the subscriptions' renewal may take five minutes
-# in all. A lego that's left behind by a tool that was killed keeps it. Taken after the tools' lock, never before it
-LEGO_LOCK=${LEGO_LOCK:-/run/vpn-sync-lego.lock} LEGO_LOCKED=""
-lego_lock() {
+# in all. A lego that's left behind by a tool that was killed keeps it. Taken after the tools' lock, never before it. It says
+# why when it can't be had, and lego_run then ends with 75: that isn't Let's Encrypt's answer
+LEGO_LOCK=${LEGO_LOCK:-/run/vpn-sync-lego.lock} LEGO_WAIT=${LEGO_WAIT:-180} LEGO_LOCKED=""
+lego_lock() { # lego_lock [SECONDS TO WAIT]
 	[[ -z "$LEGO_LOCKED" ]] || return 0
 	exec 6>> "$LEGO_LOCK"
-	flock -w 180 6 || { exec 6>&-; echo "another renewal is under way" >&2; return 75; }
+	flock -w "${1:-$LEGO_WAIT}" 6 || { exec 6>&-; echo "another renewal is under way; try again in a few minutes" >&2; return 75; }
 	LEGO_LOCKED=1
 }
 lego_unlock() { exec 6>&-; LEGO_LOCKED=""; }
