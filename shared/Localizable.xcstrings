@@ -5440,6 +5440,26 @@
         }
       }
     },
+    "Another VPN app took over, it was turned off in System Settings, or the Mac ended the connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用接管了连接，或在“系统设置”中被关闭，或者 Mac 结束了连接。"
+          }
+        }
+      }
+    },
+    "Another VPN app took over, it was turned off in Settings, or iOS ended the connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用接管了连接，或在“设置”中被关闭，或者 iOS 结束了连接。"
+          }
+        }
+      }
+    },
     "Another address than your servers'": {
       "localizations": {
         "zh-Hans": {
@@ -6624,6 +6644,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "检查新版本"
+          }
+        }
+      }
+    },
+    "Check that VPN Sync is allowed in System Settings, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查系统设置中是否已允许 VPN Sync，然后重试。"
           }
         }
       }
@@ -8390,6 +8420,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "同时使用的设备…"
+          }
+        }
+      }
+    },
+    "Disconnect also stops it connecting by itself, until you press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按“断开连接”后它也不会再自动连接，直到你按“连接”。"
           }
         }
       }
@@ -10730,6 +10770,16 @@
         }
       }
     },
+    "If the part that connects stops unexpectedly, the block ends too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果负责连接的部分意外停止，阻止也随之失效。"
+          }
+        }
+      }
+    },
     "If you didn't share it, replace its keys. Otherwise give each device its own profile.": {
       "localizations": {
         "zh-Hans": {
@@ -11576,12 +11626,52 @@
         }
       }
     },
+    "It couldn't be disconnected. Turn VPN Sync off in the VPN settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法断开连接。请在 VPN 设置中关闭 VPN Sync。"
+          }
+        }
+      }
+    },
     "It covers the app, and encrypts nothing: the vpn-sync command and the files in ~/.config/vpn-sync aren't behind it.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "它只保护这个应用，并不加密任何东西：vpn-sync 命令和 ~/.config/vpn-sync 中的文件不受它保护。"
+          }
+        }
+      }
+    },
+    "It didn't connect just now. The system keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚才没有连上。系统会继续尝试。"
+          }
+        }
+      }
+    },
+    "It's connected, but what you chose about connecting by itself couldn't be saved. Disconnect, then connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接，但你对自动连接的选择没能保存。请断开连接，然后重新连接。"
+          }
+        }
+      }
+    },
+    "It didn't connect just now. On a Wi-Fi you trust it stays off; elsewhere the system keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚才没有连上。在你信任的 Wi-Fi 上它保持关闭；在其他网络上系统会继续尝试。"
           }
         }
       }
@@ -13788,6 +13878,16 @@
         }
       }
     },
+    "Move VPN Sync to the Applications folder, open it from there, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请把 VPN Sync 移到“应用程序”文件夹，从那里打开，然后按“连接”。"
+          }
+        }
+      }
+    },
     "Move or Restore Server…": {
       "localizations": {
         "zh-Hans": {
@@ -15168,6 +15268,16 @@
         }
       }
     },
+    "Nothing leaves this iPhone outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你断开连接之前，这台 iPhone 不会有任何流量绕过 VPN。"
+          }
+        }
+      }
+    },
     "Nothing newer to install.": {
       "localizations": {
         "zh-Hans": {
@@ -16028,6 +16138,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开设置…"
+          }
+        }
+      }
+    },
+    "Open System Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开系统设置"
           }
         }
       }
@@ -19017,6 +19137,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "要重启服务器 %@ 吗？"
+          }
+        }
+      }
+    },
+    "Restart this Mac, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重启这台 Mac，然后按“连接”。"
           }
         }
       }
@@ -22279,6 +22409,16 @@
         }
       }
     },
+    "The block couldn't be put back: until you connect, this iPhone can use the internet outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法恢复阻止：在你连接之前，这台 iPhone 可以不经 VPN 上网。"
+          }
+        }
+      }
+    },
     "The block is off now: until you connect, this computer can use the internet outside the VPN.": {
       "localizations": {
         "zh-Hans": {
@@ -22525,6 +22665,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个 VPN Sync 副本不带负责连接的组件。请用 .deb、.rpm 或 .tar.gz 安装 VPN Sync。"
+          }
+        }
+      }
+    },
+    "This copy of VPN Sync has no part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这份 VPN Sync 里没有负责连接的部分。"
+          }
+        }
+      }
+    },
+    "This iPhone can't use this profile. Get its profile again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 无法使用此配置文件。请重新获取它的配置文件。"
           }
         }
       }
@@ -27082,6 +27242,16 @@
         }
       }
     },
+    "VPN Sync connects on mobile data.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 在使用蜂窝数据时连接。"
+          }
+        }
+      }
+    },
     "VPN Sync couldn't save what it needs on this computer. Is the disk full?": {
       "localizations": {
         "zh-Hans": {
@@ -27278,12 +27448,32 @@
         }
       }
     },
+    "VPN Sync's block is still on this phone, and no profile here goes with it: nothing leaves outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 的阻止在这台手机上仍然有效，但这里没有与之对应的配置文件：在你断开连接之前，任何流量都不能绕过 VPN。"
+          }
+        }
+      }
+    },
     "VPN Sync's connection is still on this computer, and no profile here goes with it.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "这台电脑上仍有 VPN Sync 的连接，但这里没有对应的配置。"
+          }
+        }
+      }
+    },
+    "VPN Sync's connection is still on this phone, and no profile here goes with it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 的连接在这台手机上仍然存在，但这里没有与之对应的配置文件。"
           }
         }
       }
@@ -27812,6 +28002,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 中哪台服务器最快"
+          }
+        }
+      }
+    },
+    "While you're connected, nothing leaves this Mac outside the VPN, except what Apple still lets past: getting an address from the network, public Wi-Fi sign-in pages, Apple's push notifications and your other Apple devices paired with this Mac. Printers and other devices at home can't be reached.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接期间，这台 Mac 的任何流量都不会绕过 VPN，但 Apple 仍放行以下几类：向网络获取地址、公共 Wi-Fi 的登录页面、Apple 的推送通知，以及与这台 Mac 配对的其他 Apple 设备。家里的打印机和其他设备将无法访问。"
+          }
+        }
+      }
+    },
+    "While you're connected, nothing leaves this iPhone outside the VPN, except what Apple still lets past: getting an address from the network, public Wi-Fi sign-in pages, Apple's push notifications, your carrier's calls and messages, and an Apple Watch. Printers and other devices at home can't be reached.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接期间，这台 iPhone 的任何流量都不会绕过 VPN，但 Apple 仍放行以下几类：向网络获取地址、公共 Wi-Fi 的登录页面、Apple 的推送通知、运营商的通话和信息，以及 Apple Watch。家里的打印机和其他设备将无法访问。"
           }
         }
       }
@@ -29384,6 +29594,16 @@
         }
       }
     },
+    "macOS asks you to allow the part that connects. Allow VPN Sync in System Settings, then press Connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 需要你允许负责连接的部分运行。请在系统设置中允许 VPN Sync，然后再按一次“连接”。"
+          }
+        }
+      }
+    },
     "memory is %lld%% used": {
       "localizations": {
         "zh-Hans": {
@@ -30543,6 +30763,16 @@
         }
       }
     },
+    "“Block the internet without the VPN” stays on: this iPhone will have no internet until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“未连接 VPN 时阻止上网”保持开启：在你断开连接之前，这台 iPhone 将无法上网。"
+          }
+        }
+      }
+    },
     "“From” is the device's own address and port as the server sees it; behind a router or mobile network that's the router's.": {
       "localizations": {
         "zh-Hans": {
@@ -31679,6 +31909,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "改回一台服务器？"
+          }
+        }
+      }
+    },
+    "The profile the system keeps couldn't be removed. VPN Sync tries again the next time you open it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统保留的配置无法删除。下次打开 VPN Sync 时会再次尝试。"
           }
         }
       }

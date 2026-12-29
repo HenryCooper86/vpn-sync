@@ -27,7 +27,10 @@ your own servers. There are three kinds of machines:
   also connect with it: the app fetches its own WireGuard profile over SSH and brings the tunnel up with WireGuard's
   library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)). A Linux computer that has the app can too, with
   the kernel's WireGuard ([below](#what-runs-as-root-on-a-linux-computer)), and a Windows computer, with WireGuard's driver
-  ([below](#what-runs-as-system-on-a-windows-computer)).
+  ([below](#what-runs-as-system-on-a-windows-computer)). The Mac and iPhone apps don't yet: what would connect them
+  (WireGuardKit in a Network Extension, `apple/`) is built only with `VPNSYNC_TUNNEL`, is in no download, and has been
+  compiled but never run, because signing it needs a paid Apple account
+  ([the steps for then](apple-release.md#the-day-you-have-the-account-the-vpn-on-this-mac-and-iphone)).
 
 ```mermaid
 flowchart LR
@@ -65,6 +68,7 @@ iPhone app and the Android/desktop app can all do the same things and agree on w
 | `app/` | The Mac app: a window and a menu bar panel. It runs the `vpn-sync` command for everything it does | SwiftUI |
 | `ios/` | The iPhone and iPad app, with its own SSH client (`ios/VPNSyncPhone/SSH/`, on swift-nio-ssh) | SwiftUI |
 | `shared/` | Swift used by the Mac app, the iPhone app and the demo: parsers for what the server tools print, cloud provider APIs, the sealed export file, the English and Chinese strings | Swift |
+| `apple/` | What would connect the Mac and the iPhone, compiled only with `VPNSYNC_TUNNEL` and never run: WireGuard's Apple library (`WireGuardKit/`), the tunnel extension (`Tunnel/`, `Mac/`, `Phone/`), what the app tells the system (`Engine/`) and what app and extension share (`Link/`) | Swift, C, Go |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app, one codebase (`shared/`, `androidApp/`, `desktopApp/`, `tvApp/`), with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
 | `wintunnel/` | The Windows service that connects the Windows app's computer, on WireGuard's own tunnel code and signed driver | Go |
 | `homegate/` | The program that lets this Mac be the one at home for Reach Home | Go |

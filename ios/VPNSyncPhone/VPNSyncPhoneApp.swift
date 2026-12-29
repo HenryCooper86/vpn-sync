@@ -49,6 +49,9 @@ struct VPNSyncPhoneApp: App {
                     }
                 }
                 .task { debugImport(); store.serversChanged() }
+                #if VPNSYNC_TUNNEL
+                .task { ThisDevice.begin(session) }
+                #endif
                 .task { await debugLater() }
         }
     }

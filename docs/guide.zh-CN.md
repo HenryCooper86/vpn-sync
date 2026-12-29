@@ -2,7 +2,7 @@
 
 # VPN Sync 指南
 
-[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [Hetzner、DigitalOcean、Vultr](#hetznerdigitalocean-和-vultr) · [在 Android 手机上使用 VPN](#在-android-手机上使用-vpn) · [在 Linux 电脑上使用 VPN](#在-linux-电脑上使用-vpn) · [在 Windows 电脑上使用 VPN](#在-windows-电脑上使用-vpn) · [iPhone 和 iPad](#iphone-和-ipad) · [设置](#设置) · [命令行](#命令行) · [三种用法](#三种用法) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
+[查看](#查看) · [控制](#控制) · [配置文件](#配置文件与-ip-变化) · [被封锁的网络](#被封锁的网络) · [附加组件](#附加组件) · [订阅](#订阅) · [备份](#备份与迁移) · [Lightsail](#aws-lightsail) · [Hetzner、DigitalOcean、Vultr](#hetznerdigitalocean-和-vultr) · [在 Android 手机上使用 VPN](#在-android-手机上使用-vpn) · [在 Linux 电脑上使用 VPN](#在-linux-电脑上使用-vpn) · [在 Windows 电脑上使用 VPN](#在-windows-电脑上使用-vpn) · [在 Mac 和 iPhone 上使用 VPN](#在-mac-和-iphone-上使用-vpn) · [iPhone 和 iPad](#iphone-和-ipad) · [设置](#设置) · [命令行](#命令行) · [三种用法](#三种用法) · [工作原理](#工作原理) · [隐私](#隐私与安全) · [限制](#需要知道的限制)
 
 ## 查看
 
@@ -379,7 +379,7 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 ## 在 Android 手机上使用 VPN
 
-Android 应用可以用 WireGuard 让它所在的手机连接 VPN，不需要其他应用。（Linux 应用[同样可以](#在-linux-电脑上使用-vpn)让它所在的电脑连接，[Windows 应用](#在-windows-电脑上使用-vpn)也可以。iPhone 和 iPad、Mac 上，设备仍用[专门的应用](https://vpnsync.bionicloud.net/apps/)连接。）
+Android 应用可以用 WireGuard 让它所在的手机连接 VPN，不需要其他应用。（Linux 应用[同样可以](#在-linux-电脑上使用-vpn)让它所在的电脑连接，[Windows 应用](#在-windows-电脑上使用-vpn)也可以。iPhone 和 iPad、Mac 上，设备仍用[专门的应用](https://vpnsync.bionicloud.net/apps/)连接，[原因](#在-mac-和-iphone-上使用-vpn)。）
 
 - **设置：** 在首屏点按**在这台手机上使用 VPN → 配置…**。选择这台手机是服务器上的哪台设备，或者**新建设备…**。它的 WireGuard 配置通过 SSH 获取并保存在手机上。服务器不止一台时，在卡片打开的**这台手机**里选择连接到哪一台，或用**检测最佳服务器**。
 - **连接**和**断开**在卡片上。Android 会询问一次是否允许 VPN Sync 作为 VPN。连接期间，通知会显示连接状态并带有**断开**，也可以把 **VPN Sync** 开关加到 Android 的快捷设置里。关闭应用后连接仍然保持。**没有应答**表示服务器没有回应：进入 VPN 的流量不会从别处出去，所以在它回应或你断开之前，这些应用无法上网。服务器更换了密钥时，用**重新获取配置**。
@@ -456,6 +456,14 @@ Windows 应用可以用 WireGuard 让它所在的电脑连接 VPN，不需要其
 - **只支持 WireGuard**，和[手机上](#在-android-手机上使用-vpn)一样；也请给这台电脑单独建一台设备：同一个配置同时用在两台设备上，两台都会掉线。
 - **Windows 上没有的：** 离开受信任的 Wi-Fi 时自动连接，以及选择哪些应用使用 VPN。
 - **试过的和没试过的：** 只在 GitHub 的 Windows Server 机器（windows-2025）上试过，测试服务器在同一台机器上：安装、连接、阻止、第二个账户、移除，以及删掉应用。重启在那里只是模拟的。从未在真正的个人电脑上试过。没有试过的：Windows 的权限询问、真正的重启、把账户文件夹放在别处的办公电脑、睡眠、Windows 10 和 11、ARM 电脑（组件为它构建了，从未运行过）、杀毒软件、远处的真实服务器、同时运行另一个 VPN，以及 Windows 的快速启动（即使关着**这台电脑启动时自动连接**，它也可能在**关机**后让连接恢复）。
+
+## 在 Mac 和 iPhone 上使用 VPN
+
+**Mac 和 iPhone 应用现在还不能连接自己所在的设备。** 要连接它，仍像以前一样：用免费的 WireGuard 应用和这台设备的配置文件，或者用 **自动连接…** 链接（见[订阅](#订阅)）。
+
+已经准备好的部分：Mac 上的**在这台电脑上使用 VPN**，iPhone 和 iPad 上的**这台手机**，和其他平台的一样（WireGuard、配置、阻止上网、设备启动时连接、离开受信任的 Wi-Fi 时连接，后两项用系统自己的按需连接规则）。它在所有构建和下载版本里都是关闭的。只编译过、用假的部件测试过，**从来没有运行过**：在任何 Mac 或 iPhone 上一次都没有连接过。
+
+还缺什么：付费的 Apple 开发者账号，因为免费的 Apple ID 无法给应用里负责连接的部分（Network Extension）签名。有了账号之后按 [Apple 的商店和公证](apple-release.zh-CN.md#有了账号的那一天这台-mac-和-iphone-上的-vpn)里的步骤做。App Store 只接受组织提交的 VPN 应用，所以个人账号只能用于 Mac 版的下载和你自己的 iPhone。
 
 ## iPhone 和 iPad
 
@@ -688,6 +696,7 @@ cd vpn-sync
 | 让手上这部 Android 手机自己连接 VPN | Mac 上没有：在 Android 应用里，**在这台手机上使用 VPN** | | |
 | 让这台 Linux 电脑自己连接 VPN | Mac 上没有：在 Linux 应用里，**在这台电脑上使用 VPN** | | |
 | 让这台 Windows 电脑自己连接 VPN | Mac 上没有：在 Windows 应用里，**在这台电脑上使用 VPN** | | |
+| 让这台 Mac 或 iPhone 自己连接 VPN | 还不行（[原因](#在-mac-和-iphone-上使用-vpn)）：用 WireGuard 应用 | | |
 | AmneziaWG 更强的伪装 | **工具 → 更强的伪装…** | *服务器* → 伪装 | `vpn-sync disguise` |
 | 设备上哪些网站使用 VPN | 设备的 **…** 菜单 → **选择网站…** | *服务器* → 订阅 | `sub sites` |
 | 安全审计、安全加固 | **工具 → 隐私与防护… → 安全** | *服务器* → 安全检查… | `vpn-sync audit`、`audit --harden` |

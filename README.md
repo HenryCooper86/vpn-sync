@@ -308,7 +308,8 @@ Fedora, with SSH and `sudo`. The app installs what's needed.
 VPN Sync runs the servers; each device connects with a free app made for that kind of VPN. An Android phone or a Windows or Linux
 computer with VPN Sync on it needs no other app for WireGuard: [**Use the VPN on This Phone**](docs/guide.md#the-vpn-on-your-android-phone),
 and **Use the VPN on This Computer** ([Windows](docs/guide.md#the-vpn-on-your-windows-computer),
-[Linux](docs/guide.md#the-vpn-on-your-linux-computer)). Send any device a
+[Linux](docs/guide.md#the-vpn-on-your-linux-computer)). The Mac and iPhone apps
+[can't connect their own device yet](docs/guide.md#the-vpn-on-your-mac-and-iphone). Send any device a
 **one-time setup link** (the device's menu, or a Guest Pass): the page shows the app to install and the profile
 for the system it's opened on.
 
@@ -347,4 +348,6 @@ built on [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/about/)
 carries WireGuard's signed driver library `wireguard.dll`, unchanged, under
 [its own licence](wintunnel/wireguard-dll-LICENSE.txt), whose text ships beside it, as do
 [the licences of what is built into that part](wintunnel/vpn-sync-tunnel-LICENSES.txt).
+What would connect a Mac or iPhone, switched off and never run, is built on
+[WireGuardKit](https://github.com/WireGuard/wireguard-apple) (MIT; [the licences](apple/WireGuardKit/VPNSyncTunnel-LICENSES.txt)).
 VPN Sync itself is under the [MIT licence](LICENSE); the software it installs keeps its own.

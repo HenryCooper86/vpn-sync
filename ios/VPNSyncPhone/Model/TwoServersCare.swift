@@ -22,12 +22,22 @@ extension Store {
         for (device, exit) in TwoServers.followed(TwoServers.localNames(out, servers.map { ($0.name, $0.hosts) }), devices, rekey: rekey) {
             var done = false
             if !only, self.server(exit) != nil {
+                #if VPNSYNC_TUNNEL
+                if rekey { done = (try? await cuttingOff(exit, [device], removes: false) { try await newTool(exit, "vpn-rekey", shellQuoted(device), timeout: 180) })?.contains("REKEYED=\(device)") == true }
+                // (HERE: it was on that one for itself, and stays there, keys and all)
+                else if let said = try? await cuttingOff(exit, [device], removes: true, stays: { $0.split(whereSeparator: \.isNewline).contains { $0 == "HERE\t\(device)" } },
+                                                        { try await newTool(exit, "vpn-relay", "unvia", shellQuoted(device), timeout: 180) }) {
+                    done = !said.split(whereSeparator: \.isNewline).contains { $0 == "HERE\t\(device)" }
+                    if done { _ = try? await newTool(server, "vpn-relay", "settled", shellQuoted(device), timeout: 60) }
+                }
+                #else
                 if rekey { done = (try? await newTool(exit, "vpn-rekey", shellQuoted(device), timeout: 180))?.contains("REKEYED=\(device)") == true }
                 // (HERE: it was on that one for itself, and stays there, keys and all)
                 else if let said = try? await newTool(exit, "vpn-relay", "unvia", shellQuoted(device), timeout: 180) {
                     done = !said.split(whereSeparator: \.isNewline).contains { $0 == "HERE\t\(device)" }
                     if done { _ = try? await newTool(server, "vpn-relay", "settled", shellQuoted(device), timeout: 60) }
                 }
+                #endif
                 await live[exit]?.refreshDevices()
             }
             if !done { notes.append(TwoServers.alsoWords(device, exit)) }
@@ -168,7 +178,11 @@ final class TwoServersCare: ObservableObject {
         guard store.server(way.entry) != nil else {
             // (said on the way out, about a way in that's gone: what's left here can still go)
             guard store.server(way.exit) != nil else { throw Failed(errorDescription: String(localized: "\(way.entry) isn't in your list of servers.")) }
+            #if VPNSYNC_TUNNEL
+            _ = try await store.cuttingOff(way.exit, [way.device], removes: true, stays: { $0.split(whereSeparator: \.isNewline).contains { $0 == "HERE\t\(way.device)" } }) { try await ask(way.exit, "unvia", shellQuoted(way.device), store) }
+            #else
             _ = try await ask(way.exit, "unvia", shellQuoted(way.device), store)
+            #endif
             await reload(way.exit, store)
             notes.append(String(localized: "\(way.entry) isn't in your list of servers."))
             return
@@ -176,7 +190,11 @@ final class TwoServersCare: ObservableObject {
         let stays = String(localized: "\(way.device) stays as it is on \(way.exit): remove it there later.")
         if store.server(way.exit) == nil { notes.append(stays) }
         else {
+            #if VPNSYNC_TUNNEL
+            do { _ = try await store.cuttingOff(way.exit, [way.device], removes: true, stays: { $0.split(whereSeparator: \.isNewline).contains { $0 == "HERE\t\(way.device)" } }) { try await ask(way.exit, "unvia", shellQuoted(way.device), store) } } catch { notes.append(stays) }
+            #else
             do { _ = try await ask(way.exit, "unvia", shellQuoted(way.device), store) } catch { notes.append(stays) }
+            #endif
             await reload(way.exit, store)
         }
         let before = TwoCommand.ports(try await ask(way.entry, "status", "", store))

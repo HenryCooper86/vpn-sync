@@ -286,7 +286,7 @@ cd vpn-sync
 
 VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 VPN 的应用来连接。发给它一个**一次性设置链接**（在设备的菜单里，或者用访客通行证）：在哪个系统上打开，页面就显示那个系统该装的应用和配置。
 
-装了 VPN Sync 的 Android 手机、Windows 或 Linux 电脑使用 WireGuard 时不需要其他应用：[**在这台手机上使用 VPN**](docs/guide.zh-CN.md#在-android-手机上使用-vpn)，以及**在这台电脑上使用 VPN**（[Windows](docs/guide.zh-CN.md#在-windows-电脑上使用-vpn)、[Linux](docs/guide.zh-CN.md#在-linux-电脑上使用-vpn)）。
+装了 VPN Sync 的 Android 手机、Windows 或 Linux 电脑使用 WireGuard 时不需要其他应用：[**在这台手机上使用 VPN**](docs/guide.zh-CN.md#在-android-手机上使用-vpn)，以及**在这台电脑上使用 VPN**（[Windows](docs/guide.zh-CN.md#在-windows-电脑上使用-vpn)、[Linux](docs/guide.zh-CN.md#在-linux-电脑上使用-vpn)）。Mac 和 iPhone 应用[还不能连接自己所在的设备](docs/guide.zh-CN.md#在-mac-和-iphone-上使用-vpn)。
 
 | | iPhone、iPad | 安卓 | Mac | Windows、Linux |
 |---|---|---|---|---|
@@ -315,4 +315,4 @@ VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 V
 | [iPhone 应用](docs/ios-app.md) | 设计和安全说明（英文） |
 | [网站](https://vpnsync.bionicloud.net/zh/) | 在浏览器里试用一个小模型 |
 
-基于 [Nyr](https://github.com/Nyr) 的安装脚本、[Xray](https://github.com/XTLS/Xray-core)、[sing-box](https://github.com/SagerNet/sing-box)、[swift-nio-ssh](https://github.com/apple/swift-nio-ssh)、[Lucide](https://lucide.dev) 和 [ip-location-db](https://github.com/sapics/ip-location-db)。让 Windows 电脑连接 VPN 的部分基于 [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/about/) 和 [wf](https://github.com/tailscale/wf)，并原样附带 WireGuard 签名的驱动库 `wireguard.dll`，按[它自己的许可证](wintunnel/wireguard-dll-LICENSE.txt)分发，许可证全文随它一起提供；[编进这部分程序的代码的许可证](wintunnel/vpn-sync-tunnel-LICENSES.txt)也一并提供。VPN Sync 本身采用 [MIT 许可证](LICENSE)；它安装的软件沿用各自的许可证。
+基于 [Nyr](https://github.com/Nyr) 的安装脚本、[Xray](https://github.com/XTLS/Xray-core)、[sing-box](https://github.com/SagerNet/sing-box)、[swift-nio-ssh](https://github.com/apple/swift-nio-ssh)、[Lucide](https://lucide.dev) 和 [ip-location-db](https://github.com/sapics/ip-location-db)。让 Windows 电脑连接 VPN 的部分基于 [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/about/) 和 [wf](https://github.com/tailscale/wf)，并原样附带 WireGuard 签名的驱动库 `wireguard.dll`，按[它自己的许可证](wintunnel/wireguard-dll-LICENSE.txt)分发，许可证全文随它一起提供；[编进这部分程序的代码的许可证](wintunnel/vpn-sync-tunnel-LICENSES.txt)也一并提供。让 Mac 或 iPhone 自己连接的部分（处于关闭状态，从来没有运行过）基于 [WireGuardKit](https://github.com/WireGuard/wireguard-apple)（MIT 许可证；[许可证全文](apple/WireGuardKit/VPNSyncTunnel-LICENSES.txt)）。VPN Sync 本身采用 [MIT 许可证](LICENSE)；它安装的软件沿用各自的许可证。

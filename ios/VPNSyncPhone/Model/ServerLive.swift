@@ -450,6 +450,9 @@ final class ServerLive: ObservableObject, Identifiable {
     func remove(_ names: [String]) async -> Bool {
         guard let store else { return false }
         var failure: String?
+        #if VPNSYNC_TUNNEL
+        failure = await removeAround(names, store)
+        #else
         do { _ = try await store.tool(name, "/usr/local/sbin/vpn-remove-client \(names.map(shellQuoted).joined(separator: " "))", timeout: 140 + 40 * names.count) }
         catch {
             failure = error.localizedDescription
@@ -458,6 +461,7 @@ final class ServerLive: ObservableObject, Identifiable {
                 if await refreshDevices(), !devices.contains(where: { names.contains($0.name) }) { failure = nil }
             }
         }
+        #endif
         await refreshDevices()
         await refreshUsage()
         let also = await store.alsoThere(name, names, rekey: false)          // (whichever way it went: some may be gone)

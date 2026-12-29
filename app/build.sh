@@ -2,6 +2,7 @@
 # Builds "VPN Sync.app" (for Apple silicon and Intel) and installs it to /Applications (~/Applications where that can't be written to).
 #   app/build.sh                        build and install
 #   app/build.sh --no-install [--out DIR] [--ui-test-hooks]   build only: "VPN Sync.app" is left in DIR (app/build)
+#   VPNSYNC_TUNNEL=1 app/build.sh ...   with what connects this Mac by itself (app/build-tunnel.sh; needs Go, and a paid Apple account to run)
 set -euo pipefail
 cd "$(dirname "$0")"
 install=1; out=""; ui_hooks="${VPNSYNC_UI_TEST_HOOKS:-0}"
@@ -39,6 +40,8 @@ for f in *.swift; do [ "$f" = make-icon.swift ] || SRC+=("$f"); done
 # one build for each kind of Mac, joined into one program
 SWIFTC_FLAGS=()
 [ "$ui_hooks" = 1 ] && SWIFTC_FLAGS+=(-DUI_TEST_HOOKS)
+tunnel=0
+if [ "${VPNSYNC_TUNNEL:-}" = 1 ]; then tunnel=1; SWIFTC_FLAGS+=(-DVPNSYNC_TUNNEL); SRC+=(../apple/Link/*.swift ../apple/Engine/*.swift); fi
 for arch in arm64 x86_64; do
 	swiftc -swift-version 5 -O -parse-as-library -target "$arch-apple-macos14.0" \
 		${SWIFTC_FLAGS[@]+"${SWIFTC_FLAGS[@]}"} \
@@ -83,6 +86,8 @@ fi
 xcrun actool "$ICON" --compile "$APP/Contents/Resources" --platform macosx --minimum-deployment-target 14.0 \
 	--app-icon AppIcon --output-partial-info-plist build/icon-info.plist >/dev/null
 
+[ $tunnel -eq 0 ] || ./build-tunnel.sh "$APP"
+
 # Sign with a stable identity so macOS remembers permissions (Desktop access, notifications)
 # across rebuilds. Uses $VPNSYNC_SIGN_ID if set, else the first "Apple Development" or
 # "Developer ID Application" certificate in the keychain, else ad hoc (permissions are then
@@ -94,11 +99,11 @@ if [ -z "$SIGN_ID" ]; then
 fi
 if [ -n "$SIGN_ID" ]; then
 	[ -z "$helper" ] || codesign --force --sign "$SIGN_ID" --timestamp=none --identifier local.vpn-sync.home "$helper"
-	codesign --force --sign "$SIGN_ID" --timestamp=none "$APP"
+	if [ $tunnel -eq 1 ]; then ./build-tunnel.sh --sign "$APP" "$SIGN_ID"; else codesign --force --sign "$SIGN_ID" --timestamp=none "$APP"; fi
 	echo "signed with: $(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
 else
 	[ -z "$helper" ] || codesign --force --sign - --identifier local.vpn-sync.home "$helper"
-	codesign --force --sign - "$APP"
+	if [ $tunnel -eq 1 ]; then ./build-tunnel.sh --sign "$APP" -; else codesign --force --sign - "$APP"; fi
 	echo "warning: no signing certificate found; signed ad hoc (macOS will re-ask permissions after each rebuild)"
 fi
 if [ $install -eq 0 ]; then

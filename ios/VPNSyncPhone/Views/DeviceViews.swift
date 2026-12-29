@@ -270,7 +270,12 @@ struct DeviceSheet: View {
                         Button("Replace Keys…", systemImage: "key", role: .destructive) { confirmRekey = true }
                             .confirmationDialog("Replace the keys of \(live.title(n))?", isPresented: $confirmRekey, titleVisibility: .visible) {
                                 Button("Replace Keys", role: .destructive) { rekey() }
-                            } message: { Text("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone.") }
+                            } message: {
+                                Text("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone.")
+                                #if VPNSYNC_TUNNEL
+                                    .adding(store.demo ? nil : ThisDevice.shared.blockLifts(store.linkServers, server: server, devices: [device.name]))
+                                #endif
+                            }
                         Button("Lost Device — Revoke & Re-issue…", systemImage: "exclamationmark.shield", role: .destructive) { lostDevice = true }
                     } footer: {
                         Text("For a lost device or a profile that got out: new keys on every VPN, with the same name and settings.")
@@ -306,7 +311,12 @@ struct DeviceSheet: View {
             .fullScreenCover(item: Binding(get: { qr.map(QRText.init) }, set: { qr = $0?.text })) { QRView(name: n, text: $0.text) }
             .confirmationDialog("Remove \(n)?", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remove \(n)", role: .destructive) { remove() }
-            } message: { Text("Its profiles stop working on every VPN.") }
+            } message: {
+                Text("Its profiles stop working on every VPN.")
+                #if VPNSYNC_TUNNEL
+                    .adding(store.demo ? nil : ThisDevice.shared.blockStays(store.linkServers, server: server, devices: [device.name]))
+                #endif
+            }
             .task { await loadFiles() }
             .task {
                 await sub.load(device.name, server: server, store: store)
@@ -474,7 +484,11 @@ struct DeviceSheet: View {
         store.change {
             defer { rekeying = false }
             do {
+                #if VPNSYNC_TUNNEL
+                _ = try await store.cuttingOff(server, [device.name], removes: false) { try await store.newTool(server, "vpn-rekey", shellQuoted(device.name), timeout: 180) }
+                #else
                 _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device.name), timeout: 180)
+                #endif
                 let also = await store.alsoThere(server, [device.name], rekey: true)
                 store.show([String(localized: "\(live.title(device.name)) has new keys. Give it its new profile."), also].compactMap { $0 }.joined(separator: " "))
             } catch {

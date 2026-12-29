@@ -39,7 +39,7 @@ jobs:
       - name: ShellCheck
         run: |
           # what runs on a Mac or a server: warnings count too. The tests: errors
-          shellcheck -S warning .github/msi-tunnel.sh vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link wintunnel/*.sh wintunnel/trial/*.sh
+          shellcheck -S warning .github/msi-tunnel.sh vpn-sync install-mac.sh install-linux.sh app/build.sh app/build-tunnel.sh app/notarize.sh apple/WireGuardKit/build-go.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link wintunnel/*.sh wintunnel/trial/*.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
         run: for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python3 tests/test_$t.py; done
@@ -194,7 +194,8 @@ jobs:
   mac:
     if: github.event_name != 'schedule' && !inputs.wintunnel
     runs-on: macos-26
-    timeout-minutes: 60
+    # (with what connects the Mac and the iPhone by themselves built too, it takes 57 minutes on a good day)
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: The newest Xcode
@@ -207,6 +208,8 @@ jobs:
         run: tests/test_ios.sh
       - name: The release signing script, with stand-ins for GitHub (nothing is signed for real)
         run: tests/test_sign_release.sh
+      - name: Apple's notarization, with stand-ins for Apple (nothing is signed or sent)
+        run: tests/test_notarize.sh
       - name: The Mac app's sources, also with the oldest Xcode 26 here
         run: |
           tests/test_mac_sources.sh
@@ -215,17 +218,38 @@ jobs:
           old=$(ls -d /Applications/Xcode_26*.app | sort -V | head -n 1); echo "$old"
           DEVELOPER_DIR="$old/Contents/Developer" tests/test_mac_sources.sh
       - uses: actions/setup-go@v5
-        with: { go-version-file: homegate/go.mod, cache-dependency-path: homegate/go.sum }
+        with:
+          go-version-file: homegate/go.mod
+          cache-dependency-path: |
+            homegate/go.sum
+            apple/WireGuardKit/Sources/WireGuardKitGo/go.sum
       - name: This Mac as the one at home
         run: cd homegate && go vet . && go test -race ./...
       - name: The Mac app, for Apple silicon and Intel (nothing is installed)
         run: app/build.sh --no-install --out "$RUNNER_TEMP/out" && lipo -archs "$RUNNER_TEMP/out/VPN Sync.app/Contents/Helpers/vpn-sync-home"
+      # Switched off until there is an Apple account that can sign it (VPNSYNC_TUNNEL): in no app people get. The one just built
+      # must have no trace of it (10ThisDeviceC: our class, as Swift writes it into a program; other names have ThisDevice in
+      # them too). Then it's put into that one, unsigned, instead of building the whole app a second time.
+      - name: What connects the Mac by itself (switched off, only compiled and tested)
+        run: |
+          app="$RUNNER_TEMP/out/VPN Sync.app"
+          [ ! -e "$app/Contents/Library" ] && ! grep -rqiE 'NETunnelProvider|TunnelEngine|systemextension|ThisMacCard|LinkKeychain|ProfileKeeper|MacTunnelInstaller|10ThisDeviceC' "$app/Contents" || { echo "::error::the app people get has something of the tunnel in it"; exit 1; }
+          VPNSYNC_TUNNEL=1 tests/test_mac_sources.sh
+          app/build-tunnel.sh "$app" && app/build-tunnel.sh --sign "$app" - && codesign --verify --deep --strict "$app"
+          tests/test_tunnel.sh "$app"
       - name: The iPhone app
         run: |
           set -o pipefail
           cp tests/OlderXcode.swift ios/VPNSyncPhone/       # what only the newest Xcode takes shows as a warning
           xcodebuild -project ios/VPNSyncPhone.xcodeproj -scheme VPNSyncPhone -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | grep -E 'error:|warning: unre|older Xcode|BUILD' | tee out.txt
           ! grep -q 'older Xcode' out.txt
+      # (the packages are built already; for a real iPhone only the extension, which is all that is different there)
+      - name: The iPhone app with what connects it by itself (switched off, only compiled)
+        run: |
+          set -o pipefail
+          build() { xcodebuild -project ios/VPNSyncPhone.xcodeproj "$@" CODE_SIGNING_ALLOWED=NO build | grep -E 'error:|BUILD'; }
+          build -scheme VPNSyncPhoneTunnel -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          build -scheme VPNSyncTunnel -destination 'generic/platform=iOS'
 
   # The command on Linux: the same tests as the Mac's, with the stand-ins of what Linux has instead (secret-tool for the Keychain,
   # xclip, xdg-open, notify-send, systemctl), the tests of what only Linux does, and install-linux.sh in a temporary home.
