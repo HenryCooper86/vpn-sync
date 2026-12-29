@@ -1,11 +1,11 @@
-// What a device can have besides a limit and a last day: a label, a speed cap and internet hours
-// (vpn-usage label / cap / hours on the server), new keys, and China-direct profiles.
+// What a device can have besides a limit and a last day: a label, a speed cap, internet hours and how many places
+// at once (vpn-usage label / cap / hours / places on the server), new keys, and China-direct profiles.
 import SwiftUI
 import AppKit
 
 /// A sheet about one device, or about a server's people.
 struct DeviceSheetTarget: Identifiable, Equatable {
-    enum Kind: String { case label, person, cap, hours, setupLink, auto, split, sites, two, tv, people }
+    enum Kind: String { case label, person, cap, hours, places, setupLink, auto, split, sites, two, tv, people }
     let kind: Kind
     let server: String
     var device = ""
@@ -20,6 +20,7 @@ struct DeviceSheet: View {
         case .person: PersonSheet(server: target.server, device: target.device)
         case .cap: SpeedCapSheet(server: target.server, device: target.device)
         case .hours: HoursSheet(server: target.server, device: target.device)
+        case .places: PlacesSheet(server: target.server, device: target.device)
         case .setupLink: SetupLinkSheet(server: target.server, device: target.device)
         case .auto: AutoConnectSheet(server: target.server, device: target.device)
         case .split: SplitSheet(server: target.server, device: target.device)
@@ -81,7 +82,7 @@ extension Model {
         Self.cliWords = (date, words, all)
         return all || words.contains(word)
     }
-    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"]
+    private static let newWords: Set<String> = ["update", "ssh-port", "rekey", "label", "person", "cap", "hours", "places", "networks", "split", "doctor", "history", "backups", "ddns", "ipv6", "cloud", "to-tv"]
     private static var cliWords: (date: Date?, words: Set<String>, all: Bool)?
 
     /// Runs a command that changes a device's settings and reads the report again. Why it failed, or nil.
@@ -125,28 +126,29 @@ struct DeviceTitle: View {
     }
 }
 
-/// A device's person, speed cap and internet hours, under its name.
+/// A device's person, speed cap, internet hours and limit of places at once, under its name.
 struct RulesLine: View {
     @EnvironmentObject var m: Model
     let name: String
     @AppStorage("groupByPerson") private var grouped = false
     static func shown(_ name: String, _ u: UsageState?, grouped: Bool) -> Bool {
-        (!grouped && u?.person[name] != nil) || u?.caps[name] != nil || u?.hours[name] != nil
+        (!grouped && u?.person[name] != nil) || u?.caps[name] != nil || u?.hours[name] != nil || u?.places[name] != nil
     }
     var body: some View {
         let u = m.usage
-        let person = grouped ? nil : u?.person[name], cap = u?.caps[name], hours = u?.hours[name]
-        if person != nil || cap != nil || hours != nil {
+        let person = grouped ? nil : u?.person[name], cap = u?.caps[name], hours = u?.hours[name], places = u?.places[name]
+        if person != nil || cap != nil || hours != nil || places != nil {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { items(person, cap, hours) }
-                VStack(alignment: .leading, spacing: 3) { items(person, cap, hours) }
+                HStack(spacing: 10) { items(person, cap, hours, places) }
+                VStack(alignment: .leading, spacing: 3) { items(person, cap, hours, places) }
             }
         }
     }
-    @ViewBuilder private func items(_ person: String?, _ cap: SpeedCap?, _ hours: InternetHours?) -> some View {
+    @ViewBuilder private func items(_ person: String?, _ cap: SpeedCap?, _ hours: InternetHours?, _ places: PlacesLimit?) -> some View {
         if let person { item("user", person) }
         if let cap { item("gauge", cap.summary).help("Speed cap on OpenVPN and WireGuard") }
         if let hours { item("clock", hours.summary).help("When it has internet: \(hours.summary)") }
+        if let places { item("globe", places.summary).help("Places at once") }
     }
     private func item(_ icon: String, _ text: String) -> some View {
         Label(text, lucide: icon, size: 10).labelStyle(TightLabel())
@@ -346,6 +348,54 @@ struct HoursSheet: View {
                 v.wrappedValue = isEnd && mins == 0 ? 1440 : mins
             }), displayedComponents: .hourAndMinute)
             .datePickerStyle(.stepperField).labelsHidden().fixedSize()
+    }
+}
+
+/// How many places at once a device may be in use from (vpn-usage places), or how many of a person's devices may be in
+/// use at once (vpn-usage person-places; `person`: "device" is their name).
+struct PlacesSheet: View {
+    @EnvironmentObject var m: Model
+    let server: String
+    let device: String
+    var person = false
+    @State private var count = 2
+    @State private var pauses = false
+
+    private var now: PlacesLimit? {
+        let u = m.usageByServer[server]
+        return person ? u?.personPlaces[device] : u?.places[device]
+    }
+    private var words: [String] { person ? ["person", server, "places", device] : ["places", server, device] }
+
+    var body: some View {
+        SettingSheet(title: person ? String(localized: "Devices at Once for \(device)") : String(localized: "Places at Once for \(m.fullTitle(device, server: server))"),
+                     about: person ? String(localized: "How many of \(device)'s devices may be in use at the same time. A device in use from two places counts as two. One that is connected counts, even when nobody is using it.")
+                        : String(localized: "How many places may use \(m.fullTitle(device, server: server))'s VPN at the same time. It takes 10 to 40 minutes to be sure, so a phone that changes networks isn't taken for two. People behind one router count as one place."),
+                     clear: now == nil ? nil : ("No Limit", { await m.deviceChange(words + ["none"], server: server, label: String(localized: "Removing the limit…")) }),
+                     save: { await m.deviceChange(words + [String(count), "--action", pauses ? "pause" : "alert"], server: server, label: String(localized: "Saving the limit…")) }) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("At most")
+                    Picker("At most", selection: $count) { ForEach(1...PlacesLimit.most, id: \.self) { Text(verbatim: String($0)).tag($0) } }
+                        .menuInk().labelsHidden().fixedSize()
+                }
+                Text("When there are more:")
+                Picker("When there are more:", selection: $pauses) {
+                    Text("Only tell me").tag(false)
+                    Text(person ? "Pause their devices" : "Pause it").tag(true)
+                }
+                .pickerStyle(.radioGroup).labelsHidden()
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading).glassPanel(16)
+            if count == 1 {
+                Text("With 1, a phone that keeps switching between Wi-Fi and mobile data can look like two places. 2 is safer.")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear {
+            guard let l = now else { return }
+            count = min(max(l.max, 1), PlacesLimit.most); pauses = l.pauses
+        }
     }
 }
 

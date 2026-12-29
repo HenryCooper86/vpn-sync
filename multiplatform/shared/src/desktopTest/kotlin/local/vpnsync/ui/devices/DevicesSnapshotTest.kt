@@ -92,6 +92,8 @@ class DevicesSnapshotTest {
         shot("rule-cap", d, open(DeviceRule.cap), h = 500)
         shot("rule-hours", d, open(DeviceRule.hours), h = 1100)
         shot("rule-hours-zh", d, open(DeviceRule.hours), h = 1100, chinese = true)
+        shot("rule-places", d, Sheets().also { openRule(it, d.store, "Tokyo", "pixel-8", live, DeviceRule.places) }, h = 700)
+        shot("rule-places-person-zh", d, Sheets().also { openRule(it, d.store, "Tokyo", "Alex", live, DeviceRule.places, person = true) }, h = 700, chinese = true)
     }
 
     @Test fun people() = demo { d ->

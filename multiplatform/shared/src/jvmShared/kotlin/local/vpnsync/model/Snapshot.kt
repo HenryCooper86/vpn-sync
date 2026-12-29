@@ -96,7 +96,7 @@ class SnapshotParser {
             "USAGEAT" -> {
                 val u = UsageState(); u.apply(f); usage = u
             }
-            "USAGE", "LIMIT", "PAUSED", "EXPIRY", "PERSON", "PLIMIT", "PEXPIRY", "LABEL", "CAP", "HOURS", "UNCOUNTED", "HOUR" -> {
+            "USAGE", "LIMIT", "PAUSED", "EXPIRY", "PERSON", "PLIMIT", "PEXPIRY", "LABEL", "CAP", "HOURS", "UNCOUNTED", "HOUR", "PLACES", "PPLACES", "INUSE" -> {
                 usage?.apply(f)
             }
             "END" -> {

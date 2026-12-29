@@ -2,6 +2,13 @@
 
 ## 1.23.0 (not released yet)
 
+- **Places at once**: limit from how many places a device may be in use at the same time, against a profile or link that was
+  passed on. A place is a network, so people behind one router are one place. It only tells you, or pauses the device for at
+  least an hour, and lifts by itself. **Devices at once** does the same for how many of a person's devices may be in use.
+- Set it in every app and with `vpn-sync places` and `vpn-sync person … places`. A device in use from two places or more says
+  so on its row, with their networks on its page and in the 24-hour report, with or without a limit.
+- The server's alerts tell when a device or a person is over the limit, and the Mac notifies too. It needs the server tools
+  of 1.23.0. It has not been tried against real sharing on real carriers yet: start with **Only tell me**.
 - **Each device's data on Hysteria2, Shadowsocks and TUIC**: now and then sing-box says that a connection ended before it
   says how much it carried. The counter took the first for the last word and left out what the connection carried in its
   last second. It takes the numbers now when they follow. The guide also said that sing-box remembers the last 1000

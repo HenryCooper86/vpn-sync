@@ -1,5 +1,6 @@
-// A device's label, person, speed cap and internet hours (vpn-usage label, person, cap, hours): the section on its
-// sheet and the editors (DeviceRuleViews.swift).
+// A device's label, person, speed cap, internet hours and places at once (vpn-usage label, person, cap, hours,
+// places): the section on its sheet and the editors (DeviceRuleViews.swift). The last one also edits how many of a
+// person's devices may be in use at once (vpn-usage person-places).
 package local.vpnsync.ui.devices
 
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import local.vpnsync.model.InternetHours
+import local.vpnsync.model.PlacesLimit
 import local.vpnsync.model.ServerText
 import local.vpnsync.model.SpeedCap
 import local.vpnsync.model.shellQuoted
@@ -37,10 +39,11 @@ import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sheet
 import local.vpnsync.ui.SheetAction
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.palette
 
-internal enum class DeviceRule { label, person, cap, hours }
+internal enum class DeviceRule { label, person, cap, hours, places }
 
-/** Label, person, speed cap and internet hours, each opening its editor. */
+/** Label, person, speed cap, internet hours and places at once, each opening its editor. */
 @Composable
 internal fun DeviceRulesSection(store: Store, server: String, device: String, live: ServerLive) {
     val sheets = LocalSheets.current
@@ -51,13 +54,15 @@ internal fun DeviceRulesSection(store: Store, server: String, device: String, li
         row { NavRow("person", tr("Person"), u?.person?.get(device) ?: none) { openRule(sheets, store, server, device, live, DeviceRule.person) } }
         row { NavRow("speedometer", tr("Speed cap"), u?.caps?.get(device)?.summary ?: none) { openRule(sheets, store, server, device, live, DeviceRule.cap) } }
         row { NavRow("clock", tr("Internet hours"), u?.hours?.get(device)?.summary ?: none) { openRule(sheets, store, server, device, live, DeviceRule.hours) } }
+        row { NavRow("mappin.and.ellipse", tr("Places at once"), u?.places?.get(device)?.summary ?: none) { openRule(sheets, store, server, device, live, DeviceRule.places) } }
         row { NavRow("globe", tr("Choose Sites"), null) { openSites(sheets, store, server, device, live) } }
         row { NavRow("server.rack", tr("Two Servers in a Row"), null) { openTwoServers(sheets, store, server, device, live) } }
     }
 }
 
-internal fun openRule(sheets: Sheets, store: Store, server: String, device: String, live: ServerLive, rule: DeviceRule) {
-    val m = RuleModel(sheets, store, rule, server, device, live)
+/** [person]: [device] is a person: how many of their devices may be in use at once (only [DeviceRule.places]). */
+internal fun openRule(sheets: Sheets, store: Store, server: String, device: String, live: ServerLive, rule: DeviceRule, person: Boolean = false) {
+    val m = RuleModel(sheets, store, rule, server, device, live, person)
     m.me = sheets.open(
         m.heading, tr("Cancel"),
         SheetAction(tr("Save"), enabled = { !m.working && m.arguments != null }) { m.save() },
@@ -66,12 +71,15 @@ internal fun openRule(sheets: Sheets, store: Store, server: String, device: Stri
 
 internal class RuleModel(
     val sheets: Sheets, val store: Store, val rule: DeviceRule, val server: String, val device: String, val live: ServerLive,
+    val person: Boolean = false,
 ) {
     var me: Sheet? = null
     var text by mutableStateOf("")
     var down by mutableStateOf("")
     var up by mutableStateOf("")
     var hours by mutableStateOf<List<InternetHours.Rule>>(emptyList())
+    var count by mutableStateOf(2)
+    var pauses by mutableStateOf(false)
     var working by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
@@ -80,7 +88,10 @@ internal class RuleModel(
         DeviceRule.person -> tr("Person")
         DeviceRule.cap -> tr("Speed cap")
         DeviceRule.hours -> tr("Internet hours")
+        DeviceRule.places -> if (person) tr("Devices at once") else tr("Places at once")
     }
+
+    val placesNow: PlacesLimit? get() = if (person) live.usage?.personPlaces?.get(device) else live.usage?.places?.get(device)
 
     init {
         val u = live.usage
@@ -93,6 +104,7 @@ internal class RuleModel(
                 up = if (c.up > 0) SpeedCap.mbit(c.up) else ""
             }
             DeviceRule.hours -> hours = u?.hours?.get(device)?.rules ?: listOf(InternetHours.Rule(from = 1, to = 5))
+            DeviceRule.places -> placesNow?.let { count = it.max.coerceIn(1, PlacesLimit.most); pauses = it.pauses }
         }
     }
 
@@ -118,18 +130,19 @@ internal class RuleModel(
                     if (InternetHours.fromSpec(spec) == null) null else shellQuoted(spec) + timeZoneArg()
                 }
             }
+            DeviceRule.places -> "$count --action ${if (pauses) "pause" else "alert"}"
         }
     }
 
-    fun save() {
-        val a = arguments ?: return
+    fun save(what: String? = null) {
+        val a = what ?: arguments ?: return
         if (working) return
         working = true; error = null
         store.launchChange {
             try {
-                store.newTool(server, "vpn-usage", rule.name, "${shellQuoted(device)} $a")
+                store.newTool(server, "vpn-usage", if (person) "person-places" else rule.name, "${shellQuoted(device)} $a")
                 live.refreshUsage()
-                store.show(tr("Saved for %@.", live.title(device)))
+                store.show(tr("Saved for %@.", if (person) device else live.title(device)))
                 sheets.close(me)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -144,6 +157,7 @@ internal class RuleModel(
     fun clearPerson() { text = ""; save() }
     fun clearCap() { down = ""; up = ""; save() }
     fun alwaysOn() { hours = emptyList(); save() }
+    fun noLimit() { save("none") }
 
     fun setRule(i: Int, r: InternetHours.Rule) { hours = hours.toMutableList().also { it[i] = r } }
 }
@@ -157,9 +171,30 @@ private fun RuleForm(m: RuleModel) {
                 DeviceRule.person -> PersonForm(m)
                 DeviceRule.cap -> CapForm(m)
                 DeviceRule.hours -> HoursForm(m)
+                DeviceRule.places -> PlacesForm(m)
             }
             FormError(m.error)
         }
+    }
+}
+
+@Composable
+private fun PlacesForm(m: RuleModel) {
+    val about = if (m.person) tr("How many of %@'s devices may be in use at the same time. A device in use from two places counts as two. One that is connected counts, even when nobody is using it.", m.device)
+        else tr("How many places may use %@'s VPN at the same time. It takes 10 to 40 minutes to be sure, so a phone that changes networks isn't taken for two. People behind one router count as one place.", m.live.title(m.device))
+    FormSection(footer = about) {
+        row { MenuPicker(tr("At most"), (1..PlacesLimit.most).map { it to it.toString() }, m.count) { m.count = it } }
+    }
+    if (m.count == 1) Text(
+        tr("With 1, a phone that keeps switching between Wi-Fi and mobile data can look like two places. 2 is safer."),
+        fontSize = 12.sp, lineHeight = 16.sp, color = palette.warning, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp),
+    )
+    FormSection(header = tr("When there are more:")) {
+        row { ChoiceRow(tr("Only tell me"), !m.pauses) { m.pauses = false } }
+        row { ChoiceRow(if (m.person) tr("Pause their devices") else tr("Pause it"), m.pauses) { m.pauses = true } }
+    }
+    if (m.placesNow != null) {
+        FormSection { row { ActionRow(tr("No Limit"), destructive = true) { m.noLimit() } } }
     }
 }
 

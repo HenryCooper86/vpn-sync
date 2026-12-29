@@ -258,6 +258,26 @@
         }
       }
     },
+    "%@ is in use from %lld places at once. Its limit is %lld.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 同时在 %lld 个地方使用，上限是 %lld 个。"
+          }
+        }
+      }
+    },
+    "%@ is in use from too many places": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 同时在太多地方使用"
+          }
+        }
+      }
+    },
     "%@ Mbit/s down": {
       "localizations": {
         "zh-Hans": {
@@ -2498,6 +2518,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 的设备已用每月限额的 %2$lld%%"
+          }
+        }
+      }
+    },
+    "%@'s devices: too many in use at once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的设备：同时使用的太多"
           }
         }
       }
@@ -5670,6 +5700,36 @@
         }
       }
     },
+    "At most": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多"
+          }
+        }
+      }
+    },
+    "At most %lld, pauses": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多 %lld，超出暂停"
+          }
+        }
+      }
+    },
+    "At most %lld, tells you": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多 %lld，超出提醒"
+          }
+        }
+      }
+    },
     "At most 50 devices at a time.": {
       "localizations": {
         "zh-Hans": {
@@ -5796,6 +5856,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "返回"
+          }
+        }
+      }
+    },
+    "back by itself later": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍后自动恢复"
           }
         }
       }
@@ -8264,6 +8334,36 @@
         }
       }
     },
+    "Devices at once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时使用的设备"
+          }
+        }
+      }
+    },
+    "Devices at Once for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 同时使用的设备"
+          }
+        }
+      }
+    },
+    "Devices at Once…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时使用的设备…"
+          }
+        }
+      }
+    },
     "DNS for devices": {
       "localizations": {
         "zh-Hans": {
@@ -10470,6 +10570,26 @@
         }
       }
     },
+    "How many of %@'s devices may be in use at the same time. A device in use from two places counts as two. One that is connected counts, even when nobody is using it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的设备最多几台可以同时使用。一台设备同时在两个地方使用，算两台。只要连着 VPN，没有人在用的设备也算。"
+          }
+        }
+      }
+    },
+    "How many places may use %@'s VPN at the same time. It takes 10 to 40 minutes to be sure, so a phone that changes networks isn't taken for two. People behind one router count as one place.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多几个地方可以同时使用 %@ 的 VPN。要 10 到 40 分钟才能确定，所以手机换了网络不会被当成两个地方。同一个路由器后面的人算一个地方。"
+          }
+        }
+      }
+    },
     "How VPN Sync Works": {
       "localizations": {
         "zh-Hans": {
@@ -10546,6 +10666,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "我已阅读这个脚本，并希望在 %@ 上运行它"
+          }
+        }
+      }
+    },
+    "If you didn't share it, replace its keys. Otherwise give each device its own profile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果不是你分享出去的，请更换它的密钥；否则请给每台设备单独的配置文件。"
+          }
+        }
+      }
+    },
+    "In use from %lld places": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 %lld 个地方使用"
+          }
+        }
+      }
+    },
+    "In use from up to %@ places at once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多同时在 %@ 个地方使用过。"
           }
         }
       }
@@ -11647,6 +11797,26 @@
         }
       }
     },
+    "It was paused for being in use from too many places.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "因同时在太多地方使用而被暂停过。"
+          }
+        }
+      }
+    },
+    "It was paused with the other devices of its person: too many were in use at once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随所属人员的其他设备一起被暂停过：同时使用的设备太多。"
+          }
+        }
+      }
+    },
     "It was paused near the server's data allowance.": {
       "localizations": {
         "zh-Hans": {
@@ -11739,6 +11909,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已开启，但从这个网络没有响应。请在服务器防火墙中放行这个端口。"
+          }
+        }
+      }
+    },
+    "It's paused for now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂时暂停。"
           }
         }
       }
@@ -13858,6 +14038,16 @@
         }
       }
     },
+    "No Limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不限制"
+          }
+        }
+      }
+    },
     "No Person": {
       "localizations": {
         "zh-Hans": {
@@ -15532,6 +15722,16 @@
         }
       }
     },
+    "Only tell me": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只提醒我"
+          }
+        }
+      }
+    },
     "Only this device forgets it, with its key. The server and its devices aren't touched.": {
       "localizations": {
         "zh-Hans": {
@@ -16473,12 +16673,32 @@
         }
       }
     },
+    "Pause it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停它"
+          }
+        }
+      }
+    },
     "Pause its internet": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "暂停它的网络"
+          }
+        }
+      }
+    },
+    "Pause their devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停这些设备"
           }
         }
       }
@@ -16513,6 +16733,16 @@
         }
       }
     },
+    "Paused with %@'s devices: too many in use at once. Turn the VPN off on one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随 %@ 的设备一起暂停：同时使用的设备太多。请在其中一台上关掉 VPN。"
+          }
+        }
+      }
+    },
     "Paused: %@'s daily limit is reached. Back at midnight.": {
       "localizations": {
         "zh-Hans": {
@@ -16539,6 +16769,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已暂停：达到每日限额，午夜恢复。"
+          }
+        }
+      }
+    },
+    "Paused: in use from too many places. Back by itself later.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停：同时在太多地方使用。稍后自动恢复。"
           }
         }
       }
@@ -16769,6 +17009,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "已置顶"
+          }
+        }
+      }
+    },
+    "Places at once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时使用的地方"
+          }
+        }
+      }
+    },
+    "Places at Once for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 同时使用的地方"
+          }
+        }
+      }
+    },
+    "Places at Once…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时使用的地方…"
           }
         }
       }
@@ -26806,6 +27076,26 @@
         }
       }
     },
+    "was paused with %@'s devices: too many in use at once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随 %@ 的设备一起被暂停：同时使用的设备太多"
+          }
+        }
+      }
+    },
+    "was paused: in use from too many places": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "因同时在太多地方使用被暂停"
+          }
+        }
+      }
+    },
     "Web page": {
       "localizations": {
         "zh-Hans": {
@@ -26972,6 +27262,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "达到限额时"
+          }
+        }
+      }
+    },
+    "When there are more:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超出时："
           }
         }
       }
@@ -27243,6 +27543,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "WireGuard 有 %lld 次没有响应，并在 10 分钟内恢复。手机休眠时也会这样。"
+          }
+        }
+      }
+    },
+    "With 1, a phone that keeps switching between Wi-Fi and mobile data can look like two places. 2 is safer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设为 1 时，总在 Wi-Fi 和移动数据之间切换的手机可能看起来像两个地方。设为 2 更稳妥。"
           }
         }
       }

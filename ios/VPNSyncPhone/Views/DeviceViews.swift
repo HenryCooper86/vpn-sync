@@ -179,7 +179,7 @@ struct DeviceRow: View {
 }
 
 extension DeviceRow {
-    /// Who uses it, its speed cap and its internet hours.
+    /// Who uses it, its speed cap, its internet hours, its limit of places, and from how many it's in use now.
     private func speed(_ rate: Double, _ symbol: String) -> some View {
         HStack(spacing: 2) { Image(systemName: symbol).imageScale(.small); Text(formatRate(rate)) }
             .accessibilityElement(children: .combine)
@@ -194,6 +194,8 @@ extension DeviceRow {
             }
         }
         if let hours { small(hours.summary, "clock") }
+        if let places = live.usage?.places[n] { small(places.summary, "mappin.and.ellipse") }
+        if let inUse = live.usage?.inUse[n] { Text(inUse.label).font(.caption2).foregroundStyle(.orange) }
     }
 
     private func small(_ text: String, _ symbol: String) -> some View {
@@ -255,6 +257,7 @@ struct DeviceSheet: View {
                         }
                     }
                     connectionSection(n)
+                    inUseSection(n)
                     usageSection(n)
                     DeviceRulesSection(device: n, live: live, editing: $editing) { choosingSites = true } twoServers: { twoServers = true }
                     DeviceReportSection(server: server, name: n, live: live)
@@ -349,6 +352,16 @@ struct DeviceSheet: View {
                 }
             } header: { Text("Connection") } footer: {
                 Text("“From” is the device's own address and port as the server sees it; behind a router or mobile network that's the router's.")
+            }
+        }
+    }
+
+    /// In use from several places at once: how many, and their networks.
+    @ViewBuilder private func inUseSection(_ n: String) -> some View {
+        if let inUse = live.usage?.inUse[n] {
+            Section {
+                Label(inUse.label, systemImage: "mappin.and.ellipse").foregroundStyle(.orange)
+                ForEach(inUse.networks, id: \.self) { Text(verbatim: $0).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).textSelection(.enabled) }
             }
         }
     }
@@ -480,7 +493,7 @@ struct DeviceSheet: View {
         }
     }
 
-    /// Test hook (DEBUG): -rule label|person|cap|hours opens that editor.
+    /// Test hook (DEBUG): -rule label|person|cap|hours|places opens that editor.
     private func openRequestedRule() {
         #if DEBUG
         if let x = UserDefaults.standard.string(forKey: "rule").flatMap(DeviceRule.init) {

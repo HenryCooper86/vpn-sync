@@ -56,6 +56,7 @@ data class ReportIssue(
         "expired" -> tr("Its OpenVPN certificate has expired; it was refused %@.", reportTimes(n))
         "cert" -> tr("Its OpenVPN certificate was refused %@.", reportTimes(n))
         "shared" -> tr("The same profile may be in use on two devices: they replaced each other %lld times.", n)
+        "places" -> tr("In use from up to %@ places at once.", values.firstOrNull() ?: "")
         "loop" -> {
             val d = shortTime(instantOf(swiftDouble(values.getOrNull(1) ?: "") ?: 0.0))
             tr("It was stuck reconnecting: %lld connections lasted under a minute, and it was back within a minute (last at %@).", n, d)
@@ -76,6 +77,8 @@ data class ReportIssue(
                 "expired" -> tr("It was paused after its last day.")
                 "hours" -> tr("It was outside its internet hours.")
                 "overage" -> tr("It was paused near the server's data allowance.")
+                "places" -> tr("It was paused for being in use from too many places.")
+                "devices" -> tr("It was paused with the other devices of its person: too many were in use at once.")
                 else -> tr("It was paused by hand.")
             }
         "notrecording" ->
@@ -118,6 +121,7 @@ data class ReportIssue(
     val advice: String? get() = when {
         code == "revoked" || code == "expired" || code == "cert" -> tr("Remove the device and add it again for a new profile.")
         code == "shared" -> tr("Give each device its own profile.")
+        code == "places" -> tr("If you didn't share it, replace its keys. Otherwise give each device its own profile.")
         code == "handshake" || code == "cuts" -> tr("Try another VPN on that network, or OpenVPN's second port.")
         code == "svcdown" || code == "svcfail" -> tr("Restart it from the services bar.")
         code == "crl" -> tr("Open Set Up… for the server, or renew the list on it.")

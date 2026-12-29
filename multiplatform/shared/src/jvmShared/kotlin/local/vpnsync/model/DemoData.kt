@@ -62,6 +62,10 @@ object DemoData {
 
     fun server(name: String): Server? = servers.firstOrNull { it.name == name }
 
+    /** The device that's in use from several places, and their networks (of the GeoIP test addresses). */
+    const val placesDevice = "pixel-8"
+    val placesNetworks = listOf("216.160.83.0", "89.160.20.0", "81.2.69.0")
+
     /** Counters start at midnight (UTC), so they only reset once a day. */
     private fun origin(t: Double): Double = floor(t / 86_400) * 86_400
 
@@ -208,7 +212,12 @@ object DemoData {
             val b = s.devices[1].name
             val c = s.devices[3].name
             out += listOf("PERSON\t$a\tAlex", "PERSON\t$b\tAlex", "PLIMIT\tAlex\t0\t${107_374_182_400L}\talert",
-                "LABEL\t$c\tLiving room", "CAP\t$c\t20000\t5000", "HOURS\t$c\t1-5 07:00-22:00;6-7 08:00-23:30")
+                "LABEL\t$c\tLiving room", "CAP\t$c\t20000\t5000", "HOURS\t$c\t1-5 07:00-22:00;6-7 08:00-23:30",
+                "PPLACES\tAlex\t2\talert")
+            // one is in use from three places, within a limit that would pause it at a fourth
+            s.devices.firstOrNull { it.name == placesDevice }?.let { d ->
+                out += listOf("PLACES\t${d.name}\t3\tpause", "INUSE\t${d.name}\t3\t${placesNetworks.joinToString(",")}")
+            }
         }
         // today by the hour, quiet at night and busiest in the evening (Traffic by hour)
         val hourNow = now.local().hour
@@ -250,6 +259,7 @@ object DemoData {
                         (754 to 931) to "reset", (936 to 1_120) to "timeout", (1_123 to 1_440) to "open")
                     verdict = "unstable"; networks = 3
                     issues = listOf("warn\tinterrupted\t4", "warn\ttimeouts\t4", "info\tserver\t1")
+                    if (d.name == placesDevice) issues = issues + "warn\tplaces\t3"
                 }
                 d.presence == 6 && d.vpn == "WireGuard" -> {
                     segs = if (i % 2 == 0) seg((0 to 1_440) to "open") else seg((0 to 488) to "quiet", (521 to 1_440) to "open")

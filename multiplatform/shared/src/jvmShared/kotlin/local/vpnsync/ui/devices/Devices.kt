@@ -291,7 +291,7 @@ private fun UsageLine(live: ServerLive, n: String) {
     }
 }
 
-/** Who uses it, its speed cap and its internet hours. */
+/** Who uses it, its speed cap, its internet hours, its limit of places, and from how many it's in use now. */
 @Composable
 private fun RulesLine(live: ServerLive, n: String, showPerson: Boolean) {
     val usage = live.usage
@@ -305,6 +305,8 @@ private fun RulesLine(live: ServerLive, n: String, showPerson: Boolean) {
         }
     }
     if (hours != null) Small(hours.summary, "clock")
+    usage?.places?.get(n)?.let { Small(it.summary, "mappin.and.ellipse") }
+    usage?.inUse?.get(n)?.let { Text(it.label, fontSize = 11.sp, lineHeight = 14.sp, color = palette.warning) }
 }
 
 @Composable

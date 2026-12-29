@@ -127,7 +127,7 @@ private val sfToLucide = mapOf(
     "trash" to "trash-2", "wand.and.stars" to "wand-sparkles", "waveform.path.ecg" to "activity", "wifi" to "wifi",
     "wifi.exclamationmark" to "wifi-off", "wrench.and.screwdriver" to "wrench", "xmark.circle" to "circle-x",
     "xmark.octagon" to "octagon-x", "xmark" to "x", "clock" to "clock", "globe" to "globe", "magnifyingglass" to "search",
-    "iphone" to "smartphone", "ipad" to "tablet", "laptopcomputer" to "laptop", "desktopcomputer" to "monitor", "tv" to "tv",
+    "iphone" to "smartphone", "mappin.and.ellipse" to "map-pin", "ipad" to "tablet", "laptopcomputer" to "laptop", "desktopcomputer" to "monitor", "tv" to "tv",
     "ticket" to "ticket", "person.crop.circle.badge.xmark" to "user-round-x", "faceid" to "fingerprint-pattern",
     "touchid" to "fingerprint-pattern",
 )

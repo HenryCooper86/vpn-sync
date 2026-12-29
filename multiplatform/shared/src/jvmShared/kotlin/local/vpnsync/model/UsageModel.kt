@@ -8,7 +8,7 @@ import java.util.UUID
 import local.vpnsync.tr
 
 // Data usage, limits, last days and pauses as each server reports them (vpn-usage: USAGEAT / USAGE /
-// LIMIT / EXPIRY / PAUSED lines), and the limit events that follow from two reports.
+// LIMIT / EXPIRY / PAUSED / PLACES / PPLACES / INUSE lines), and the limit events that follow from two reports.
 
 data class DeviceUsage(
     val todayDown: Long = 0, val todayUp: Long = 0, val monthDown: Long = 0, val monthUp: Long = 0,
@@ -50,7 +50,7 @@ data class UsageLimit(
 }
 
 data class PauseInfo(
-    val reason: String,            // manual, daily, monthly, expired, hours, overage
+    val reason: String,            // manual, daily, monthly, expired, places, hours, overage
     val since: String,             // yyyy-mm-dd
     val person: String? = null,    // the pause is the person's, not only this device's
 ) {
@@ -62,11 +62,13 @@ data class PauseInfo(
                 "monthly" -> tr("Paused: %@'s monthly limit is reached. Back on the 1st.", p)
                 "expired" -> tr("Expired with %@'s last day. Change it to bring it back.", p)
                 "overage" -> tr("Paused: the server is near its monthly data allowance. Back when the next month starts.")
+                "places" -> tr("Paused with %@'s devices: too many in use at once. Turn the VPN off on one.", p)
                 else -> tr("Paused with %@'s devices", p)
             }
         }
         return when (reason) {
             "hours" -> tr("Outside its internet hours")
+            "places" -> tr("Paused: in use from too many places. Back by itself later.")
             "daily" -> tr("Paused: daily limit reached. Back at midnight.")
             "monthly" -> tr("Paused: monthly limit reached. Back on the 1st.")
             "expired" -> tr("Expired. Change its last day to bring it back.")
@@ -194,14 +196,17 @@ data class UsageEvent(
                             tr("%@ today, back at midnight", formatBytes(pu.today)))
                         "monthly" -> add(n, Kind.paused, tr("was paused at its monthly limit"),
                             tr("%@ this month, back on the 1st", formatBytes(pu.month)))
+                        "places" -> add(n, Kind.paused, np.person?.let { tr("was paused with %@'s devices: too many in use at once", it) } ?: tr("was paused: in use from too many places"),
+                            tr("back by itself later"))
                         "overage" -> add(n, Kind.paused, tr("was paused near the server's data allowance"),
                             tr("back when the next month starts"))
                         else -> add(n, Kind.paused, tr("was paused by you"), tr("stays connected, no internet"))
                     }
                 } else if (op != null && np == null) {
-                    val lifted = (op.reason == "daily" && !sameDay) || ((op.reason == "monthly" || op.reason == "overage") && !sameMonth) || op.reason == "hours"
+                    val lifted = (op.reason == "daily" && !sameDay) || ((op.reason == "monthly" || op.reason == "overage") && !sameMonth) || op.reason == "hours" || op.reason == "places"
                     val resumedDetail: String
                     if (op.reason == "hours") resumedDetail = tr("its internet hours began")
+                    else if (op.reason == "places") resumedDetail = ""
                     else if (lifted) resumedDetail = if (op.reason == "daily") tr("a new day started") else tr("a new month started")
                     else if (op.reason == "manual" || op.reason == "overage") resumedDetail = ""
                     else resumedDetail = if (op.reason == "daily") tr("won't be paused again today") else tr("won't be paused again this month")
@@ -230,6 +235,9 @@ data class UsageState(
     var labels: Map<String, String> = emptyMap(),           // device -> the name shown for it
     var caps: Map<String, SpeedCap> = emptyMap(),
     var hours: Map<String, InternetHours> = emptyMap(),
+    var places: Map<String, PlacesLimit> = emptyMap(),
+    var personPlaces: Map<String, PlacesLimit> = emptyMap(),
+    var inUse: Map<String, InUse> = emptyMap(),             // only devices in use from two places or more
     /** VPNs on this server whose data isn't in any of these numbers (reality, or an add-on). */
     var uncounted: List<String> = emptyList(),
     /** Today's hourly VPN traffic buckets (0...23), from HOUR lines in vpn-usage. */
@@ -359,6 +367,9 @@ data class UsageState(
             key == "LABEL" && f.size >= 3 -> labels = labels + (f[1] to f[2])
             key == "CAP" && f.size >= 4 -> caps = caps + (f[1] to SpeedCap(n(2).toInt(), n(3).toInt()))
             key == "HOURS" && f.size >= 3 -> InternetHours.fromSpec(f[2])?.let { hours = hours + (f[1] to it) }
+            key == "PLACES" && f.size >= 4 -> { if (n(2) > 0) places = places + (f[1] to PlacesLimit(n(2).toInt(), f[3] == "pause")) }
+            key == "PPLACES" && f.size >= 4 -> { if (n(2) > 0) personPlaces = personPlaces + (f[1] to PlacesLimit(n(2).toInt(), f[3] == "pause")) }
+            key == "INUSE" && f.size >= 4 -> { if (n(2) >= 2) inUse = inUse + (f[1] to InUse(n(2).toInt(), f[3].split(",").filter { it.isNotEmpty() })) }
             key == "UNCOUNTED" && f.size >= 2 -> uncounted = uncounted + f[1]
             key == "HOUR" && f.size >= 4 -> {
                 val h = f[1].toIntOrNull()

@@ -106,7 +106,7 @@ def works(p, first):
 # tell how much the person's other devices used.
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 FIELDS = ("upload", "download", "total", "expire")          # (upload: from the device)
-PAUSES = ("manual", "overage", "daily", "monthly", "expired", "hours")
+PAUSES = ("manual", "overage", "daily", "monthly", "expired", "places", "devices", "hours")          # (devices: places, for its person's devices together)
 RULE = re.compile(r"([1-7])(?:-([1-7]))? ([0-9]{2}):([0-9]{2})-([0-9]{2}):([0-9]{2})")          # as vpn-usage keeps them
 RULES = re.compile(r"[1-7](?:-[1-7])? [0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}(?:;[1-7](?:-[1-7])? [0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2}){0,6}")
 KIND = re.compile(r"[a-z][a-z0-9-]{1,23}")          # wg, ovpn, reality or an add-on's id
@@ -133,7 +133,7 @@ def userinfo(info, tokens, report, folder=None, server=""):
             elif r[0] == "EXPIRY" and DAY.fullmatch(r[2]): last[r[1]] = r[2]
             elif r[0] == "PERSON": person[r[1]] = r[2]
             elif r[0] == "PEXPIRY" and DAY.fullmatch(r[2]): plast[r[1]] = r[2]
-            elif r[0] == "PAUSED" and r[2] in PAUSES: paused[r[1]] = r[2]
+            elif r[0] == "PAUSED" and r[2] in PAUSES: paused[r[1]] = "devices" if r[2] == "places" and r[4:5] and r[4] else r[2]
             elif r[0] == "HOURS" and RULES.fullmatch(r[2]): spec[r[1]] = r[2]
             elif r[0] == "LABEL" and r[2].strip(): label[r[1]] = r[2].strip()[:40]
         except (IndexError, ValueError):
@@ -792,6 +792,10 @@ S = {
     "monthly": ("Paused: this month's data limit is used up. It has internet again on %s.", "已暂停：本月的流量额度用完了，%s恢复。"),
     "hours": ("Paused: it's outside its internet hours. Internet again %s.", "已暂停：现在不在上网时段内，%s恢复。"),
     "outside": ("Paused: it's outside its internet hours.", "已暂停：现在不在上网时段内。"),
+    "places": ("Paused: this VPN is in use from too many places. Turn it off where you don't need it; it comes back by itself, after an hour at the earliest.",
+               "已暂停：这个 VPN 同时在太多地方使用。请在不需要的地方关掉它；最早一小时后会自动恢复。"),
+    "devices": ("Paused: too many of your devices are in use at once. Turn the VPN off on one of them; it comes back by itself, after an hour at the earliest.",
+                "已暂停：你同时使用的设备太多。请在其中一台上关掉 VPN；最早一小时后会自动恢复。"),
     "expired": ("Paused: its last day is over.", "已暂停：最后一天已经过去。"),
     "again_day": ("The limit starts again at midnight.", "额度在午夜重新开始。"),
     "again_month": ("The limit starts again on %s.", "额度在%s重新开始。"),
