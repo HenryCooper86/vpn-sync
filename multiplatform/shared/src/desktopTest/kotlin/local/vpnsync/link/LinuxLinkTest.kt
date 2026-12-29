@@ -63,6 +63,7 @@ class LinuxLinkTest {
             case ${'$'}2 in up|trust) cat > "${'$'}d/stdin" ;; esac
             # (noted only now: a test that has waited for a call reads what went in with it next)
             echo "${'$'}*" >> "${'$'}d/args"
+            while [ -f "${'$'}d/hold" ]; do sleep 0.05; done          # (a test keeps the helper from answering)
             if [ "${'$'}1" = /bin/sh ]; then
               cat > "${'$'}d/script"
               [ -z "${'$'}code" ] || exit ${'$'}code
@@ -533,6 +534,18 @@ class LinuxLinkTest {
         assertEquals(listOf("up --block --start"), calls().drop(3))
         linux.device.stopUsing(); until { !linux.away.enabled }
         assertEquals("remove", calls().last())
+    }
+
+    /** The switch counts as on only once the helper has answered: what is chosen before that still reaches it. */
+    @Test fun whatIsChosenWhileItIsBeingSwitchedOnReachesTheHelper() = test {
+        val linux = device(); installed(); network("wifi:" + hex("home"), vpn = true)          // (nothing connects, so no `up` tells it)
+        val hold = File(dir, "hold").apply { writeText("") }
+        linux.away.enable(true); until { calls() == listOf("trust on") }
+        linux.device.choose(linux.device.entry("Paris")!!)
+        hold.delete()
+        until { calls().size == 2 }
+        assertEquals(listOf("trust on", "trust on"), calls()); assertEquals(conf("203.0.113.2", PARIS_KEY), stdin())
+        assertTrue(linux.away.enabled)
     }
 
     @Test fun whenItCannotBeSwitchedOnItStaysOffAndSaysWhy() = test {
