@@ -2354,6 +2354,25 @@ class PocketID(CLI_):
         rc, out = self.run_cli("sub", "tokyo", "off"); self.assertNotEqual(rc, 0, out)
         self.assertEqual(self.ran("vpn-sub disable"), []); self.assertEqual(self.changes(), [])
 
+    def test_sub_off_closes_the_80_of_a_pocket_id_another_mac_removed(self):
+        # (this Mac's record still says it opened 80 for Pocket ID; the server says there's none)
+        self.put(self.conf + "/tokyo.pocketid-ports", "80\n"); self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 8446\n")
+        self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-addon list", 0, ""]])
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.closed(), [80, 8446], out); self.assertIsNone(self.record())
+
+    def test_sub_off_leaves_an_80_that_was_there_before_the_removed_pocket_id(self):
+        self.put(self.conf + "/tokyo.pocketid-ports", "\n"); self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 8446\n")
+        self.ssh([["vpn-sub status", 0, "SUB\ton\t8446\t203.0.113.1\t9\n"], ["vpn-addon list", 0, ""]])
+        rc, out = self.run_cli("sub", "tokyo", "off"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.closed(), [8446], out); self.assertIsNone(self.record())
+
+    def test_taking_vpn_sync_off_closes_the_80_of_a_pocket_id_another_mac_removed(self):
+        self.put(self.conf + "/tokyo.pocketid-ports", "80\n"); self.open_at_provider(80, 8446); self.put(self.conf + "/tokyo.sub-ports", " 8446\n")
+        self.ssh([["vpn-uninstall --dry-run", 0, "What goes:\n"], ["vpn-status", 0, STATUS], ["vpn-uninstall", 0, "gone\n"]])
+        rc, out = self.run_cli("server", "uninstall", "tokyo", "--yes"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.closed(), [80, 8446], out); self.assertIsNone(self.record())
+
     # ---- removing
 
     def uninstall(self, record, subs="off", sub_record=None):

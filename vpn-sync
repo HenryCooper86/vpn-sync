@@ -4163,7 +4163,8 @@ server_uninstall() {
 				ports=$(tr ' ' '\n' <<< "$ports" | grep -vx 80 || true); pocketid_ports "$name" 80
 				info "  $(fw_name): TCP 80 stays open (Pocket ID's certificate needs it)" ;;
 			esac
-		elif [ -n "$addons" ]; then
+		# (without Pocket ID on the server, removed from another Mac too, an 80 this one opened for it goes)
+		elif [ -n "$addons" ] || grep -q "^PORT	" <<< "$snap"; then
 			if pocketid_opened "$CONFIG_DIR/$name.pocketid-ports"; then case " $ports " in *" 80 "*) ;; *) ports="$ports 80" ;; esac; fi
 			rm -f "${CONFIG_DIR:?}/${name:?}.pocketid-ports"
 		fi
@@ -6405,9 +6406,13 @@ if not said: print("Nothing: no message and no address to ask at.")' <<< "$OUT"
 			fi
 			remote "${sudo}/usr/local/sbin/vpn-sub disable" </dev/null 2>&1 | prefix_stream || die "couldn't turn it off"
 			if [ -n "$S_PROVIDER" ]; then
-				local ports="8446"
+				# Pocket ID was removed from another Mac: the 80 this one opened for it is nobody's any more
+				local ports="8446" theirs="$CONFIG_DIR/$name.pocketid-ports" stale=0
+				if [ $pid -eq 1 ] && pocketid_opened "$theirs"; then stale=1; fi
 				if [ -s "$record" ]; then ports=$(cat "$record")
-				elif [ $pid -ne 0 ]; then info "  $(fw_name): close TCP 80 $(fw_where) if nothing else uses it"; fi
+				elif [ $pid -ne 0 ] && [ $stale -eq 0 ]; then info "  $(fw_name): close TCP 80 $(fw_where) if nothing else uses it"; fi
+				if [ $stale -eq 1 ]; then case " $ports " in *" 80 "*) ;; *) ports="$ports 80" ;; esac; fi
+				[ $pid -ne 1 ] || rm -f "${CONFIG_DIR:?}/${name:?}.pocketid-ports"
 				if [ $pid -eq 0 ]; then
 					# what was opened for the subscriptions is Pocket ID's now, and closes when it is removed
 					if pocketid_opened "$record"; then pocketid_ports "$name" 80
