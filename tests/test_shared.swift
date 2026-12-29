@@ -2166,6 +2166,10 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("SnapshotParser parses PORTRANGE", ports.count, 2)
         check("ServerPort.text formats port + range", ports.text("hysteria2"), "UDP 8444, 20000-50000")
         check("ServerPort.parse matches SnapshotParser", ServerPort.parse("PORT\thysteria2\tudp\t8444\nPORTRANGE\thysteria2\tudp\t20000\t50000\n"), ports)
+        // Pocket ID's TCP 80 has a listener only during a certificate check: kept among the ports, and not probed
+        let pocketPorts = ServerPort.parse("PORT\tpocketid\ttcp\t8449\nPORT\tpocketid\ttcp\t80\nPORT\tmine\ttcp\t80\n")
+        check("Pocket ID's TCP 80 stays among the ports", pocketPorts.text("pocketid"), "TCP 8449, 80")
+        check("and isn't probed, another's TCP 80 is", pocketPorts.filter { !$0.isQuiet }.map { "\($0.vpn) \($0.port)" }, ["pocketid 8449", "mine 80"])
         let hop = ports[1]
         let fw = CloudFirewall(id: "lightsail", name: "Lightsail", others: [], rules: [PortRule(fromPort: 20000, toPort: 50000, protocol: "udp", cidrs: ["0.0.0.0/0"], firewall: "lightsail")])
         check("FirewallPlan handles PORTRANGE closable/open/closed", [

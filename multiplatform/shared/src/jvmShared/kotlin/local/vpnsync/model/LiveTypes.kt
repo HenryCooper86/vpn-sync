@@ -27,8 +27,11 @@ data class ServerPort(
     val endPort: Int get() = toPort ?: port
     val isRange: Boolean get() = endPort != port
     val portText: String get() = if (isRange) "$port-$endPort" else "$port"
-    /** Home's way in and the other server's: they never answer a stranger, so they aren't probed. */
-    val silent: Boolean get() = vpn == "home" || vpn == "relay"
+    /**
+     * Home's way in and the other server's: they never answer a stranger, so they aren't probed. Nor is Pocket ID's TCP 80:
+     * something listens there only while its certificate is checked. The firewalls still need it open.
+     */
+    val silent: Boolean get() = vpn == "home" || vpn == "relay" || (vpn == "pocketid" && proto == "tcp" && port == 80)
 
     companion object {
         /** Parses PORT and PORTRANGE TSV lines (as printed by vpn-status / vpn-probe-info). */

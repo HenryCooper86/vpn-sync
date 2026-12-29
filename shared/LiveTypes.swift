@@ -17,7 +17,9 @@ struct ServerPort: Hashable {
     var endPort: Int { toPort ?? port }
     var isRange: Bool { endPort != port }
     /// One that never answers a stranger, or isn't a VPN's (the apps' own way in): there's nothing to say when it's silent.
-    var isQuiet: Bool { ["ssh2", "home", "relay"].contains(vpn) }
+    /// Pocket ID's TCP 80 is one: something listens there only while its certificate is checked. The firewalls still need
+    /// it open, so it stays among the ports.
+    var isQuiet: Bool { ["ssh2", "home", "relay"].contains(vpn) || (vpn == "pocketid" && proto == "tcp" && port == 80) }
     var portText: String { isRange ? "\(port)-\(endPort)" : "\(port)" }
 
     /// Parses PORT and PORTRANGE TSV lines (as printed by vpn-status / vpn-probe-info).
