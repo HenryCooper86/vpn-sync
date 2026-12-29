@@ -19,10 +19,10 @@
 - **The Windows app connects this computer by itself** too: **Use the VPN on This Computer**. Windows asks for permission once, at
   the first **Connect**, and from then on it connects and disconnects without asking. It can block the internet without the VPN and
   connect when the computer starts, before anyone signs in. Only the person who installed that part can use it. Press **Stop Using
-  the VPN on This Computer…** before you uninstall the app, or a connection that is set to connect at the
-  start goes on without it. WireGuard's signed driver `wireguard.dll` comes along under its own licence. The part that connects
+  the VPN on This Computer…** before you uninstall the app: without that, a connection that is up stays up until Windows
+  restarts, and only then does the part that connects see that the app is gone and remove itself. WireGuard's signed driver `wireguard.dll` comes along under its own licence. The part that connects
   isn't signed, so Windows says its publisher is unknown, and all of this was tried only on GitHub's Windows Server, never on a
-  real PC.
+  real PC; a restart was only imitated there.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
 - **Each device's data on Hysteria2, Shadowsocks and TUIC**: now and then sing-box says that a connection ended before it
