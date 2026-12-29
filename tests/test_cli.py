@@ -2293,6 +2293,26 @@ class PocketID(CLI_):
     def test_installed_already_asks_nothing(self):
         self.open_at_provider(); self.rules(has=self.HAS); self.install()
 
+    def test_without_dynamic_dns_nothing_is_touched(self):
+        self.open_at_provider(); self.rules(["vpn-ddns status", 0, "DDNS\toff\n"])
+        rc, out = self.run_cli("addon", "tokyo", "install", "pocketid", "--accept-tos"); self.assertEqual(rc, 1, out)
+        self.assertIn("Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one", out)
+        self.assertEqual(self.log("aws"), []); self.assertEqual(self.ran("vpn-addon install"), [])
+
+    WARNING = "Pocket ID is on tokyo.duckdns.org. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one."
+
+    def test_dynamic_dns_says_what_it_does_to_pocket_id(self):
+        conf = ["addons/pocketid/conf", 0, "tokyo.duckdns.org\n"]
+        for args, said in ((("off",), True), (("duckdns", "other"), True), (("cloudflare", "vpn.example.com"), True), (("duckdns", "Tokyo"), False),
+                           (("duckdns", "tokyo.duckdns.org"), False), (("status",), False)):
+            # (the server refuses, so nothing else runs; the line is said before it's asked)
+            self.rules(conf, ["vpn-ddns off", 1, "no\n"], ["vpn-ddns set", 1, "no\n"], ["vpn-ddns status", 0, "DDNS\toff\n"], has=self.HAS)
+            rc, out = self.run_cli("ddns", "tokyo", *args, stdin="token\n"); self.assertEqual(self.WARNING in out, said, (args, out))
+        self.rules(conf, ["vpn-ddns off", 1, "no\n"]); self.assertNotIn("Pocket ID", self.run_cli("ddns", "tokyo", "off")[1])
+        # it can't be asked: the command goes on as before
+        self.rules(["vpn-addon list", 255, ""], ["vpn-ddns off", 1, "no\n"])
+        rc, out = self.run_cli("ddns", "tokyo", "off"); self.assertIn("dynamic DNS on tokyo is as it was", out); self.assertNotIn("Pocket ID", out)
+
     def test_tools_that_dont_know_it(self):
         self.open_at_provider(); self.rules(["test -f", 1, ""])
         out = self.install("--accept-tos", rc=1); self.assertIn("server tools are too old", out); self.assertEqual(self.changes(), [])
@@ -6045,6 +6065,19 @@ class Menus(CLI_):
             t.keys("left"); self.assertIn(" VPN Sync › tokyo › Devices\n", t.expect("q quit"))
             t.keys("q"); t.read(1); self.assertTrue(t.raw.endswith("\x1b[?7h\x1b[?25h\x1b[?1049l"), repr(t.raw[-40:]))
         finally: t.close()
+
+    def test_turning_dynamic_dns_off_says_what_it_does_to_pocket_id(self):
+        self.server("tokyo")
+        self.ssh([["addons/pocketid/conf", 0, "tokyo.duckdns.org\n"], ["vpn-addon list", 0, "ADDON\tpocketid\tservice\tactive\tcatalog\tPocket ID\ttcp 8449\n"]])
+        for lang, said in (("en", "Pocket ID is on tokyo.duckdns.org. Its passkeys stop working"), ("zh", "Pocket ID 在 tokyo.duckdns.org 上。")):
+            t = Term(self, more={"VPNSYNC_LANG": lang})
+            try:
+                t.expect("tokyo"); t.keys("enter"); t.expect("tokyo"); t.keys("/", *"dynamic", "enter", "enter")
+                t.expect(" $ vpn-sync ddns tokyo "); t.keys("\x1b[F"); t.expect(" $ vpn-sync ddns tokyo off"); t.keys("enter"); asked = t.expect(said, timeout=30)
+                self.assertIn("Profiles and links of tokyo" if lang == "en" else "tokyo 的", asked)
+                t.keys("n", "q"); t.read(1)
+            finally: t.close()
+        self.assertFalse(any("vpn-ddns off" in l for l in self.log("ssh")))
 
     def test_questions_and_ways_out_of_them(self):
         self.server("tokyo"); self.put(self.conf + "/tokyo.last-ip", "203.0.113.9")

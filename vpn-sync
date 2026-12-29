@@ -5971,6 +5971,23 @@ pocketid_on() {
 	grep -q "^ADDON	pocketid	" <<< "$out"
 }
 
+# pocketid_now SUDO: the name the loaded server's Pocket ID is on, which its passkeys belong to; nothing without it, or
+# when that can't be read
+pocketid_now() {
+	local out
+	pocketid_on "$1" || return 0
+	out=$(remote "${1}sed -n 's/^name=//p' /etc/vpn-sync/addons/pocketid/conf" </dev/null 2>/dev/null) || return 0
+	! [[ "$out" =~ $HOST_RE ]] || printf '%s\n' "$out"
+}
+# pocketid_leaves POCKET off|duckdns|cloudflare [NAME]: that dynamic DNS takes the name POCKET, which Pocket ID is on, away
+pocketid_leaves() {
+	[ -n "$1" ] || return 1
+	[ "$2" != off ] || return 0
+	local n; n=$(printf '%s' "${3:-}" | tr '[:upper:]' '[:lower:]')
+	if [ "$2" = duckdns ]; then n="${n%.duckdns.org}.duckdns.org"; else n="${n%.}"; fi
+	[ "$n" != "$1" ]
+}
+
 # addon_cmd SERVER catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off
 #           | count on|off|status | custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... (--file F | --url U)
 addon_cmd() {
@@ -6022,6 +6039,9 @@ addon_cmd() {
 				[ $rc -ne 2 ] || die "couldn't read which add-ons $name has; nothing was changed"
 				new=$rc; rc=0
 				if [ $new -eq 1 ]; then
+					# (the server refuses without dynamic DNS: said here before a snapshot is taken or 80 opened)
+					out=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>/dev/null) || out=""
+					! grep -qx $'DDNS\toff' <<< "$out" || die "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one"
 					case "$(remote "${sudo}/usr/local/sbin/vpn-sub status" </dev/null)" in
 						SUB$'\t'on*) ;;
 						SUB$'\t'off*) need80=1
@@ -7114,15 +7134,28 @@ ddns_cmd() {
 		*) die "usage: vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off" ;;
 	esac
 	load_server "$name"
+	local asks=0
 	if [ "$what" = duckdns ] || [ "$what" = cloudflare ]; then
-		if [ -t 0 ]; then ask_hidden tok "$([ "$what" = duckdns ] && echo "DuckDNS token" || echo "Cloudflare API token (Zone > DNS > Edit)"): "
-		else IFS= read -r tok || true; fi
-		tok=$(printf '%s' "$tok" | tr -d '[:space:]')
-		[ -n "$tok" ] || die "no token given"
+		if [ -t 0 ]; then asks=1
+		else
+			IFS= read -r tok || true
+			tok=$(printf '%s' "$tok" | tr -d '[:space:]')
+			[ -n "$tok" ] || die "no token given"
+		fi
 	fi
 	connect "" >&2 || die "can't reach $name"
 	need_tool "$name" vpn-ddns "can't use dynamic DNS yet: its server tools are too old"
 	sudo=$(sudo_prefix)
+	# (said before a token is typed, so that this can still be left)
+	if [ "$what" != status ]; then
+		local pocket; pocket=$(pocketid_now "$sudo")
+		! pocketid_leaves "$pocket" "$what" "$host" || info "  ! Pocket ID is on $pocket. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one."
+	fi
+	if [ $asks -eq 1 ]; then
+		ask_hidden tok "$([ "$what" = duckdns ] && echo "DuckDNS token" || echo "Cloudflare API token (Zone > DNS > Edit)"): "
+		tok=$(printf '%s' "$tok" | tr -d '[:space:]')
+		[ -n "$tok" ] || die "no token given"
+	fi
 	case "$what" in
 		status) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>&1) || die "$name: couldn't read its dynamic DNS"
 			ddns_say "$OUT"; return 0 ;;
@@ -11106,6 +11139,20 @@ sure() { # sure QUESTION: asked before a command that takes something away, or t
 	[ "$TUI_PLAN" = 0 ] || { tq "$1"; return 0; }
 	tui_yes "$1" || GONE=1
 }
+# pocketid_named SERVER: what pocketid_now says of it, in a process of its own (the menus keep no connection)
+pocketid_named() ( load_server "$1" && connect "" >/dev/null && pocketid_now "$(sudo_prefix)" ) 2>/dev/null
+PID_NAME=""
+sure_ddns() { # sure_ddns QUESTION: sure, for dynamic DNS; what it does to a Pocket ID on the server is said above it
+	[ "$GONE" = 0 ] || return 0
+	if [ "$TUI_PLAN" = 1 ]; then tq "$1"; tq "Pocket ID is on ${PID_NAME}. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one."; return 0; fi
+	local q; tl "$1"; q="$REPLY"
+	PID_NAME=$(pocketid_named "$SRV") || PID_NAME=""
+	if pocketid_leaves "$PID_NAME" "${ARGS[2]}" "${ARGS[3]:-}"; then
+		tl "Pocket ID is on ${PID_NAME}. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one."
+		q="$REPLY"$'\n\n '"$q"
+	fi
+	tui_yes "$q" || GONE=1
+}
 go() { # runs the command, unless a question was left
 	[ "$GONE" = 0 ] || return 0
 	if [ "$TUI_PLAN" = 1 ]; then PLAN="${ARGS[*]-}"; return 0; fi
@@ -11505,9 +11552,9 @@ menu_alerts() {
 menu_ddns() {
 	M_HEAD="VPN Sync › $SRV › Dynamic DNS"
 	E "Is it on?" "the name, and where it leads" 'ddns "$SRV" status'
-	E "Turn it on with DuckDNS…" "then asks for the account's token" 'ddns "$SRV" duckdns; arg NAME "The DuckDNS name, like mytokyo (for mytokyo.duckdns.org)"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
-	E "Turn it on with Cloudflare…" "a name in a domain of your own; then asks for an API token" 'ddns "$SRV" cloudflare; arg HOST "The full host name, like vpn.example.com"; sure "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
-	E "Turn it off" "profiles and links get the IP again" 'ddns "$SRV" off; sure "Profiles and links of $SRV get the IP again. Each device needs its new profile once. Go on?"'
+	E "Turn it on with DuckDNS…" "then asks for the account's token" 'ddns "$SRV" duckdns; arg NAME "The DuckDNS name, like mytokyo (for mytokyo.duckdns.org)"; sure_ddns "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
+	E "Turn it on with Cloudflare…" "a name in a domain of your own; then asks for an API token" 'ddns "$SRV" cloudflare; arg HOST "The full host name, like vpn.example.com"; sure_ddns "Every profile and link of $SRV gets the name. Each device needs its new profile once; until the IP changes, the one it has works. Go on?"'
+	E "Turn it off" "profiles and links get the IP again" 'ddns "$SRV" off; sure_ddns "Profiles and links of $SRV get the IP again. Each device needs its new profile once. Go on?"'
 }
 
 menu_ipv6() {
@@ -12150,6 +12197,7 @@ tui_zh() {
 	'Turn it on') REPLY='开启' ;;
 	'every VPN listens on its IPv6 address too') REPLY='每个 VPN 也在它的 IPv6 地址上监听' ;;
 	'the VPNs listen on IPv4 only again') REPLY='VPN 改回只在 IPv4 上监听' ;;
+	"Pocket ID is on ${PID_NAME}. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one.") REPLY="Pocket ID 在 ${PID_NAME} 上。这个域名不再指向这台服务器时，它的通行密钥就会失效：每个人都需要新的通行密钥。" ;;
 	"The VPNs of ${SRV} restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles get the IPv6 address after the IPv4 one: each device needs its new OpenVPN profile once. Go on?") REPLY="${SRV} 的 VPN 会重启一次，设备会重新连接。没有动态 DNS 时，OpenVPN 配置文件会在 IPv4 地址之后加上 IPv6 地址：每台设备需要导入一次新的 OpenVPN 配置文件。继续吗？" ;;
 	"The VPNs of ${SRV} restart once, and its devices reconnect. Without dynamic DNS, OpenVPN profiles lose the IPv6 address: each device needs its new OpenVPN profile once. Go on?") REPLY="${SRV} 的 VPN 会重启一次，设备会重新连接。没有动态 DNS 时，OpenVPN 配置文件会去掉 IPv6 地址：每台设备需要导入一次新的 OpenVPN 配置文件。继续吗？" ;;
 	'Set them up…') REPLY='设置提醒…' ;;
