@@ -491,6 +491,34 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
     check("gone", [m.kept == nil, m.profile == nil], [true, true])
 }
 
+/// Set up on Tokyo and Paris, with the engine and a system whose settings can fail to be written.
+@MainActor func whatTheSystemKeeps() async {
+    func made(phone: Bool = false) async -> (MadeUp, ThisDevice, MadeUpServers, MemoryPrefs, MemorySecrets) {
+        let m = MadeUp(), e = TunnelEngine(system: m, pause: { [unowned m] _ in m.step() }), s = MadeUpServers(), p = MemoryPrefs(), k = MemorySecrets()
+        let d = ThisDevice(tunnel: e, prefs: p, secrets: k, phone: phone)
+        try? await d.setUp(s.access, server: "Tokyo", device: "pixel"); try? await d.setUp(s.access, server: "Paris", device: "pixel")
+        return (m, d, s, p, k)
+    }
+    do {        // the rules can't be taken off while nothing is up
+        let (m, d, _, _, _) = await made()
+        d.setAway(true); await d.settled()
+        m.status = .disconnected; await d.look()
+        m.saveFails = NSError(domain: "x", code: 1); d.setAway(false); await d.settled()
+        check("rules that stay aren't taken for gone", [m.kept?.onDemand.isEmpty == false, d.armed, d.note == .stillUp, d.state == .off], [true, true, true, true])
+        await d.look(); check("still said", d.note, .stillUp)
+        m.saveFails = nil; d.setAway(true); await d.settled(); d.setAway(false); await d.settled()
+        check("the next time they go", [m.kept?.onDemand.isEmpty == true, d.armed, d.note == nil], [true, false, true])
+    }
+    do {        // nor after a profile that can't be used
+        let (m, d, _, _, k) = await made()
+        d.setAway(true); await d.settled()
+        m.status = .disconnected; await d.look()
+        k.all["this.Tokyo"] = nil; m.cantSave = { $0.onDemand.isEmpty }
+        d.connect(); await d.settled()
+        check("given up, but the rules are still there", [d.armed, d.note == .stillUp, d.state == .off], [true, true, true])
+    }
+}
+
 /// The rules of this device are those of the profile the server makes for another one (server/lib/subauto.py):
 /// tests/test_tunnel.sh passes what that says, for every mode, to this.
 @MainActor func rulesAsTheServerMakesThem() {
@@ -532,5 +560,6 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
     await changesOnTheServer()
     await theEnd()
     await withTheEngine()
+    await whatTheSystemKeeps()
     rulesAsTheServerMakesThem()
 }

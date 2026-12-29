@@ -346,10 +346,13 @@ final class ThisDevice: ObservableObject {
             // (what is still there is still shown)
             if tunnel.isUp, wanted == nil, holds == 0 {
                 if let e = running, profiles.contains(e) { keep(e, .stillUp) } else { note = .stillUp; leftOver = tunnel.blocked }
+                setArmed(tunnel.ruled)
                 return
             }
+            // (nothing is up, but the rules couldn't be taken off: it may still connect by itself)
+            if tunnel.ruled, wanted == nil, holds == 0 { note = .stillUp }
         }
-        setArmed(false)
+        setArmed(tunnel.ruled)
         upWith = nil; blocks = tunnel.blocked
         if !tunnel.isUp { went(false) }
     }
@@ -370,11 +373,11 @@ final class ThisDevice: ObservableObject {
             return
         }
         try? await tunnel.down()
+        setArmed(tunnel.ruled)
         guard due(p) else { return }
-        setArmed(false)
         upWith = nil
         wanted = nil; prefs.set(false, forKey: Key.on)
-        state = .off; since = nil; stats = nil; note = why; blocks = tunnel.blocked
+        state = .off; since = nil; stats = nil; note = armed ? .stillUp : why; blocks = tunnel.blocked
         went(false)
     }
 
