@@ -187,6 +187,15 @@ final class ThisDevice: ObservableObject {
         await look()
     }
 
+    /// For as long as the app runs.
+    func run() async {
+        await start()
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            await look()
+        }
+    }
+
     /// Every second while the app is open, and when the system says that something changed.
     func look() async {
         guard atRest else { return }

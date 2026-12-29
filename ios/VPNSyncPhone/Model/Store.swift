@@ -203,6 +203,9 @@ final class Store: ObservableObject {
             try? FileManager.default.moveItem(at: log, to: reachLog(new).file)
             try? FileManager.default.removeItem(at: log)
             instances[old] = nil; allowances[old] = nil; allowanceErrors[old] = nil; guards[old] = nil
+            #if VPNSYNC_TUNNEL
+            ThisDevice.shared.renamed(old, new)
+            #endif
         }
         servers = merged.servers
         save()
@@ -217,6 +220,9 @@ final class Store: ObservableObject {
         disconnect(name)
         servers.removeAll { $0.name == name }
         if demo { instances[name] = nil; allowances[name] = nil; allowanceErrors[name] = nil; guards[name] = nil; return }     // nothing real to forget
+        #if VPNSYNC_TUNNEL
+        ThisDevice.shared.forget(name)
+        #endif
         Keychain.deleteKey(for: name)
         for k in Self.perServer { prefs.removeObject(forKey: k + name) }
         try? FileManager.default.removeItem(at: reachLog(name).file)

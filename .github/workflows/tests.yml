@@ -229,7 +229,7 @@ jobs:
       - name: What connects the Mac by itself (switched off, only compiled and tested)
         run: |
           app="$RUNNER_TEMP/out/VPN Sync.app"
-          [ ! -e "$app/Contents/Library" ] && ! grep -rqiE 'NETunnelProvider|TunnelEngine|systemextension' "$app/Contents" || { echo "::error::the app people get has something of the tunnel in it"; exit 1; }
+          [ ! -e "$app/Contents/Library" ] && ! grep -rqiE 'NETunnelProvider|TunnelEngine|systemextension|ThisMacCard|LinkKeychain' "$app/Contents" || { echo "::error::the app people get has something of the tunnel in it"; exit 1; }
           VPNSYNC_TUNNEL=1 tests/test_mac_sources.sh
           app/build-tunnel.sh "$app" && app/build-tunnel.sh --sign "$app" - && codesign --verify --deep --strict "$app"
           tests/test_tunnel.sh "$app"

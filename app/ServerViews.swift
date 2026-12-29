@@ -123,6 +123,9 @@ extension Model {
         }
         if let sent = d.stringArray(forKey: "usageAlertsSent") { d.set(sent.map(renamed), forKey: "usageAlertsSent") }
         BackupKeeper.shared.renamed(old, new)
+        #if VPNSYNC_TUNNEL
+        if !isDemo { ThisDevice.shared.renamed(old, new) }
+        #endif
         forget(old)      // it's read again under the new name
         reloadServers(select: server == old ? new : nil)
         return nil
@@ -189,6 +192,9 @@ extension Model {
         d.removeObject(forKey: "allowanceAlert.\(s)"); d.removeObject(forKey: "healthAlert.\(s)")
         if let sent = d.stringArray(forKey: "usageAlertsSent") { d.set(sent.filter { !$0.hasPrefix("\(s)/") }, forKey: "usageAlertsSent") }
         BackupKeeper.shared.removed(s)
+        #if VPNSYNC_TUNNEL
+        if !isDemo { ThisDevice.shared.forget(s) }
+        #endif
         reloadServers()
         if wasSelected && !server.isEmpty { await check() }
     }
@@ -459,6 +465,9 @@ struct ServerListSheet: View {
             switch action {
             case .remove:
                 Text("This only removes it from this Mac: its settings, the copy of its key and its pinned host key. The server keeps running and its Desktop folder is kept.")
+                    #if VPNSYNC_TUNNEL
+                    .adding(isDemo ? nil : { if case .remove(let n) = action { return ThisDevice.shared.blockStays(m.linkServers(), server: n) }; return nil }())
+                    #endif
             case .uninstall:
                 Text("Its tools, timers, counters, limits and report data go, with the second SSH port, subscriptions and alerts. Paused and capped devices are free again, and every subscription address stops working. OpenVPN and WireGuard are never touched; Reality and the add-ons keep running as they are unless you remove them too. This Mac keeps the server's entry and its profiles.")
             }
