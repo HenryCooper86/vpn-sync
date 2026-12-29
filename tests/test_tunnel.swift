@@ -260,6 +260,10 @@ func states() {
     var stuck = false, answers: UInt8? = 0
     /// Rules start the tunnel whenever it's down, as the system's own do.
     var byItself = false
+    /// The Mac: the profile can only be forgotten by starting the part that connects, and that may not be allowed.
+    var forgetFails = false, startsToForget = false
+    /// The settings while it's started for that.
+    var whenForgetting: TunnelSetup?
     /// Settings that can't be written.
     var cantSave: (TunnelSetup) -> Bool = { _ in false }
     var done: [String] = []
@@ -291,7 +295,7 @@ func states() {
     }
     func remove() async throws { done.append("remove"); kept = nil; status = .invalid }
     func handOver(_ p: String, id: String) throws -> [String: NSObject] { done.append("hand over"); profile = p; return [:] }
-    func forgetProfile(_ id: String) async { done.append("forget"); profile = nil }
+    func forgetProfile(_ id: String) async -> Bool { done.append("forget"); whenForgetting = kept; if !forgetFails { profile = nil }; return !forgetFails }
     func start(_ options: [String: NSObject]) throws { done.append("start"); next = fails == nil ? [.connecting, .connected] : [.connecting, .disconnecting, .disconnected] }
     func stop() { done.append("stop"); next = stuck ? [] : [.disconnecting, .disconnected] }
     func lastError() async -> Error? { fails }
@@ -343,6 +347,9 @@ func states() {
         check("everything goes", m.did(), ["forget", "remove"])
         check("nothing left", [m.kept == nil, m.profile == nil], [true, true])
         check("and again", await failure { try await e.forget() }, nil)
+        check("only a profile from before is looked for, as on an iPhone where the app was installed again", m.did(), ["forget"])
+        m.startsToForget = true
+        check("the Mac", await failure { try await e.forget() }, nil)
         check("nothing to do", m.did(), [])
     }
     do {        // rules of the system's own end with Disconnect
@@ -388,6 +395,18 @@ func states() {
         let next = TunnelEngine(system: m, pause: { [unowned m] _ in m.step() })
         _ = await next.allowed(); try? await next.up(good)
         check("the app opened again doesn't know what is up", m.did(), ["go on", "hand over", "save"])
+    }
+    do {        // the Mac: it's started once more to forget the profile, which must not block, and only the VPN that is switched on starts
+        let (m, e) = made()
+        m.startsToForget = true
+        try? await e.ask(); try? await e.up(good, options: TunnelOptions(block: true, onDemand: [NEOnDemandRuleConnect()]))
+        m.kept?.enabled = false; m.installed = false; _ = m.did()
+        check("forget", await failure { try await e.forget() }, nil)
+        check("switched on, no block, no rules", [m.whenForgetting?.enabled, m.whenForgetting?.block, m.whenForgetting?.onDemand.isEmpty], [true, false, true])
+        check("the part that does it is installed first", m.did(), ["save block", "stop", "install", "save", "forget", "remove"])
+        try? await e.ask(); try? await e.up(good); m.refusesInstall = .approval; m.installed = false; m.forgetFails = true
+        check("one that isn't allowed", await failure { try await e.forget() } == nil, false)
+        check("its place in the settings stays", m.kept != nil, true)
     }
     do {        // a start that fails, with rules: the system has them all the same, and tries by itself
         let (m, e) = made(), always = [NEOnDemandRuleConnect()]

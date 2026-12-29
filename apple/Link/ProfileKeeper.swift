@@ -31,8 +31,20 @@ struct ProfileKeeper {
         return String(data: d, encoding: .utf8)
     }
 
-    func forget(id: String) throws {
-        let st = SecItemDelete(try query(id, finding: true) as CFDictionary)
+    #if os(macOS)
+    /// (only the one: the System keychain is every person's on this Mac, and another's app may have its own in there)
+    func forget(id: String) throws { try delete(try query(id, finding: true)) }
+    #else
+    /// Whatever it was kept under: what is in an iPhone's keychain stays when the app is deleted, and installed again it has another id.
+    func forgetAll() throws {
+        var q = try query("", finding: true)
+        q[kSecAttrAccount as String] = nil
+        try delete(q)
+    }
+    #endif
+
+    private func delete(_ q: [String: Any]) throws {
+        let st = SecItemDelete(q as CFDictionary)
         guard st == errSecSuccess || st == errSecItemNotFound else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }
     }
 

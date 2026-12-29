@@ -33,7 +33,11 @@ protocol TunnelSystem: AnyObject {
 
     /// Puts the profile where the extension finds it, or gives back what it's to be started with.
     func handOver(_ profile: String, id: String) throws -> [String: NSObject]
-    func forgetProfile(_ id: String) async
+    /// Whether the profile kept under `id` is gone. On the iPhone all of ours go: they can be from before the app was
+    /// installed again, under an id nobody knows any more.
+    func forgetProfile(_ id: String) async -> Bool
+    /// The Mac: only the part that connects can forget it, and is started for that. So it must be installed and switched on.
+    var startsToForget: Bool { get }
 
     func start(_ options: [String: NSObject]) throws
     func stop()
@@ -145,17 +149,20 @@ final class AppleTunnel: TunnelSystem {
     func handOver(_ profile: String, id: String) throws -> [String: NSObject] { [TunnelKey.profile: profile as NSString] }
 
     /// Only the extension can take it out of the System keychain, so it's started for that, and ends at once.
-    func forgetProfile(_ id: String) async {
-        guard (try? start([TunnelKey.forget: true as NSNumber])) != nil else { return }
-        for _ in 0..<25 {
+    func forgetProfile(_ id: String) async -> Bool {
+        guard (try? start([TunnelKey.forget: true as NSNumber])) != nil else { return false }
+        for _ in 0..<50 {
             try? await Task.sleep(nanoseconds: 200_000_000)
-            if status == .disconnected || status == .invalid { if TunnelFault(await lastError()) == .forgotten { return } }
+            if status == .disconnected || status == .invalid { if TunnelFault(await lastError()) == .forgotten { return true } }
         }
+        return false
     }
+    let startsToForget = true
     #else
     private var keeper: ProfileKeeper { ProfileKeeper(group: part?.group) }
     func handOver(_ profile: String, id: String) throws -> [String: NSObject] { try keeper.keep(profile, id: id); return [:] }
-    func forgetProfile(_ id: String) async { try? keeper.forget(id: id) }
+    func forgetProfile(_ id: String) async -> Bool { (try? keeper.forgetAll()) != nil }
+    let startsToForget = false
     #endif
 
     // MARK: the tunnel

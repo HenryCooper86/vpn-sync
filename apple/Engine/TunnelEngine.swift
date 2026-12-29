@@ -34,6 +34,8 @@ struct TunnelFailed: Error, Equatable {
         case rules
         /// `cancel` was called.
         case cancelled
+        /// The system still has the profile, and with it the key.
+        case profileStays
         case other
     }
     let why: Why
@@ -200,13 +202,27 @@ final class TunnelEngine {
         try await end()
     }
 
-    /// `down`, and nothing of it is left on this device: not its profile, not its place in the system's VPN settings.
-    func forget() async throws {
+    /// `down`, and the system's copy of the profile is gone. Its place in the VPN settings stays. Throws `profileStays` when it isn't.
+    func forgetProfile() async throws {
         try await down()
-        guard let s = try await loaded() else { setup = nil; return }
-        await system.forgetProfile(s.id)
+        setup = try await loaded()
+        if system.startsToForget {
+            guard var s = setup else { return }
+            // (after an update, or when it was switched off, the system doesn't start it: this asks it to)
+            if await !system.partInstalled() { try? await system.installPart() }
+            if s.block || !s.enabled { s.block = false; s.enabled = true; try await save(s) }
+        }
+        let gone = await system.forgetProfile(setup?.id ?? "")
         // (Mac: it was started once more to forget it)
         try await end()
+        if !gone { throw TunnelFailed(why: .profileStays) }
+    }
+
+    /// `forgetProfile`, and nothing else of it is left on this device either. When the profile is still there, so is its place in
+    /// the settings: only that says what it's kept under.
+    func forget() async throws {
+        try await forgetProfile()
+        guard setup != nil else { return }
         do { try await system.remove() } catch { throw TunnelFailed(why: Self.why(error)) }
         setup = nil
     }

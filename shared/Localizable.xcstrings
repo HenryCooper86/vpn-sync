@@ -6568,6 +6568,16 @@
         }
       }
     },
+    "Check that VPN Sync is allowed in System Settings, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查系统设置中是否已允许 VPN Sync，然后重试。"
+          }
+        }
+      }
+    },
     "Check the lookup": {
       "localizations": {
         "zh-Hans": {
@@ -31579,6 +31589,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "改回一台服务器？"
+          }
+        }
+      }
+    },
+    "The profile the system keeps couldn't be removed. VPN Sync tries again the next time you open it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统保留的配置无法删除。下次打开 VPN Sync 时会再次尝试。"
           }
         }
       }

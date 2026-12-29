@@ -26,6 +26,9 @@ protocol LinkTunnel: AnyObject {
     /// Ends an `up` that is on its way, which then throws `cancelled`.
     func cancel()
     func down() async throws
+    /// `down`, and the system's copy of the profile goes.
+    func forgetProfile() async throws
+    /// That, and its place in the system's settings.
     func forget() async throws
     func stats() async -> TunnelStats?
 }
@@ -89,7 +92,7 @@ enum LinkNote: Equatable {
         case .restart: self = .restart
         case .missing: self = .missing
         case .rules: self = .rulesNotSaved
-        case .cancelled, .other: self = .failed
+        case .cancelled, .profileStays, .other: self = .failed
         }
     }
 }
@@ -188,7 +191,7 @@ final class ThisDevice: ObservableObject {
             guard let self else { return }
             let known = await self.tunnel.allowed()
             self.blocks = self.tunnel.blocked
-            if self.tunnel.isUp { self.adopt() }
+            if self.tunnel.isUp { self.adopt() } else if let e = self.running, !self.profiles.contains(e) { await self.clear() }
             guard known else { return }
             self.setArmed(self.tunnel.ruled)
             // (they come after the tunnel is up: the app was ended in between)
@@ -496,11 +499,26 @@ final class ThisDevice: ObservableObject {
         write()
         secrets.remove(account(server))
         if chosen == e { choice(profiles.first) }
-        // (with the last profile there's nothing left to connect with: what went with it goes off, and its place in the system's settings)
-        if profiles.isEmpty {
-            clearChoices()
-            if !tunnel.blocked { serial { [weak self] in try? await self?.tunnel.forget() } }
+        // (with the last profile there's nothing left to connect with: what went with it goes off)
+        if profiles.isEmpty { clearChoices() }
+        serial { [weak self] in await self?.clear() }
+    }
+
+    /// The system's copy of a profile that isn't here any more goes, and with the last profile its place in the system's
+    /// settings too. Not while it's up: a block that holds. One that can't be removed is tried again when the app starts.
+    /// - unknown: also when it isn't known whose it is.
+    private func clear(unknown: Bool = false) async {
+        guard !tunnel.isUp else { return }
+        let gone = running.map { !profiles.contains($0) } ?? unknown
+        guard gone || profiles.isEmpty else { return }
+        do {
+            if profiles.isEmpty { try await tunnel.forget() } else { try await tunnel.forgetProfile() }
+            holding(nil)
+        } catch {
+            problem = running == nil ? String(localized: "Nothing was removed.")
+                : String(localized: "The profile the system keeps couldn't be removed. VPN Sync tries again the next time you open it.")
         }
+        setArmed(tunnel.ruled)
     }
 
     private func clearChoices() {
@@ -516,28 +534,37 @@ final class ThisDevice: ObservableObject {
         serial { [weak self] in
             guard let self else { return }
             do { try await self.tunnel.forget() }
-            catch { self.problem = String(localized: "Nothing was removed."); return }
+            catch {
+                let none = String(localized: "Nothing was removed.")
+                self.problem = self.phone || (error as? TunnelFailed)?.why != .profileStays ? none
+                    : sentences(none, String(localized: "Check that VPN Sync is allowed in System Settings, then try again."))
+                // (it was disconnected for that)
+                if !self.tunnel.isUp { self.isOff() }
+                return
+            }
             for e in self.profiles { self.secrets.remove(self.account(e.server)) }
             self.profiles = []; self.write(); self.choice(nil)
             self.clearChoices()
-            self.wanted = nil; self.holding(nil); self.setArmed(false)
-            self.prefs.set(false, forKey: Key.on)
-            self.state = .off; self.since = nil; self.stats = nil; self.blocks = false; self.leftOver = nil
-            self.went(false)
+            self.holding(nil); self.leftOver = nil
+            self.isOff()
         }
+    }
+
+    private func isOff() {
+        wanted = nil; prefs.set(false, forKey: Key.on)
+        state = .off; since = nil; stats = nil; blocks = false
+        setArmed(tunnel.ruled)
+        went(false)
     }
 
     func disconnectLeftOver() {
         problem = nil
         serial { [weak self] in
             guard let self else { return }
-            do {
-                try await self.tunnel.down()
-                if self.profiles.isEmpty { try await self.tunnel.forget() }
-                self.leftOver = nil; self.note = nil; self.blocks = false
-                self.holding(nil); self.setArmed(false)
-                self.went(false)
-            } catch { self.problem = Self.stillUpText }
+            do { try await self.tunnel.down() } catch { self.problem = Self.stillUpText; return }
+            self.leftOver = nil; self.note = nil
+            self.isOff()
+            await self.clear(unknown: true)
         }
     }
 

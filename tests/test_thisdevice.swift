@@ -23,13 +23,14 @@ import NetworkExtension
     /// Runs while the system is asked, or while it connects.
     var meanwhile: (@MainActor () async -> Void)?
     /// The profile and rules the system has.
-    var profile: String?, rules: [NEOnDemandRule] = []
+    var place = false, profile: String?, rules: [NEOnDemandRule] = []
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
 
     func allowed() async -> Bool { yes }
     func ask() async throws { log.append("ask"); if let m = meanwhile { meanwhile = nil; await m() }; if let refuses { throw refuses }; yes = true }
     func up(_ p: String, options: TunnelOptions) async throws {
         let to = (try? TunnelProfile(p))?.host ?? "?"
+        place = true
         if let m = meanwhile { meanwhile = nil; await m() }
         if let f = fails {
             log.append("up \(to) fails")
@@ -50,7 +51,13 @@ import NetworkExtension
     func forget() async throws {
         if forgetFails { throw TunnelFailed(why: .other) }
         try await down()
-        if profile != nil { log.append("forget") }
+        if place { log.append("forget") }
+        profile = nil; place = false
+    }
+    func forgetProfile() async throws {
+        if forgetFails { throw TunnelFailed(why: .profileStays) }
+        try await down()
+        if profile != nil { log.append("forget profile") }
         profile = nil
     }
     func stats() async -> TunnelStats? {
@@ -478,7 +485,7 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         let f = await Fx.connected()
         f.d.setAtStart(true); await f.go(); _ = f.tunnel.did()
         f.d.forget("Tokyo"); await f.go()
-        check("forgetting the one in use disconnects", [f.tunnel.did() == ["down"], f.d.profiles == [paris], f.d.atStart], [true, true, true])
+        check("forgetting the one in use disconnects", [f.tunnel.did() == ["down", "forget profile"], f.d.profiles == [paris], f.d.atStart], [true, true, true])
         f.d.forget("Paris"); await f.go()
         check("with the last profile, its choices and the system's entry go", [f.tunnel.did() == ["forget"], f.d.atStart, f.d.profiles.isEmpty], [true, false, true])
     }
@@ -577,6 +584,50 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         check("Disconnect, then Connect: it's up", [m.status == .connected, d.note == nil, d.wanted == d.chosen, d.armed], [true, true, true, true])
         d.disconnect(); await d.settled()
         check("rules off before a tunnel that is up is stopped", Array(m.did().suffix(2)), ["save", "stop"])
+    }
+    do {        // one of two servers forgotten: the system's copy of its profile goes too
+        for phone in [false, true] {
+            let (m, d, _, p, k) = await made(phone: phone)
+            m.startsToForget = !phone
+            d.choose(tokyo); d.connect(); await d.settled(); _ = m.did()
+            d.forget("Paris"); await d.settled()
+            check("the other one's is nothing to it", [m.did().isEmpty, m.profile?.contains("Tokyo/pixel") == true], [true, true])
+            try? await d.setUp(MadeUpServers().access, server: "Paris", device: "pixel")
+            d.forget("Tokyo"); await d.settled()
+            check("not in the system any more", [m.profile == nil, m.kept != nil, d.problem == nil, d.state == .off, d.profiles == [paris]], [true, true, true, true, true])
+            d.connect(); await d.settled()
+            check("and the other one connects", [m.profile?.contains("Paris/pixel") == true, m.status == .connected], [true, true])
+            // the system doesn't let go of it
+            try? await d.setUp(MadeUpServers().access, server: "Tokyo", device: "pixel")
+            m.forgetFails = true; d.forget("Paris"); await d.settled()
+            check("that is said", d.problem, "The profile the system keeps couldn't be removed. VPN Sync tries again the next time you open it.")
+            let e = TunnelEngine(system: m, pause: { [unowned m] _ in m.step() })
+            var again = ThisDevice(tunnel: e, prefs: p, secrets: k, phone: phone)
+            await again.start()
+            check("opened again, still not", [m.profile != nil, again.problem != nil], [true, true])
+            m.forgetFails = false
+            again = ThisDevice(tunnel: e, prefs: p, secrets: k, phone: phone)
+            await again.start()
+            check("then it is", [m.profile == nil, m.kept != nil, again.problem == nil], [true, true, true])
+            _ = m.did(); again = ThisDevice(tunnel: e, prefs: p, secrets: k, phone: phone); await again.start()
+            check("once", m.did(), [])
+        }
+    }
+    do {        // the last one, and Stop Using
+        for phone in [false, true] {
+            let (m, d, _, _, k) = await made(phone: phone)
+            m.startsToForget = !phone
+            d.setBlock(true); d.connect(); await d.settled()
+            m.forgetFails = true; d.stopUsing(); await d.settled()
+            check("Stop Using, but the key stays: so does everything", [m.kept != nil, m.profile != nil, d.profiles.count == 2, k.all.count == 2, d.state == .off], [true, true, true, true, true])
+            check("said", d.problem, phone ? "Nothing was removed." : "Nothing was removed. Check that VPN Sync is allowed in System Settings, then try again.")
+            m.forgetFails = false; d.stopUsing(); await d.settled()
+            check("then everything goes", [m.kept == nil, m.profile == nil, d.profiles.isEmpty, d.problem == nil], [true, true, true, true])
+        }
+        let (m, d, _, _, _) = await made()
+        d.connect(); await d.settled(); m.forgetFails = true
+        d.forget("Tokyo"); d.forget("Paris"); await d.settled()
+        check("the last server: its place in the settings stays, since only that says what the key is kept under", [m.kept != nil, d.problem != nil], [true, true])
     }
     do {        // nor after a profile that can't be used
         let (m, d, _, _, k) = await made()
