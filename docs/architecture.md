@@ -26,7 +26,8 @@ your own servers. There are three kinds of machines:
   AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync can
   also connect with it: the app fetches its own WireGuard profile over SSH and brings the tunnel up with WireGuard's
   library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)). A Linux computer that has the app can too, with
-  the kernel's WireGuard ([below](#what-runs-as-root-on-a-linux-computer)).
+  the kernel's WireGuard ([below](#what-runs-as-root-on-a-linux-computer)), and a Windows computer, with WireGuard's driver
+  ([below](#what-runs-as-system-on-a-windows-computer)).
 
 ```mermaid
 flowchart LR
@@ -65,6 +66,7 @@ iPhone app and the Android/desktop app can all do the same things and agree on w
 | `ios/` | The iPhone and iPad app, with its own SSH client (`ios/VPNSyncPhone/SSH/`, on swift-nio-ssh) | SwiftUI |
 | `shared/` | Swift used by the Mac app, the iPhone app and the demo: parsers for what the server tools print, cloud provider APIs, the sealed export file, the English and Chinese strings | Swift |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app, one codebase (`shared/`, `androidApp/`, `desktopApp/`, `tvApp/`), with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
+| `wintunnel/` | The Windows service that connects the Windows app's computer, on WireGuard's own tunnel code and signed driver | Go |
 | `homegate/` | The program that lets this Mac be the one at home for Reach Home | Go |
 | `server/` | Everything that goes onto a server: `install.sh`, the tools in `bin/`, their libraries in `lib/`, add-ons in `addons/`, systemd units in `systemd/` | bash, Python |
 | `install-mac.sh`, `install-linux.sh` | Put the command and the server bundle on this computer, and build the Mac app | bash |
@@ -127,6 +129,61 @@ The Linux app runs as you. To connect the computer itself it needs root, for whi
 - **IPv6** goes through the tunnel, or nowhere, when the profile has `::/0`, also where it's switched off by sysctl: NetworkManager and
   systemd-networkd switch it on again for the interfaces they set up.
 - `down` works without a network and without the server, and leaves routes, rules, firewall and names as they were.
+
+### What runs as SYSTEM on a Windows computer
+
+The Windows app runs as you. To connect the computer itself there is one program, `vpn-sync-tunnel.exe` ([wintunnel/](../wintunnel/README.md)):
+a Windows service that runs as SYSTEM (the account Windows itself runs as, with full rights), and the commands with which the app
+installs it and tells it what to do. The service is called **VPN Sync Tunnel** (`WireGuardTunnel$vpnsync`). The tunnel is WireGuard's
+own service code and its signed driver, `wireguard.dll`.
+
+| Where | What is there | Who may |
+|---|---|---|
+| `C:\Program Files\VPN Sync Tunnel` | the program, the driver and its licence, the licences of what is built into the program, how it's connected (`status`), the answer to the last request (`result`) | administrators write, everybody reads |
+| `…\Data` in it | the profile, the log, who installed it | SYSTEM and administrators |
+| `…\Requests` in it | the drop folder: requests to the service | who installed it writes and reads; SYSTEM and administrators |
+| the service | | who installed it starts and stops it; only administrators change it |
+
+- **Why it's safe to run as SYSTEM.** `install` asks Windows' permission question once, then copies the running program and the
+  driver, only with the checksum that is built in, into Program Files. After that only the person who installed it can start and
+  stop the service and hand it a profile. It writes the profile anew from a short list of checked values (`PostUp` and the like are
+  refused) and never runs commands from it. It loads the driver only from its own folder, and only with that checksum. A program
+  that was replaced *before* Windows' question can't be told from the right one: only a signature could say so, and it isn't signed.
+- **How the app hands the profile over.** It runs `connect` as the person, with the profile on its input, never in an argument. The
+  command puts a request file in the drop folder and starts the service. The service opens the request once, while nobody else has
+  it open, looks at whose it is, that it is a file and that it has no second name, reads it and deletes it. What isn't as it should
+  be stays where it is and is logged, and the next request takes its place. The profile is checked and read back as it will be at
+  the computer's next start before anything that is up is changed. A refused one leaves what was up. `connect`, `disconnect` and
+  `start` answer within 75 seconds; the app waits 90.
+- **Why the drop folder holds.** It is where SYSTEM meets what a person without its rights can change. No part of the way to it may
+  be a link: it is opened from the disk's first folder on without following any, and what is in it by name inside that open folder.
+  A file in it that only administrators can delete keeps the person from turning the folder itself into a link. `install` makes the
+  folder anew, and refuses when Program Files is reached through a link. Nothing in it is left to be deleted at the next restart.
+- **The block** is WireGuard's own, which it puts up in Windows' filter when the profile's `AllowedIPs` has a whole `/0`: with the
+  block the service gives it that, without it two halves. Beside it is a second set of rules of this program's, which lives as long
+  as its process: WireGuard's goes with its tunnel, this one only once the next tunnel's is there. They let through the computer
+  itself, the tunnel, the service itself (not any other run of its program), DHCP and finding the router. Every ten seconds the
+  service looks whether they are still in Windows' filter; when they aren't, it ends as after a crash and is started again. When WireGuard's service ends with an error, the
+  process that still blocks starts the service again, for up to 45 seconds. When the process is ended by force, nothing blocks until
+  Windows has started the next, about a second. A profile that doesn't send everything through the VPN is refused with the block.
+- **IPv6 and names.** When all of IPv4 goes through the VPN, all of IPv6 does too, and the other way round. Without the block,
+  questions for names still go only to the profile's name servers.
+- **At start-up** the service starts with Windows, before anybody signs in, and ends at once if there is nothing to connect with.
+  With **Connect when this computer starts** it connects with the profile it kept; nothing blocks before that. Without the block it
+  looks the server's name up again first; with it, or when nothing answers, it takes the address it had. When Windows isn't ready for
+  the new adapter it tries again, up to three times, and Windows starts a service that failed again.
+- **When the app is gone.** When the computer starts, and when the service is started with nothing to do, it looks whether the app
+  that installed it is still there; not while it's connected. **Gone** (the app or its folder is missing, and the folder above that
+  is there): it doesn't connect, so nothing is blocked, and removes itself, also with **Connect when this computer starts** on.
+  **It can't tell** (more is missing, its disk isn't there, something can't be looked at; a person's folder may come only when they
+  sign in, from another computer or a file of its own): it doesn't connect at that start, keeps the profile and removes nothing. On
+  such a computer connecting at the start does nothing until the folder is there at the start, and after the app was deleted only
+  `remove` takes the service away. With Windows' fast startup, **Shut down** isn't a start for services.
+- **How it removes itself.** `remove`, after Windows' question, and the service itself when the app is gone: the service is stopped
+  and deleted, WireGuard's driver is taken out (unless another WireGuard needs it) and the folders are deleted. A file in use, such
+  as the service's own program when it removes itself, is moved into a folder `VPN Sync Tunnel.old-…` beside them and goes at the
+  next restart. Only such moved files are ever registered for that, so installing again before the restart is safe. After `remove`,
+  Windows' stopped `WireGuard` driver entry stays.
 
 **What the tools print** is a small line protocol: one record per line, tab-separated, an upper-case word first.
 For example `vpn-update status` prints, among other lines,
@@ -283,6 +340,10 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
   to **Disconnect** (and for as long as it's to connect by itself) once more in `/var/lib/vpn-sync-link`, for root only. A computer that
   loses its power, or is turned off, while it's connected keeps that copy, with its key, also when it isn't to connect at the start: until
   the next **Disconnect**, or until the app is removed.
+- **A Windows computer that connects by itself** keeps its WireGuard profile where the app keeps its SSH keys, and while it's connected
+  (or is to connect by itself) once more in `C:\Program Files\VPN Sync Tunnel\Data`, which only SYSTEM and administrators can open.
+  **Disconnect** deletes that copy. One that was up when the computer went down, and isn't to connect at the start, is deleted when the
+  service next starts.
 - **A TV** keeps its own profile, and the SSH keys of the servers sent to it, in private app storage, wrapped by the
   Android Keystore; it gets no cloud keys.
 - **Host keys are pinned** when a server is added, and a changed key stops every connection until you trust the
@@ -334,7 +395,8 @@ and `real` run again on their own:
 | `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, a build with the oldest supported Xcode, the Go helper for Reach Home, and the release signing script |
 | `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
 | `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app |
-| `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`) |
+| `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`); the `.msi` carries the part that connects, byte for byte as built |
+| `wintunnel` | Windows | What connects the Windows app's computer, for pull requests that change it and with its box ticked: built, installed for a standard account, connected to a server on the same machine, the block, a second account, removed, the app deleted; each defence is taken out of a copy, and a test has to fail; then the app's side drives the same program |
 | `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |
 
 **Versions** live in `app/Info.plist` (the Mac app; the Android, TV and desktop apps take theirs from it), the

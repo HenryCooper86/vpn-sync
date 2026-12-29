@@ -53,6 +53,10 @@ On Linux an update leaves the computer's own connection up, and what it keeps (t
 package brings the new helper with it. After a `.tar.gz` whose helper is another, once you disconnect the card says so, and the next **Connect** asks for
 the password once to put it in.
 
+On Windows an update leaves the computer's own connection up too, and the part that connects stays the installed one. When the new
+version brings another, once you disconnect the card says so, and the next **Connect** asks for Windows' permission once more to
+install it.
+
 Where an app can't replace itself (a Mac app run from the disk image or from Downloads, a folder that can't be written to, a Linux
 app that came some other way), the button is **Release Page**, as before. While the app is doing something on a server,
 Update waits for it: on the Mac any server command, in the other apps a server being set up.

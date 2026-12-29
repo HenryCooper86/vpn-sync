@@ -36,6 +36,7 @@ interface LinkEngine {
     /**
      * Everything as it was before [up], the block too. Works without a network, without the server, and when nothing is up.
      * May throw [LinkFailed] when it couldn't and [isUp] or [blocked] still says so: it then stays shown as connected.
+     * With nothing left there, what it threw is dropped, unless it's one to [LinkFailed.tell].
      */
     suspend fun down()
     /** null when no tunnel is up (another VPN app took over, or the system ended it) and nothing blocks or holds it in its place. */
@@ -86,6 +87,8 @@ open class LinkFailed(
     val sentence: String? = null,
     /** A tunnel that is still there after this is one the engine left as it was: it isn't to be taken down. */
     val kept: Boolean = false,
+    /** From [LinkEngine.down]: its sentence is to be said also when nothing is left there. */
+    val tell: Boolean = false,
 ) : Exception(why.name, cause) {
     enum class Why {
         NotAllowed, NoName, Other,
@@ -309,8 +312,13 @@ open class LinkModel(
             if (holds > 0 && p != null && failed?.why == LinkFailed.Why.Dismissed) refused = true
             // (Disconnect didn't happen: what is still there is still shown)
             val still = running ?: chosen
-            if (failed != null && p == null && wanted == null && still != null && still in profiles) keep(still, failed.note, failed.sentence)
-            else endpoint = null
+            val there = failed != null && (failed.kept || engine.isUp() || engine.blocked())
+            if (there && p == null && wanted == null && still != null && still in profiles) keep(still, failed?.note, failed?.sentence)
+            else {
+                endpoint = null
+                // (it's gone, and there is still something to say about it)
+                if (!there && failed != null && p == null && wanted == null) { note = failed.note; detail = failed.sentence }
+            }
             return
         }
         val conf = conf(p)
@@ -337,10 +345,12 @@ open class LinkModel(
     var turns = 0; private set
     private var isUp = false
 
-    /** Why it couldn't, when something is still there. */
+    /** Why it couldn't, when something is still there, or when that is to be said all the same. */
     private suspend fun down(): LinkFailed? {
         try { engine.down() } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if ((e as? LinkFailed)?.kept == true || engine.isUp() || engine.blocked()) return e as? LinkFailed ?: LinkFailed(LinkFailed.Why.Other, e)
+            gone()
+            return (e as? LinkFailed)?.takeIf { it.tell }
         }
         gone()
         return null

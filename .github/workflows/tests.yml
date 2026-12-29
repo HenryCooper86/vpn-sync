@@ -19,6 +19,10 @@ on:
         description: "Of the app's controls, only the lines with one of these words (apart with |); empty: all of them"
         type: string
         default: ""
+      wintunnel:
+        description: Only what connects the Windows app's computer (wintunnel/), on a real Windows
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -27,6 +31,7 @@ concurrency:
 
 jobs:
   server:
+    if: ${{ !inputs.wintunnel }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -34,7 +39,7 @@ jobs:
       - name: ShellCheck
         run: |
           # what runs on a Mac or a server: warnings count too. The tests: errors
-          shellcheck -S warning vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link
+          shellcheck -S warning .github/msi-tunnel.sh vpn-sync install-mac.sh install-linux.sh app/build.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link wintunnel/*.sh wintunnel/trial/*.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
         run: for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python3 tests/test_$t.py; done
@@ -51,6 +56,7 @@ jobs:
   # The Android, Windows and Linux app (multiplatform/): its tests on the desktop JVM, the Android app built, and
   # the desktop app's folder with its own Java runtime (what the packages hold). The packages are made by the release.
   multiplatform:
+    if: ${{ !inputs.wintunnel }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -73,7 +79,7 @@ jobs:
   # The desktop app as people get it: the Windows .msi and the Linux .deb (and .rpm) built as the release builds
   # them, installed, and opened on the runner's screen (.github/desktop-smoke.sh). The pictures are the artifact.
   desktop:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.wintunnel
     strategy:
       fail-fast: false
       matrix:
@@ -93,12 +99,18 @@ jobs:
       - name: rpmbuild, a screen and pictures of it
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q rpm cpio xvfb imagemagick
+      - uses: actions/setup-go@v5
+        if: runner.os == 'Windows'
+        with: { go-version-file: wintunnel/go.mod, cache-dependency-path: wintunnel/go.sum }
+      - name: What connects the Windows computer (wintunnel/), with WireGuard's driver
+        if: runner.os == 'Windows'
+        run: wintunnel/build.sh
       # (the app lock's calls into Windows itself: only Windows can say whether they're right)
       - name: What only Windows can test
         if: runner.os == 'Windows'
         working-directory: multiplatform
         run: |
-          rc=0; ../.github/gradle.sh :shared:desktopTest --tests '*WindowsHelloTest*' || rc=$?
+          rc=0; ../.github/gradle.sh :shared:desktopTest --tests '*WindowsHelloTest*' --tests '*WindowsLinkTest*' || rc=$?
           cat shared/build/test-results/desktopTest/*WindowsHelloTest.xml || true          # (what Windows said)
           exit $rc
       - name: The installers
@@ -106,6 +118,9 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then ../.github/gradle.sh :desktopApp:packageMsi
           else ../.github/gradle.sh :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable; fi
+      - name: The .msi carries what connects the computer
+        if: runner.os == 'Windows'
+        run: .github/msi-tunnel.sh "$(ls multiplatform/desktopApp/build/compose/binaries/main/msi/*.msi)" wintunnel/out
       - name: Installed, and opened
         run: |
           out=multiplatform/desktopApp/build/compose/binaries/main
@@ -157,7 +172,7 @@ jobs:
   # The Mac app's own buttons, menus and sheets, pressed on the demo servers: what each must hand to vpn-sync, keep, copy or open is
   # tests/app-buttons.txt. A scratch copy's windows open on the runner's desktop; nothing is installed. In four parts side by side: about forty minutes each on the runner.
   mac-controls:
-    if: github.event_name != 'schedule'        # (the Monday run is for what changes upstream: the server's side)
+    if: github.event_name != 'schedule' && !inputs.wintunnel        # (the Monday run is for what changes upstream: the server's side)
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
@@ -177,7 +192,7 @@ jobs:
           python3 tests/test_app_buttons.py ${words[@]+"${words[@]}"}
 
   mac:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.wintunnel
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -216,7 +231,7 @@ jobs:
   # xclip, xdg-open, notify-send, systemctl), the tests of what only Linux does, and install-linux.sh in a temporary home.
   # What is about the Mac's own apps is skipped there, and says so.
   linux:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.wintunnel
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -231,6 +246,106 @@ jobs:
         run: python3 tests/test_cli.py
       - name: The installer
         run: tests/test_install_linux.sh
+
+  # What connects the Windows app's computer (wintunnel/): its service installed, with WireGuard's driver, for a person without
+  # administrator's rights; connected to a server on the same computer; the block; everything removed. While it's connected this
+  # computer reaches nothing outside: each time is short, and the watchdog takes it down whatever happens. For pull requests
+  # that change it, and with "wintunnel" ticked.
+  wintunnel-changed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      yes: ${{ steps.look.outputs.yes }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: look
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if grep -E '^(wintunnel/|\.github/workflows/tests\.yml$|multiplatform/shared/src/desktop[A-Za-z]*/kotlin/local/vpnsync/link/Windows)' <<< "$changed"; then echo yes=true >> "$GITHUB_OUTPUT"; fi
+
+  wintunnel:
+    needs: wintunnel-changed
+    if: ${{ !cancelled() && (inputs.wintunnel || needs.wintunnel-changed.outputs.yes == 'true') }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: wintunnel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: wintunnel/go.mod, cache-dependency-path: wintunnel/go.sum }
+      - name: Built for Intel and ARM, each with WireGuard's driver, as the app carries them (ARM is only built)
+        run: |
+          ./build.sh
+          ls -l out/*
+      - name: Its own tests (none may be skipped here)
+        run: |
+          go vet -tags trial ./...
+          go test -v -count 1 . | tee "$RUNNER_TEMP/tests.txt"
+          ! grep -e '--- SKIP' "$RUNNER_TEMP/tests.txt"
+      - name: Each of the checks only Windows can try is needed
+        run: trial/needed.sh
+      # (each one looks whether it's still its turn: the next one, or the end, takes it over)
+      - name: The watchdog
+        shell: pwsh
+        run: |
+          Set-Content "$env:RUNNER_TEMP\watchdog" tried
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', ('"Start-Sleep 660; if ((Get-Content ''' + $env:RUNNER_TEMP + '\watchdog'') -eq ''tried'') { sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe }"')
+      - name: Installed, connected, blocked, removed
+        timeout-minutes: 12
+        # (the driver taken away, put back, connected and disconnected at once: thirty times, for what goes wrong only now and then)
+        run: |
+          export TRIAL_FOLDER=$(cygpath -w "$PWD/out/amd64")
+          go test -tags trial -v -count 1 -timeout 10m ./trial
+          go test -tags trial -v -count 30 -failfast -timeout 5m -run '^TestRestart$' ./trial
+      - name: The watchdog, for the next step
+        shell: pwsh
+        run: |
+          Set-Content "$env:RUNNER_TEMP\watchdog" needed
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', ('"Start-Sleep 1500; if ((Get-Content ''' + $env:RUNNER_TEMP + '\watchdog'') -eq ''needed'') { sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe }"')
+      - name: Each of the installed service's defences is needed
+        timeout-minutes: 26
+        run: trial/needed.sh installed
+      # The app's side of it (multiplatform/: WindowsLink) with the same program and the same server. Everything it needs is
+      # downloaded and built first, so that nothing is fetched while this computer is connected.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: The app's side, built, and the server as a program of its own
+        run: |
+          go test -c -tags trial -o "$RUNNER_TEMP/trial-server.exe" ./trial
+          cd ../multiplatform && ../.github/gradle.sh :shared:desktopTest --tests '*WindowsTunnelTrialTest*'
+      - name: The watchdog, once more
+        shell: pwsh
+        run: |
+          Set-Content "$env:RUNNER_TEMP\watchdog" app
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', ('"Start-Sleep 540; if ((Get-Content ''' + $env:RUNNER_TEMP + '\watchdog'') -eq ''app'') { sc.exe delete ''WireGuardTunnel$vpnsync''; taskkill /F /IM vpn-sync-tunnel.exe }"')
+      - name: The app installs it, connects, blocks, disconnects and removes it
+        timeout-minutes: 10
+        working-directory: multiplatform
+        run: |
+          export VPNSYNC_TUNNEL_TRIAL VPNSYNC_TUNNEL_SERVER
+          VPNSYNC_TUNNEL_TRIAL=$(cygpath -w "$GITHUB_WORKSPACE/wintunnel/out")
+          VPNSYNC_TUNNEL_SERVER=$(cygpath -w "$RUNNER_TEMP/trial-server.exe")
+          rc=0
+          ./gradlew --console=plain --offline --no-configuration-cache :shared:desktopTest --tests '*WindowsTunnelTrialTest*' --rerun || rc=$?
+          results=shared/build/test-results/desktopTest/TEST-local.vpnsync.link.WindowsTunnelTrialTest.xml
+          cat "$results" || true
+          # (one that was skipped would show nothing)
+          grep -q 'tests="1" skipped="0" failures="0" errors="0"' "$results" || { echo "::error::the app's side wasn't run to its end"; exit 1; }
+          exit $rc
+      - name: Taken down, if it wasn't
+        if: always()
+        shell: pwsh
+        run: |
+          sc.exe delete 'WireGuardTunnel$vpnsync'
+          taskkill /F /IM vpn-sync-tunnel.exe
+          exit 0
 
   real:
     if: inputs.real || github.event_name == 'schedule'

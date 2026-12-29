@@ -223,9 +223,15 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: wintunnel/go.mod, cache-dependency-path: wintunnel/go.sum }
+      - name: What connects the computer (wintunnel/), with WireGuard's driver
+        run: wintunnel/build.sh
       - name: The .msi
         working-directory: multiplatform
         run: ./gradlew --console=plain :desktopApp:packageMsi
+      - name: It carries what connects the computer
+        run: .github/msi-tunnel.sh "$(ls multiplatform/desktopApp/build/compose/binaries/main/msi/*.msi)" wintunnel/out
       - name: Onto the release
         run: |
           mkdir release
