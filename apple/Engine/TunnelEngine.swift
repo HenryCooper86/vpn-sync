@@ -126,6 +126,7 @@ final class TunnelEngine {
     /// - handed: called as soon as the system has this profile in place of the one before, whatever becomes of it. When it then
     ///   doesn't come up, and there are rules (`ruled`), the system goes on trying with it.
     func up(_ profile: String, options: TunnelOptions = TunnelOptions(), handed: () -> Void = {}) async throws {
+        cancelled = false
         let p: TunnelProfile
         do { p = try TunnelProfile(profile); _ = try p.whole(block: options.block) }
         catch { throw TunnelFailed(why: .profile((error as? TunnelProfile.Refused)?.why ?? .other), kept: isUp) }
@@ -145,7 +146,9 @@ final class TunnelEngine {
             try await saveRules(options.onDemand, s)
             return
         }
-        starting = true; cancelled = false
+        // (asking a tunnel that doesn't answer takes a while)
+        if cancelled { throw TunnelFailed(why: .cancelled, kept: isUp) }
+        starting = true
         defer { starting = false }
         // No rule may start anything while it's stopped and started: that would be the profile from before, or none.
         if !was.onDemand.isEmpty { var off = was; off.onDemand = []; try await save(off) }
@@ -184,12 +187,12 @@ final class TunnelEngine {
         do { try await save(s) } catch { if ruled || !rules.isEmpty { throw TunnelFailed(why: .rules, kept: true) } }
     }
 
-    /// The start that is under way isn't wanted any more: it ends now, and `up` throws `cancelled`. Without one it does nothing:
-    /// a tunnel that is up may have rules, which have to go first (`down`).
+    /// What `up` is doing isn't wanted any more: a start that is under way ends now, one that hasn't begun doesn't begin, and `up`
+    /// throws `cancelled`. A tunnel that is up already stays for `down`: it may have rules, which have to go first.
     func cancel() {
-        guard starting, !cancelled else { return }
+        guard !cancelled else { return }
         cancelled = true
-        system.stop()
+        if starting { system.stop() }
     }
 
     /// Everything as it was before `up`, the block and the rules too. Needs no network and no server. Throws only when the

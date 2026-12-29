@@ -623,6 +623,18 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         m.startThrows = true; d.choose(paris); d.connect(); await d.settled()
         check("the iPhone has the new one, and the rules", [m.profile?.contains("Paris/pixel") == true, p.all["this.running"] as? String == "Paris/pixel", d.armed, d.note == .waiting], [true, true, true, true])
     }
+    do {        // Disconnect while a tunnel that doesn't answer is asked to go on with another server
+        let (m, d, _, _, _) = await made()
+        d.setBlock(true); d.choose(tokyo); d.connect(); await d.settled(); _ = m.did()
+        m.answers = nil; m.whenAsked = { d.disconnect() }
+        d.choose(paris); await d.settled()
+        check("Disconnect while it's asked: it isn't started again", m.did(), ["go on", "stop"])
+        check("off", [d.state == .off, d.note == nil, m.status == .disconnected], [true, true, true])
+        d.connect(); await d.settled()
+        check("Connect works after it", m.status == .connected, true)
+        m.whenAsked = { d.disconnect(); d.connect() }; d.choose(tokyo); await d.settled()
+        check("Disconnect, then Connect", [m.status == .connected, d.wanted == tokyo], [true, true])
+    }
     for asked in [true, false] {        // the Mac's installer never answers
         let m = MadeUp(), e = TunnelEngine(system: m, patience: 0.2, pause: { [unowned m] _ in m.step() })
         let d = ThisDevice(tunnel: e, prefs: MemoryPrefs(), secrets: MemorySecrets(), phone: false)
