@@ -139,9 +139,9 @@ own service code and its signed driver, `wireguard.dll`.
 
 | Where | What is there | Who may |
 |---|---|---|
-| `C:\Program Files\VPN Sync Tunnel` | the program, the driver and its licence, how it's connected (`status`), the answer to the last request (`result`) | administrators write, everybody reads |
+| `C:\Program Files\VPN Sync Tunnel` | the program, the driver and its licence, the licences of what is built into the program, how it's connected (`status`), the answer to the last request (`result`) | administrators write, everybody reads |
 | `…\Data` in it | the profile, the log, who installed it | SYSTEM and administrators |
-| `C:\ProgramData\VPN Sync Tunnel` | the drop folder: requests to the service | who installed it, SYSTEM and administrators |
+| `…\Requests` in it | the drop folder: requests to the service | who installed it writes and reads; SYSTEM and administrators |
 | the service | | who installed it starts and stops it; only administrators change it |
 
 - **Why it's safe to run as SYSTEM.** `install` asks Windows' permission question once, then copies the running program and the
@@ -150,14 +150,20 @@ own service code and its signed driver, `wireguard.dll`.
   refused) and never runs commands from it. It loads the driver only from its own folder, and only with that checksum. A program
   that was replaced *before* Windows' question can't be told from the right one: only a signature could say so, and it isn't signed.
 - **How the app hands the profile over.** It runs `connect` as the person, with the profile on its input, never in an argument. The
-  command puts a request file in the drop folder and starts the service. The service makes that folder anew at install. It opens the
-  request once, without following links, while nobody else has it open, looks at whose it is and that it has no second name, reads it
-  and deletes it. The profile is checked and read back as it will be at the computer's next start before anything that is up is
-  changed. A refused one leaves what was up.
+  command puts a request file in the drop folder and starts the service. The service opens the request once, while nobody else has
+  it open, looks at whose it is, that it is a file and that it has no second name, reads it and deletes it. What isn't as it should
+  be stays where it is and is logged, and the next request takes its place. The profile is checked and read back as it will be at
+  the computer's next start before anything that is up is changed. A refused one leaves what was up. `connect`, `disconnect` and
+  `start` answer within 75 seconds; the app waits 90.
+- **Why the drop folder holds.** It is where SYSTEM meets what a person without its rights can change. No part of the way to it may
+  be a link: it is opened from the disk's first folder on without following any, and what is in it by name inside that open folder.
+  A file in it that only administrators can delete keeps the person from turning the folder itself into a link. `install` makes the
+  folder anew, and refuses when Program Files is reached through a link. Nothing in it is left to be deleted at the next restart.
 - **The block** is WireGuard's own, which it puts up in Windows' filter when the profile's `AllowedIPs` has a whole `/0`: with the
   block the service gives it that, without it two halves. Beside it is a second set of rules of this program's, which lives as long
   as its process: WireGuard's goes with its tunnel, this one only once the next tunnel's is there. They let through the computer
-  itself, the tunnel, the service's own program, DHCP and finding the router. When WireGuard's service ends with an error, the
+  itself, the tunnel, the service itself (not any other run of its program), DHCP and finding the router. Every ten seconds the
+  service looks whether they are still in Windows' filter; when they aren't, it ends as after a crash and is started again. When WireGuard's service ends with an error, the
   process that still blocks starts the service again, for up to 45 seconds. When the process is ended by force, nothing blocks until
   Windows has started the next, about a second. A profile that doesn't send everything through the VPN is refused with the block.
 - **IPv6 and names.** When all of IPv4 goes through the VPN, all of IPv6 does too, and the other way round. Without the block,
@@ -166,11 +172,18 @@ own service code and its signed driver, `wireguard.dll`.
   With **Connect when this computer starts** it connects with the profile it kept; nothing blocks before that. Without the block it
   looks the server's name up again first; with it, or when nothing answers, it takes the address it had. When Windows isn't ready for
   the new adapter it tries again, up to three times, and Windows starts a service that failed again.
-- **How it removes itself.** `remove`, after Windows' question, stops and deletes the service, takes the driver out (unless another
-  WireGuard needs it) and deletes both folders; files in use go at the next restart, and Windows' stopped `WireGuard` driver entry
-  stays. The service also removes itself when it starts, has nothing to connect with and the
-  app that installed it is gone. Then WireGuard's driver stays in Windows. While it has something to connect with at the start, it
-  doesn't look, and stays.
+- **When the app is gone.** When the computer starts, and when the service is started with nothing to do, it looks whether the app
+  that installed it is still there; not while it's connected. **Gone** (the app or its folder is missing, and the folder above that
+  is there): it doesn't connect, so nothing is blocked, and removes itself, also with **Connect when this computer starts** on.
+  **It can't tell** (more is missing, its disk isn't there, something can't be looked at; a person's folder may come only when they
+  sign in, from another computer or a file of its own): it doesn't connect at that start, keeps the profile and removes nothing. On
+  such a computer connecting at the start does nothing until the folder is there at the start, and after the app was deleted only
+  `remove` takes the service away. With Windows' fast startup, **Shut down** isn't a start for services.
+- **How it removes itself.** `remove`, after Windows' question, and the service itself when the app is gone: the service is stopped
+  and deleted, WireGuard's driver is taken out (unless another WireGuard needs it) and the folders are deleted. A file in use, such
+  as the service's own program when it removes itself, is moved into a folder `VPN Sync Tunnel.old-…` beside them and goes at the
+  next restart. Only such moved files are ever registered for that, so installing again before the restart is safe. After `remove`,
+  Windows' stopped `WireGuard` driver entry stays.
 
 **What the tools print** is a small line protocol: one record per line, tab-separated, an upper-case word first.
 For example `vpn-update status` prints, among other lines,
@@ -383,7 +396,7 @@ and `real` run again on their own:
 | `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
 | `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app |
 | `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`); the `.msi` carries the part that connects, byte for byte as built |
-| `wintunnel` | Windows | What connects the Windows app's computer, for pull requests that change it and with its box ticked: built, installed for a standard account, connected to a server on the same machine, the block, a second account, removed; then the app's side drives the same program |
+| `wintunnel` | Windows | What connects the Windows app's computer, for pull requests that change it and with its box ticked: built, installed for a standard account, connected to a server on the same machine, the block, a second account, removed, the app deleted; each defence is taken out of a copy, and a test has to fail; then the app's side drives the same program |
 | `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |
 
 **Versions** live in `app/Info.plist` (the Mac app; the Android, TV and desktop apps take theirs from it), the
