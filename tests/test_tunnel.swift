@@ -468,7 +468,9 @@ func states() {
     if let app = CommandLine.arguments.dropFirst().first.flatMap({ Bundle(path: $0) }) {
         let part = TunnelPart.inside(app)
         check("the part in the app", part?.id, (app.bundleIdentifier ?? "") + ".tunnel")
-        check("has the app's version", part?.version, app.infoDictionary?["CFBundleVersion"] as? String)
+        // (macOS keeps the one it has when the number is the same, so every build has its own: app/build-tunnel.sh)
+        let version = (part?.version ?? "").split(separator: ".")
+        check("the app's version, and a number of its own", [version.first.map(String.init) == app.infoDictionary?["CFBundleVersion"] as? String, version.count == 2, version.last.flatMap { Int($0) } ?? 0 > 1_700_000_000], [true, true, true])
     }
 }
 

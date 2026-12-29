@@ -6,7 +6,8 @@ import SystemExtensions
 
 @MainActor
 final class MacTunnelInstaller {
-    /// Whether this version of it is installed and allowed.
+    /// Whether this very build of it is installed and allowed: each has a number of its own (app/build-tunnel.sh). With the same
+    /// number the system would say yes to an activation at once, and keep the one it has.
     func installed(_ part: TunnelPart) async -> Bool {
         let found = try? await run(OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: part.id, queue: .main))
         return (found ?? []).contains { $0.isEnabled && !$0.isUninstalling && $0.bundleVersion == part.version }
@@ -46,6 +47,7 @@ final class MacTunnelInstaller {
         var waiting: CheckedContinuation<[OSSystemExtensionProperties], Error>?
         private func end(_ r: Result<[OSSystemExtensionProperties], Error>) { waiting?.resume(with: r); waiting = nil }
 
+        // (always: whatever is there, the app goes with the one it carries)
         func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
                      withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction { .replace }
         func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) { end(.failure(TunnelFailed(why: .approval))) }

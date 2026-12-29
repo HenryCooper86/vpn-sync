@@ -57,6 +57,9 @@ sed "s/APP_ID/$app_id/g" apple/Mac/Info.plist > "$ext/Contents/Info.plist"
 for k in CFBundleShortVersionString CFBundleVersion; do
 	/usr/libexec/PlistBuddy -c "Set :$k $(plist "$app/Contents/Info.plist" $k)" "$ext/Contents/Info.plist"
 done
+# (a number of its own for every build, after the app's: macOS keeps the extension it has when the new one's number is the same,
+# and a rebuilt one would never be installed. The app's own number stays as it is)
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(plist "$app/Contents/Info.plist" CFBundleVersion).$(date +%s)" "$ext/Contents/Info.plist"
 plutil -lint -s "$ext/Contents/Info.plist"
 xcrun xcstringstool compile apple/Mac/InfoPlist.xcstrings --output-directory "$ext/Contents/Resources"
 cp apple/WireGuardKit/VPNSyncTunnel-LICENSES.txt "$ext/Contents/Resources/"
