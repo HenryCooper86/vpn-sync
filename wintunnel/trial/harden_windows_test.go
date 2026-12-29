@@ -368,9 +368,16 @@ func TestInTime(t *testing.T) {
 	if !b.install(t, "") {
 		return
 	}
+	// (without the VPN's name server: to that one every name is its own server, and this tunnel stays up for two minutes and a
+	// half. Whatever on this computer asked for one of GitHub's names in that time got that answer: twice the job was cancelled
+	// in the middle of this test, and nowhere else)
+	with := b.profile
+	b.profile = func(ways string) string { return strings.Replace(with(ways), "DNS = 10.66.0.1\n", "", 1) }
 	if !is(t, "connect", b.connect(t, "10.66.0.0/24"), "0,UP") {
 		return
 	}
+	names, _ := net.LookupHost("github.com")
+	is(t, "  the computer's names stay its own to ask for: "+strings.Join(names, " "), len(names) > 0 && !strings.Contains(strings.Join(names, " "), "10.66.0."), true)
 	tools.Privilege(t, "SeDebugPrivilege")
 	h, err := windows.OpenProcess(windows.PROCESS_SUSPEND_RESUME, false, uint32(number(pid())))
 	if err != nil {
