@@ -92,7 +92,7 @@ UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 | OpenVPN, WireGuard | Nyr 的 road-warrior 设置：`openvpn-server@server`、`wg-quick@wg0` |
 | VLESS + Reality | Xray，`xray.service`，由 `vpn-reality` 设置 |
 | Hysteria2, Shadowsocks 2022, TUIC | sing-box，每个一个 `vpnsync-<id>.service`，以 `nobody` 运行，由 `vpn-addon` 管理 |
-| AmneziaWG、AdGuard Home、Netdata、fail2ban、swap、BBR、自动安全更新 | 附加组件，`vpn-addon install <id>` |
+| AmneziaWG、AdGuard Home、Netdata、Pocket ID、fail2ban、swap、BBR、自动安全更新 | 附加组件，`vpn-addon install <id>` |
 | 工具 | `/usr/local/sbin/vpn-*`，库在 `/usr/local/lib/vpn-sync/` |
 | 设置 | `/etc/vpn-sync.conf`、`/etc/vpn-sync/`（附加组件、订阅、提醒、动态 DNS、IPv6、第二个 SSH 端口） |
 | 状态 | `/var/lib/vpn-sync/`（用量、24 小时报告、提醒状态、维护），`/var/lib/vpn-sync-sub/`（订阅的网站根目录） |
@@ -191,7 +191,7 @@ sequenceDiagram
 - **主机密钥会被固定**，在添加服务器时完成；密钥变化会阻止所有连接，直到你信任新的密钥（**Fetch New Host Key…**）。iPhone 从 Mac 的导出里得到固定好的密钥；Android 和桌面应用在第一次连接时显示指纹并固定它。
 - **iPhone 导出**用口令加密（AES-GCM），口令只显示一次。从 Mac 应用导出时，只有你勾选了才带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认带上已保存的，加 `--no-key` 则不带。
 - **一个机密能打开什么：** 订阅地址或设置链接会把 VPN 交给持有它的人；设备页面的地址只显示该设备的用量，别的什么都没有；本地的 `vpn-sync web` 面板只监听 127.0.0.1，并且带一个每次启动都会更新的密钥。
-- **下载都会校验：** Nyr 的安装脚本固定到某个提交并核对 SHA-256；Xray、sing-box、lego 和 AdGuard Home 按它们 GitHub 发布版里公布的 SHA-256 核对（能发现损坏或被替换的下载，但发现不了本身被篡改的发布版）。AmneziaWG 通过系统的包管理器从它的软件源安装。
+- **下载都会校验：** Nyr 的安装脚本固定到某个提交并核对 SHA-256；Xray、sing-box、lego、Pocket ID 和 AdGuard Home 按它们 GitHub 发布版里公布的 SHA-256 核对（能发现损坏或被替换的下载，但发现不了本身被篡改的发布版）。AmneziaWG 通过系统的包管理器从它的软件源安装。
 - **在服务器上**，含有机密的文件仅 root 可读（以 umask 077 写入）；`vpn-audit --harden` 还会在已设置密钥登录时关闭 SSH 密码登录。24 小时报告只保留设备所在的 /24（或 /48）网段，不保留它的地址。
 - **离开你的设备的内容：** 通往你的服务器的 SSH；你的云服务商的 API；每天一次向 GitHub 的 API 询问最新版本号（可以关闭）；Let's Encrypt；一个 IP 查询服务；你的动态 DNS 提供商；你的提醒服务。除此之外没有别的。完整列表见指南的[隐私与安全](guide.zh-CN.md#隐私与安全)。
 
