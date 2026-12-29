@@ -412,6 +412,7 @@ func states() {
         states()
         await engine()
         await MainActor.run { settings() }
+        await thisDevice()
         if failed > 0 { print("\(failed) failed"); exit(1) }
         print("all passed")
     }
