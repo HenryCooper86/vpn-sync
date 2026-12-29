@@ -478,6 +478,23 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("after Install, the reading until the stream says it again", shown.map { [$0?.security, $0?.reboot == true ? 1 : 0, $0?.uptime.map { Int($0) }] },
               [[0, 1, 60], [1, 0, 60], [0, 1, 60], [1, 0, nil]])
         check("the swap file has a name here", [AddonText.name("swap", "x"), AddonText.name("mine", "Mine")], [String(localized: "Swap file"), "Mine"])
+        // Pocket ID: what vpn-addon info says, and why an install was refused
+        let signInNote = "Open the sign-in link and add a passkey within 10 minutes. It signs you in as boss, works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown."
+        let pocket = ServiceInfo.parse("PANEL=https://me.duckdns.org:8449\nSIGNIN=https://me.duckdns.org:8449/lc/AbC123\nNOTE=\(signInNote)\n")
+        check("the panel and the sign-in link", [pocket.panel, pocket.signIn, pocket.user, pocket.note],
+              ["https://me.duckdns.org:8449", "https://me.duckdns.org:8449/lc/AbC123", nil, signInNote])
+        check("only web addresses are opened", [ServiceInfo.parse("PANEL=file:///etc\nSIGNIN=http://x/lc/1\n").panel, ServiceInfo.parse("SIGNIN=http://x/lc/1\n").signIn], [nil, nil])
+        check("AdGuard Home's login", [ServiceInfo.parse("PANEL=http://10.7.0.1\nUSER=admin\nPASSWORD=a=b\n").password], ["a=b"])
+        check("the notes keep their names", ["Dynamic DNS is off. Pocket ID and its passkeys work only while a.example.com still leads to this server: turn dynamic DNS on again with that name.",
+            "Pocket ID moves to b.example.com once there is a certificate for it. The passkeys made for a.example.com stop working then.", "Something newer."].map(AddonText.note),
+            ["Dynamic DNS is off. Pocket ID and its passkeys work only while a.example.com still leads to this server: turn dynamic DNS on again with that name.",
+             "Pocket ID moves to b.example.com once there is a certificate for it. The passkeys made for a.example.com stop working then.", "Something newer."])
+        let refused = "== Add-on ==\n  server: Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one\n  server: vpn-addon: Pocket ID didn't install\nvpn-sync: pocketid wasn't installed on Tokyo\n"
+        check("the server's own reason", AddonText.pocketIDRefusal(refused), "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one")
+        check("vpn-addon's, when that's all", AddonText.pocketIDRefusal("  server: vpn-addon: port 8449 is in use\nvpn-sync: no\n"), "port 8449 is in use")
+        check("no connection isn't a refusal", AddonText.pocketIDRefusal("  server: installed Pocket ID v2.1.0\nvpn-sync: lost the connection to Tokyo\n"), nil)
+        check("Pocket ID in the audit", SecurityAudit.parse("AUDIT\twarn\tpocketid\tPocket ID's admin still has no passkey: open its one-time sign-in link and add one\nAUDIT\tok\tpocketid\tPocket ID is running\n").map(\.text),
+              ["Pocket ID's admin still has no passkey: open its one-time sign-in link and add one", "Pocket ID is running"])
         check("live upkeep", ServerUpkeep.live(["UPKEEP", "0", "3", "1"]), ServerUpkeep(reboot: false, security: 3, updates: 1, tools: ""))
         // one that fixes a security hole (server tools from 1.12.0 on say which)
         let hole = ServerUpkeep.parse("REBOOT\t0\nTOOLS\t\(ServerTools.version)\nUPDATE\txray\tXray\t26.10.2\t26.10.31\t1\turgent\nUPDATE\tsing-box\tsing-box\t1\t2\t1\nUPDATE\tx\tX\t2\t2\t0\turgent\n")!

@@ -42,6 +42,9 @@ struct AuditFinding: Identifiable, Equatable {
             if let s = first(#"looks like (.+)$"#) { return String(localized: "Reality looks like \(s)") }
         case ("reality_site", .warn):
             if let s = first(#"looks like (\S+):"#) { return String(localized: "Reality looks like \(s): looking like one of Apple's sites gets a server's address blocked") }
+        case ("pocketid", .ok): return String(localized: "Pocket ID is running")
+        case ("pocketid", .warn) where message.contains("isn't running"): return String(localized: "Pocket ID isn't running, and its port is open: start it, or remove it")
+        case ("pocketid", .warn) where message.contains("no passkey"): return String(localized: "Pocket ID's admin still has no passkey: open its one-time sign-in link and add one")
         case ("mptcp", .ok): return String(localized: "MPTCP is off in the kernel")
         case ("mptcp", .warn): return String(localized: "MPTCP is on in the kernel and no VPN here needs it (CVE-2026-98432)")
         default: break
