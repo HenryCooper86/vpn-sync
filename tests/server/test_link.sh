@@ -267,6 +267,9 @@ halfway() {
 	done
 	ok "killed in the middle of up, at one moment after another: never a block that nobody knows of" "$m" $k
 	ok "  and down leaves nothing" "$n" $k
+	# (a file it was writing at that moment, before it had its name: 18 moments hit that one once in many runs)
+	c "for f in profile options trusted; do echo x > $D/\$f.new; done; $L down" >/dev/null 2>&1
+	ok "  nor what it was writing when it was killed" "$(c "ls $D | grep -c '[.]new\$'"),$(same)" 0,same
 	n=0 m=0
 	for t in $moments; do
 		c "t=$t; $L up --block < /root/p; timeout -s KILL $t $L down; $unknown" 2>/dev/null | grep "knows nothing" || m=$((m + 1))
