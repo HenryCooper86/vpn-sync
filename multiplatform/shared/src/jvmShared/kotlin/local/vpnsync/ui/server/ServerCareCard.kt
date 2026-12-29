@@ -39,7 +39,6 @@ import local.vpnsync.model.AuditFinding
 import local.vpnsync.model.DynamicDNS
 import local.vpnsync.model.SecurityAudit
 import local.vpnsync.model.ServerHome
-import local.vpnsync.model.ServiceInfo
 import local.vpnsync.model.sentences
 import local.vpnsync.store.ServerCare
 import local.vpnsync.store.ServerLive
@@ -263,7 +262,7 @@ internal class DDNSModel(val sheets: Sheets, val store: Store, val server: Strin
         working = tr("Checking %@…", server)
         store.launchCareWork {
             val pocket = try {
-                ServiceInfo.parse(store.newTool(server, "vpn-addon", "info", "pocketid", timeout = 60)).panelName
+                DynamicDNS.pocketIDName(store.run(server, DynamicDNS.pocketIDNameCommand, timeout = 60).text)
             } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             working = null
             if (pocket == null || pocket == new) set(p)

@@ -348,11 +348,13 @@ object DemoData {
         )
     }
 
+    fun pocketIDName(server: String): String = server.lowercase() + ".example.org"
+
     /** vpn-addon info's answers for the services with a panel. Pocket ID's admin has no passkey yet. */
     fun serviceInfo(id: String, server: String): List<String> = when (id) {
         "adguard" -> listOf("PANEL=http://10.7.0.1", "USER=admin", "PASSWORD=demo-password", "NOTE=Open the panel while connected to this server's VPN.")
         "pocketid" -> {
-            val name = server.lowercase() + ".duckdns.org"
+            val name = pocketIDName(server)
             listOf("PANEL=https://$name:8449", "SIGNIN=https://$name:8449/lc/demoSignInLink",
                 "NOTE=Open the sign-in link and add a passkey within 10 minutes. It signs you in as admin, works once, and stops working after an hour; until there is a passkey, a new one is made each time this is shown.")
         }

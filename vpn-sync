@@ -6020,11 +6020,11 @@ pocketid_leaves() {
 	[ "$n" != "$1" ]
 }
 
-# addon_cmd SERVER catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off
+# addon_cmd SERVER catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID | domain pocketid | hop hysteria2 on [FROM-TO] | off
 #           | count on|off|status | custom ID --name N --kind vpn|service [--ports "udp 1 tcp 2"] [--unit U]... (--file F | --url U)
 addon_cmd() {
 	local name="${1:-}" sub="${2:-}"
-	[ -n "$name" ] && [ -n "$sub" ] || die "usage: vpn-sync addon <server> catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID | hop hysteria2 on [FROM-TO] | off | count on|off|status | custom ID --name N --kind vpn|service [--ports \"udp 1 tcp 2\"] [--unit U] (--file F | --url U)"
+	[ -n "$name" ] && [ -n "$sub" ] || die "usage: vpn-sync addon <server> catalog | list | install ID [--port N] [--accept-tos] | uninstall ID | info ID | domain pocketid | hop hysteria2 on [FROM-TO] | off | count on|off|status | custom ID --name N --kind vpn|service [--ports \"udp 1 tcp 2\"] [--unit U] (--file F | --url U)"
 	shift 2
 	local range="${3:-20000-20199}"
 	if [ "$sub" = hop ]; then
@@ -6169,6 +6169,9 @@ addon_cmd() {
 			"$0" "$name" >/dev/null 2>&1 || true     # its device links to the Desktop
 			if [ "$2" = on ]; then echo "HOP=$range"; else echo "HOP=off"; fi
 			;;
+		domain)          # the name Pocket ID is on, from its own settings: "info" would make a sign-in link
+			[ "$id" = pocketid ] || die "usage: vpn-sync addon <server> domain pocketid"
+			out=$(pocketid_now "$sudo"); [ -z "$out" ] || echo "NAME=$out" ;;
 		count)
 			remote "grep -q 'vpn-addon count' /usr/local/sbin/vpn-addon" </dev/null || too_old "$name"
 			if [ "$id" = status ]; then remote "${sudo}/usr/local/sbin/vpn-addon count status" </dev/null; return; fi

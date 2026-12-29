@@ -2313,6 +2313,12 @@ class PocketID(CLI_):
         self.rules(["vpn-addon list", 255, ""], ["vpn-ddns off", 1, "no\n"])
         rc, out = self.run_cli("ddns", "tokyo", "off"); self.assertIn("dynamic DNS on tokyo is as it was", out); self.assertNotIn("Pocket ID", out)
 
+    def test_its_name_is_read_without_making_a_sign_in_link(self):
+        self.rules(["addons/pocketid/conf", 0, "tokyo.duckdns.org\n"], has=self.HAS)
+        rc, out = self.run_cli("addon", "tokyo", "domain", "pocketid"); self.assertEqual(rc, 0, out)
+        self.assertIn("NAME=tokyo.duckdns.org\n", out); self.assertEqual(self.ran("vpn-addon info"), [])
+        self.rules(); rc, out = self.run_cli("addon", "tokyo", "domain", "pocketid"); self.assertEqual(rc, 0, out); self.assertNotIn("NAME=", out)
+
     def test_tools_that_dont_know_it(self):
         self.open_at_provider(); self.rules(["test -f", 1, ""])
         out = self.install("--accept-tos", rc=1); self.assertIn("server tools are too old", out); self.assertEqual(self.changes(), [])
@@ -6476,6 +6482,10 @@ class MacApp(unittest.TestCase):
         self.assertIn('"org.nspasteboard.ConcealedType"', secret)
         self.assertIn("Outside.copySecret(p) } label: { LucideIcon(\"copy\", size: 12, label: String(localized: \"Copy the sign-in link\"))", addons)
         self.assertIn("Outside.copySecret(pw)", addons)
+
+    def test_the_mac_reads_pocket_ids_name_without_making_a_sign_in_link(self):
+        row = self.read(os.path.join(HERE, "..", "app", "DynamicDNSRow.swift"))
+        self.assertIn('["addon", server, "domain", "pocketid"]', row); self.assertNotIn('"info", "pocketid"', row)
 
     def test_every_option_is_in_the_app(self):
         options = sorted(set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", "\n".join(self.head))) - {"--hostkey-line"})

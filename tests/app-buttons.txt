@@ -102,8 +102,8 @@ Add a VPN or service;Remove;Remove	vpn-sync addon Tokyo uninstall hysteria2
 Add a VPN or service;Count Data	vpn-sync addon Tokyo count on
 Add a VPN or service;Count Data;Stop Counting	vpn-sync addon Tokyo count on	vpn-sync addon Tokyo count off
 # (Pocket ID needs dynamic DNS first; its terms are asked for unless subscriptions, which ask for the same ones, are on)
-Add a VPN or service;Set Up Dynamic DNS…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-0123456789;Use This Name;Cancel;Install Pocket ID;Copy the sign-in link	vpn-sync ddns Tokyo duckdns mytokyo	vpn-sync addon Tokyo install pocketid	vpn-sync addon Tokyo info pocketid	copies https://tokyo.duckdns.org:8449/lc/demoSignInLink
-Add a VPN or service;Turn Off…;Turn Off;Set Up Dynamic DNS…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-0123456789;Use This Name;Cancel;Install Pocket ID;Accept and Install;Open Sign-In Link	vpn-sync sub Tokyo off	vpn-sync addon Tokyo install pocketid --accept-tos	opens https://tokyo.duckdns.org:8449/lc/demoSignInLink
+Add a VPN or service;Set Up Dynamic DNS…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-0123456789;Use This Name;Cancel;Install Pocket ID;Copy the sign-in link	vpn-sync ddns Tokyo duckdns mytokyo	vpn-sync addon Tokyo install pocketid	vpn-sync addon Tokyo info pocketid	copies https://tokyo.example.org:8449/lc/demoSignInLink
+Add a VPN or service;Turn Off…;Turn Off;Set Up Dynamic DNS…;Dynamic DNS name=mytokyo;Dynamic DNS token=demo-token-0123456789;Use This Name;Cancel;Install Pocket ID;Accept and Install;Open Sign-In Link	vpn-sync sub Tokyo off	vpn-sync addon Tokyo install pocketid --accept-tos	opens https://tokyo.example.org:8449/lc/demoSignInLink
 
 # ports
 The ports Tokyo listens on|Ports;choose:Check Now	vpn-sync probe-info Tokyo	menus: vpn-sync reach Tokyo

@@ -249,6 +249,7 @@ enum DemoAnswers {
             default: lines = ["REALITY\ton\t8443\t\(site)\t"]
             }
         }
+        else if command.hasSuffix(DynamicDNS.pocketIDNameCommand) { lines = ["NAME=\(DemoData.pocketIDName(name))"] }
         else if command.hasSuffix("/vpn-status") { lines = DemoData.snapshot(name) }
         else if let f = words("vpn-rekey") { lines = ["REKEYED=\(f.first ?? "")"] }
         else if command.contains("vpn-report networks") { lines = DemoData.networks() }

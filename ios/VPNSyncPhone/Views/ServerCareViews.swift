@@ -367,9 +367,9 @@ struct DynamicDNSSheet: View {
         let new = DynamicDNS.fullName(name, provider)
         working = String(localized: "Checking \(server)…")
         Task {
-            let out = try? await store.newTool(server, "vpn-addon", "info", "pocketid", timeout: 60)
+            let read = try? await store.run(server, DynamicDNS.pocketIDNameCommand, timeout: 60)
             working = nil
-            if let pocket = ServiceInfo.parse(out ?? "").panelName, pocket != new { renaming = (new, pocket) }
+            if let pocket = DynamicDNS.pocketIDName(read?.text ?? ""), pocket != new { renaming = (new, pocket) }
             else { set(provider) }
         }
     }

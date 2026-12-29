@@ -421,6 +421,8 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         check("the message on the pages", PageNotice.parse(run("Tokyo", "/usr/local/sbin/vpn-sub notice")).text.isEmpty, false)
         let pocket = ServiceInfo.parse(run("Tokyo", "/usr/local/sbin/vpn-addon info pocketid"))
         check("Pocket ID's made-up sign-in link", [pocket.signIn?.hasPrefix("https://"), pocket.panel != nil], [true, true])
+        check("Pocket ID's made-up name", DynamicDNS.pocketIDName(run("Tokyo", "sudo -n " + DynamicDNS.pocketIDNameCommand)), "tokyo.example.org")
+        check("on the sign-in link and the panel", [pocket.panelName, pocket.signIn.flatMap { URL(string: $0)?.host }], ["tokyo.example.org", "tokyo.example.org"])
         check("AdGuard Home's made-up login", ServiceInfo.parse(run("Tokyo", "/usr/local/sbin/vpn-addon info adguard")).user, "admin")
         check("an unknown command just succeeds", [DemoAnswers.run("Tokyo", "/usr/local/sbin/vpn-nothing x").code == 0, run("Tokyo", "/usr/local/sbin/vpn-nothing x").isEmpty], [true, true])
         check("a snapshot", onlineLabels(run("Tokyo", "/usr/local/sbin/vpn-status"), labels: [:]) != nil, true)

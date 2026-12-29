@@ -16,6 +16,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import local.vpnsync.Strings
 import local.vpnsync.model.AddonInfo
+import local.vpnsync.model.DynamicDNS
+import local.vpnsync.model.SnapshotParser
+import local.vpnsync.store.ServerCare
 import local.vpnsync.store.exported
 import local.vpnsync.store.importExported
 import local.vpnsync.store.ok
@@ -102,5 +105,22 @@ class ServicesSheetTest {
             onNodeWithText("boss").assertDoesNotExist()
             onNodeWithText("SecretPassword9").assertDoesNotExist()
         }
+    }
+
+    @Test fun askingAboutANewNameReadsPocketIDsAndMakesNoSignInLink() = fixture { f, _ ->
+        val asked = mutableListOf<String>()
+        f.connector.before = { asked += it }
+        f.connector.answers["addons/pocketid/conf"] = ok("NAME=me.duckdns.org\n")
+        val live = f.store.live["Tokyo"]!!
+        val parser = SnapshotParser()
+        for (l in listOf("SNAPSHOT\t1000", "ADDON\tpocketid\tservice\tPocket ID", "END")) parser.feed(l)?.let { live.apply(it) }
+        val model = DDNSModel(Sheets(), f.store, "Tokyo", ServerCare(), live)
+        model.name = "other"
+        model.token = "token-0123456789"
+        model.use()
+        assertTrue(asked.any { it == "sudo -n " + DynamicDNS.pocketIDNameCommand }, asked.toString())
+        assertTrue(asked.none { "vpn-addon" in it }, asked.toString())
+        // another name than Pocket ID's: asked first, so nothing is set yet
+        assertTrue(asked.none { "vpn-ddns set" in it }, asked.toString())
     }
 }

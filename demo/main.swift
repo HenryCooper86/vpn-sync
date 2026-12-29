@@ -229,6 +229,8 @@ case "addon":
         FileManager.default.createFile(atPath: securedMark("pocketid-" + args[1]), contents: nil); say("INSTALLED=pocketid")
     } else if args.count > 3 && args[2] == "uninstall" && args[3] == "pocketid" {
         try? FileManager.default.removeItem(atPath: securedMark("pocketid-" + args[1]))
+    } else if args.count > 3 && args[2] == "domain" && args[3] == "pocketid" {
+        say("NAME=\(DemoData.pocketIDName(args[1]))")
     } else if args.count > 3 && args[2] == "info" {
         for l in DemoData.serviceInfo(args[3] == "pocketid" ? "pocketid" : "adguard", server: args[1]) { say(l) }
     }

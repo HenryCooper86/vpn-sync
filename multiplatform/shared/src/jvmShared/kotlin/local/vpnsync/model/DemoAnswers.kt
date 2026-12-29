@@ -260,6 +260,7 @@ object DemoAnswers {
             if (reality.firstOrNull() == "set") reality.getOrNull(2)?.let { coverSite[name] = it }
             lines = DemoData.coverSites(coverSite[name] ?: DemoData.coverSite)
         }
+        else if (command.endsWith(DynamicDNS.pocketIDNameCommand)) lines = listOf("NAME=" + DemoData.pocketIDName(name))
         else if (command.endsWith("/vpn-status")) lines = DemoData.snapshot(name, now)
         else if (rekey != null) lines = listOf("REKEYED=${rekey.firstOrNull() ?: ""}")
         else if (command.contains("vpn-report networks")) lines = DemoData.networks(now)

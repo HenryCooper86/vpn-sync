@@ -81,10 +81,10 @@ struct DynamicDNSRow: View {
         let on = { _ = Task { await change(args, String(localized: "Turning on dynamic DNS…"), token) } }
         guard hasPocketID else { on(); return }
         working = true
-        let (code, out) = await m.runCLI(["addon", server, "info", "pocketid"], quiet: true)
+        let (code, out) = await m.runCLI(["addon", server, "domain", "pocketid"], quiet: true)
         working = false
         let new = DynamicDNS.fullName(args[3], cloudflare ? .cloudflare : .duckdns)
-        if code == 0, let pocket = ServiceInfo.parse(out).panelName, pocket != new {
+        if code == 0, let pocket = DynamicDNS.pocketIDName(out), pocket != new {
             leaving = Leaving(title: String(localized: "Use \(new)?"), button: String(localized: "Use This Name"), name: pocket, go: on)
         } else { on() }
     }

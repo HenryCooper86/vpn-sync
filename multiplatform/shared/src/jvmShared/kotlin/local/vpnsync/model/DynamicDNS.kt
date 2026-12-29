@@ -30,6 +30,15 @@ data class DynamicDNS(
             return if (p == Provider.duckdns) n.removeSuffix(".duckdns.org") + ".duckdns.org" else n.removeSuffix(".")
         }
 
+        /**
+         * Reads the name Pocket ID is on from its own settings, as root. (Not vpn-addon info: that makes a new sign-in link
+         * while its admin has no passkey.)
+         */
+        const val pocketIDNameCommand = "sed -n 's/^name=/NAME=/p' /etc/vpn-sync/addons/pocketid/conf"
+
+        /** The NAME= line of that. */
+        fun pocketIDName(out: String): String? = out.split("\n").lastOrNull { it.startsWith("NAME=") && it.length > 5 }?.substring(5)?.trim()
+
         /** Said before dynamic DNS is turned off, or to another name, on a server with Pocket ID, which is on [name]. */
         fun pocketIDWarning(name: String): String =
             tr("Pocket ID is on %@. Its passkeys stop working when that name no longer leads to this server: everyone needs a new one.", name)

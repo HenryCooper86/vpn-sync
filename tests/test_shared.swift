@@ -494,6 +494,9 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         check("DuckDNS's whole name", DynamicDNS.fullName(" MyTokyo ", .duckdns), "mytokyo.duckdns.org")
         check("DuckDNS's given whole", DynamicDNS.fullName("mytokyo.duckdns.org", .duckdns), "mytokyo.duckdns.org")
         check("Cloudflare's", DynamicDNS.fullName("VPN.Example.com.", .cloudflare), "vpn.example.com")
+        check("Pocket ID's name, as it keeps it", [DynamicDNS.pocketIDName("  trying 203.0.113.1 ok\nNAME=me.duckdns.org\n"), DynamicDNS.pocketIDName("NAME=\n"),
+              DynamicDNS.pocketIDName("vpn-sync: unknown: domain\n")], ["me.duckdns.org", nil, nil])
+        check("read without asking for a sign-in link", [DynamicDNS.pocketIDNameCommand.contains("addons/pocketid/conf"), DynamicDNS.pocketIDNameCommand.contains("vpn-addon")], [true, false])
         check("Pocket ID's name", ServiceInfo.parse("PANEL=https://tokyo.duckdns.org:8449\n").panelName, "tokyo.duckdns.org")
         check("the server's own reason", AddonText.pocketIDRefusal(refused), "Pocket ID needs dynamic DNS on this server first: a passkey belongs to a name, and an IP address can't have one")
         check("vpn-addon's, when that's all", AddonText.pocketIDRefusal("  server: vpn-addon: port 8449 is in use\nvpn-sync: no\n"), "port 8449 is in use")
