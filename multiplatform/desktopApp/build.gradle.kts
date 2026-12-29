@@ -21,6 +21,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.swing)
 }
 
+// The part that connects a Linux computer (linux/link), carried in the app for the copy from the .tar.gz to install.
+tasks.named<ProcessResources>("processResources") { from("linux/link") { into("linux-link") } }
+
 compose.desktop {
     application {
         mainClass = "local.vpnsync.desktop.MainKt"

@@ -33,10 +33,28 @@ interface LinkEngine {
      * an engine that blocks what goes past the VPN keeps the block meanwhile. Throws [LinkFailed], and nothing else.
      */
     suspend fun up(profile: String, options: LinkOptions)
-    /** Everything as it was before [up], the block too. Works without a network, without the server, and when nothing is up. */
+    /**
+     * Everything as it was before [up], the block too. Works without a network, without the server, and when nothing is up.
+     * May throw [LinkFailed] when it couldn't and [isUp] or [blocked] still says so: it then stays shown as connected.
+     */
     suspend fun down()
-    /** null when no tunnel is up (another VPN app took over, or the system ended it). */
+    /** null when no tunnel is up (another VPN app took over, or the system ended it) and nothing blocks or holds it in its place. */
     suspend fun stats(): LinkStats?
+
+    // The rest is for an engine whose tunnel and block outlive the app (the Linux computer's).
+
+    /** Whether there is a tunnel now. */
+    fun isUp(): Boolean = false
+    /** Whether a block of the engine's own holds now, tunnel or not: only [down], which the person asks for, takes it away. */
+    fun blocked(): Boolean = false
+    /** The tunnel went by itself; what is kept for it may stay (connecting when the computer starts). */
+    suspend fun lost() = down()
+    /** Whether a tunnel that is gone was taken down on purpose (on a Wi-Fi the person trusts, or by a command): nothing went wrong then. */
+    fun ended(): Boolean = false
+    /** [LinkOptions.atStart] was switched, and nothing is put up again for it. Throws [LinkFailed] when it couldn't. */
+    suspend fun startAtBoot(yes: Boolean) {}
+    /** Whether the port checks would now go through this VPN instead of the network itself. */
+    fun probesInside(): Boolean = false
 }
 
 /** What a person chose about the tunnel. An engine that can't do one of these leaves it. */
@@ -47,6 +65,8 @@ data class LinkOptions(
     val except: Set<String> = emptySet(),
     /** Nothing leaves outside the VPN while it's up. */
     val block: Boolean = false,
+    /** The system itself brings it up when the computer starts. */
+    val atStart: Boolean = false,
 )
 
 /** Bytes since the tunnel is up, and when the server last answered (ms since 1970, 0: not yet). */
@@ -56,9 +76,23 @@ data class LinkStats(
     val keptOn: Boolean = false,
     /** And lets nothing past it (Android's Block connections without VPN). */
     val blocks: Boolean = false,
+    /** The tunnel isn't there just now, though the engine still holds the connection (a Linux computer's, after networking was off). */
+    val gone: Boolean = false,
 )
 
-open class LinkFailed(val why: Why, cause: Throwable? = null) : Exception(why.name, cause) { enum class Why { NotAllowed, NoName, Other } }
+open class LinkFailed(
+    val why: Why, cause: Throwable? = null,
+    /** What to say instead of the usual words for [why]. */
+    val sentence: String? = null,
+    /** A tunnel that is still there after this is one the engine left as it was: it isn't to be taken down. */
+    val kept: Boolean = false,
+) : Exception(why.name, cause) {
+    enum class Why {
+        NotAllowed, NoName, Other,
+        /** The person closed the system's password window: nothing is wrong, and nothing is said. */
+        Dismissed,
+    }
+}
 
 enum class LinkState { Off, Connecting, Connected, NoAnswer }
 /** Why it's off though it was wanted, or what else to say once. */
@@ -88,6 +122,8 @@ open class LinkModel(
     var chosen: LinkEntry? by mutableStateOf(null); private set
     var link: LinkState by mutableStateOf(LinkState.Off); private set
     var note: LinkNote? by mutableStateOf(null); private set
+    /** The engine's own words for [note] ([LinkFailed.sentence]). */
+    var detail: String? by mutableStateOf(null); private set
     var stats: LinkStats? by mutableStateOf(null); private set
     /** Since when it's connected, on [now]'s clock. */
     var since: Long? by mutableStateOf(null); private set
@@ -105,6 +141,10 @@ open class LinkModel(
     private var pressed = false
     /** How many of [off] run now. */
     private var holds = 0
+    /** The person closed the password window when [off] was to take the tunnel down. */
+    private var refused = false
+    /** What the tunnel was last put up with, while it is. */
+    private var running: LinkEntry? = null
     private val work = Channel<Unit>(Channel.CONFLATED)
     private val worker: Job
     /** How often the worker was asked, and up to which of those it's done. */
@@ -118,7 +158,16 @@ open class LinkModel(
         worker = scope.launch { for (x in work) if (brought.value < asked) { val n = asked; bring(); brought.value = n } }
     }
 
+    /**
+     * What it would connect with is another now: another server, a new profile, connecting at the start. For a computer that
+     * also connects while the app is closed, and has a copy for that.
+     */
+    var changed: () -> Unit = {}
+
     val on: Boolean get() = link != LinkState.Off
+
+    /** Nothing is on its way up or down. */
+    val atRest: Boolean get() = holds == 0 && brought.value >= asked
 
     /** What [e]'s profile is kept under. Two with the same take each other's place. */
     protected open fun account(e: LinkEntry): String = kept + e.id
@@ -129,26 +178,63 @@ open class LinkModel(
 
     open fun connect() {
         val p = chosen ?: return
-        note = null
+        quiet()
         scope.launch {
-            if (!engine.allowed() && !engine.ask()) { note = LinkNote.NotAllowed; return@launch }
+            try {
+                if (!engine.allowed() && !engine.ask()) { note = LinkNote.NotAllowed; return@launch }
+            } catch (e: LinkFailed) {
+                if (e.why != LinkFailed.Why.Dismissed) { note = LinkNote.Failed; detail = e.sentence }
+                return@launch
+            }
             want(p)
         }
     }
 
-    open fun disconnect() { note = null; want(null) }
+    open fun disconnect() { quiet(); want(null) }
+
+    private fun quiet() { note = null; detail = null }
 
     fun choose(p: LinkEntry) {
         if (p !in profiles) return
         chosen = p
         prefs.setString(kept + CHOSEN, p.id)
         if (on && wanted != p) want(p)
+        changed()
     }
 
     /** What [options] says is another now: a tunnel that is up is put up again with it. */
     fun optionsChanged() { if (on && wanted != null && holds == 0) begin() }
 
-    fun connectAtStart(yes: Boolean) { atStart = yes; prefs.setBool(kept + AT_START, yes) }
+    /** Connect, on the card of a connection that is wanted but has no tunnel: up again, with a block staying meanwhile. */
+    fun tryAgain() { if (on) { quiet(); pressed = true; optionsChanged() } }
+
+    fun connectAtStart(yes: Boolean) {
+        val was = atStart
+        keepAtStart(yes)
+        scope.launch {
+            try { engine.startAtBoot(yes) } catch (e: LinkFailed) {
+                // (the switch says what is so)
+                if (was != yes && atStart == yes) { keepAtStart(was); changed() }
+                if (e.why != LinkFailed.Why.Dismissed) { note = LinkNote.Failed; detail = e.sentence }
+            }
+        }
+        changed()
+    }
+
+    private fun keepAtStart(yes: Boolean) { atStart = yes; prefs.setBool(kept + AT_START, yes) }
+
+    /**
+     * A tunnel or a block that is there already (put up when the computer started, or left from before the app was closed),
+     * with [e]'s profile: shown as connected, without putting it up again.
+     */
+    fun adopt(e: LinkEntry, since: Long? = null) {
+        if (on || holds > 0 || brought.value < asked || e !in profiles) return
+        keep(e, null, null)
+        this.since = since
+    }
+
+    /** What the port checks would go through ([LinkEngine.probesInside]). */
+    fun probesInside(): Boolean = engine.probesInside()
 
     /** After the device started ([started]), or the system started the app again: up again if it was, without asking anything. */
     fun connectAgain(started: Boolean) {
@@ -159,10 +245,19 @@ open class LinkModel(
     }
 
     /** The system started the app to be its VPN (Android's Always-on): up, as after the device's start, and again and again. */
-    fun systemAsks() { if (!on && chosen != null) { note = null; want(chosen, pressed = false) } }
+    fun systemAsks() { if (!on && chosen != null) { quiet(); want(chosen, pressed = false) } }
 
     /** On a network where it's to connect by itself: up, without asking anything, and again and again. */
-    fun connectAway() { if (!on && chosen != null && engine.allowed()) { note = null; want(chosen, pressed = false) } }
+    fun connectAway() { if (!on && chosen != null && engine.allowed()) { quiet(); want(chosen, pressed = false) } }
+
+    /** No longer wanted, with the tunnel and a block of the engine's own left as they are: only Disconnect ends those. */
+    protected fun leave() {
+        watching?.cancel(); watching = null
+        wanted = null; running = null; pressed = false
+        link = LinkState.Off; since = null; stats = null; endpoint = null; note = null; detail = null; keptOn = false; blocks = false
+        prefs.setBool(kept + WAS_ON, false)
+        keepAlive(false)
+    }
 
     private fun want(p: LinkEntry?, pressed: Boolean = true) {
         wanted = p; this.pressed = pressed
@@ -181,20 +276,23 @@ open class LinkModel(
     }
 
     /** Waits until the tunnel is as it was wanted when this was called: up (answered or not), or down. */
-    protected suspend fun settled() { val n = asked; brought.first { it >= n } }
+    suspend fun settled() { val n = asked; brought.first { it >= n } }
 
     /**
      * Runs [what] with the tunnel down, and puts it up again after it if it's still wanted then. Meanwhile it stays wanted:
      * [link] says Connecting, the app is kept alive, and an app that is ended on the way connects again when it's back.
      */
-    protected suspend fun <T> off(what: suspend () -> T): T {
+    protected suspend fun <T> off(what: suspend () -> T, refusedThen: (() -> T)? = null): T {
         holds++
         try {
             begin(); settled()
-            return what()
+            // (the password window was closed: the tunnel is as it was, and [what] isn't done)
+            return if (refused && refusedThen != null) refusedThen() else what()
         } finally {
             holds--
-            if (holds == 0 && wanted != null) begin()
+            val w = wanted
+            if (holds == 0 && w != null) { if (refused) keep(w, null, null) else begin() }
+            if (holds == 0) refused = false
         }
     }
 
@@ -206,7 +304,15 @@ open class LinkModel(
     private suspend fun bring() {
         watching?.cancel(); watching = null
         val p = wanted
-        if (p == null || holds > 0) { down(); endpoint = null; return }
+        if (p == null || holds > 0) {
+            val failed = down()
+            if (holds > 0 && p != null && failed?.why == LinkFailed.Why.Dismissed) refused = true
+            // (Disconnect didn't happen: what is still there is still shown)
+            val still = running ?: chosen
+            if (failed != null && p == null && wanted == null && still != null && still in profiles) keep(still, failed.note, failed.sentence)
+            else endpoint = null
+            return
+        }
         val conf = conf(p)
         if (!due(p)) return
         if (conf == null) { gaveUp(p, LinkNote.NotReadable); return }
@@ -214,19 +320,45 @@ open class LinkModel(
         clockIsRight(p)
         if (!due(p)) return
         try { up(p, conf) } catch (e: LinkFailed) {
-            gaveUp(p, when (e.why) { LinkFailed.Why.NotAllowed -> LinkNote.NotAllowed; LinkFailed.Why.NoName -> LinkNote.NoName; LinkFailed.Why.Other -> LinkNote.Failed })
+            gaveUp(p, e.note, e.sentence, e.kept)
             return
         }
         if (due(p)) watching = scope.launch { watch(p) }
+    }
+
+    private val LinkFailed.note: LinkNote? get() = when (why) {
+        LinkFailed.Why.NotAllowed -> LinkNote.NotAllowed
+        LinkFailed.Why.NoName -> LinkNote.NoName
+        LinkFailed.Why.Other -> LinkNote.Failed
+        LinkFailed.Why.Dismissed -> null
     }
 
     /** Goes up each time the tunnel goes up or down: a connection from before that is dead. */
     var turns = 0; private set
     private var isUp = false
 
-    private suspend fun down() {
-        try { engine.down() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-        if (isUp) { isUp = false; turns++ }
+    /** Why it couldn't, when something is still there. */
+    private suspend fun down(): LinkFailed? {
+        try { engine.down() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if ((e as? LinkFailed)?.kept == true || engine.isUp() || engine.blocked()) return e as? LinkFailed ?: LinkFailed(LinkFailed.Why.Other, e)
+        }
+        gone()
+        return null
+    }
+
+    private fun gone() { running = null; if (isUp) { isUp = false; turns++ } }
+
+    /** [e] stays wanted with what is there now, and is watched; nothing is put up. */
+    private fun keep(e: LinkEntry, why: LinkNote?, said: String?) {
+        watching?.cancel()
+        wanted = e; running = e; pressed = false
+        chosen = e; prefs.setString(kept + CHOSEN, e.id); prefs.setBool(kept + WAS_ON, true)
+        keepAlive(true)
+        link = LinkState.Connecting; since = null; stats = null; note = why; detail = said
+        if (!isUp) { isUp = true; turns++ }
+        scope.launch { conf(e)?.let { if (wanted == e) endpoint = WireGuardConf.endpoint(it) } }
+        // (an answer from a while ago counts, and without one it says so at once)
+        watching = scope.launch { watch(e, began = now() - STALE_MS) }
     }
 
     /**
@@ -247,15 +379,20 @@ open class LinkModel(
     private suspend fun up(p: LinkEntry, conf: String) {
         var names = 0; var others = 0
         val began = now()
-        while (due(p)) try { engine.up(conf, options()); isUp = true; turns++; return } catch (e: LinkFailed) {
+        while (due(p)) try { engine.up(conf, options()); isUp = true; running = p; turns++; return } catch (e: LinkFailed) {
+            // (nor by itself where the engine left what was up as it was: a switch of a choice isn't tried over and over)
+            val alone = !pressed && !(e.kept && engine.isUp())
             val again = when (e.why) {
-                LinkFailed.Why.NoName -> ++names < NAME_TRIES && now() - began < NAMES_MS || !pressed
-                LinkFailed.Why.Other -> !pressed && ++others < OTHER_TRIES
-                LinkFailed.Why.NotAllowed -> false
+                LinkFailed.Why.NoName -> ++names < NAME_TRIES && now() - began < NAMES_MS || alone
+                LinkFailed.Why.Other -> alone && ++others < OTHER_TRIES
+                LinkFailed.Why.NotAllowed, LinkFailed.Why.Dismissed -> false
             }
             if (!again || !due(p)) throw e
             // (the tunnel to the server before may be a dead one, and names are asked for through it)
-            if (names == 1 && e.why == LinkFailed.Why.NoName) down()
+            // (not for the same profile again, as with a switch: what is up stays up)
+            if (names == 1 && e.why == LinkFailed.Why.NoName && !engine.blocked() && !(running == p && engine.isUp())) {
+                down()?.let { if (it.why == LinkFailed.Why.Dismissed) throw it }
+            }
             val pause = if (names >= NAME_TRIES) LATER_MS else NAME_MS
             var waited = 0L
             while (due(p) && waited < pause) { delay(LOOK_MS); waited += LOOK_MS }
@@ -263,22 +400,29 @@ open class LinkModel(
     }
 
     /** Off, and why; not when something else is wanted by now. (An engine may have put back the tunnel that was there before.) */
-    private suspend fun gaveUp(p: LinkEntry, why: LinkNote) {
-        down()
+    private suspend fun gaveUp(p: LinkEntry, why: LinkNote?, said: String? = null, left: Boolean = false) {
+        // A block that holds stays until Disconnect, and so does what was up when the password window was closed, or what the
+        // engine left as it was.
+        if (due(p) && (engine.blocked() || (why == null || left) && engine.isUp())) {
+            keep(running?.takeIf { engine.isUp() && it in profiles } ?: p, why, said)
+            return
+        }
+        // (with no reason there is nothing to take down, and asking would open the password window again)
+        if (why == LinkNote.TakenOver) { try { engine.lost() } catch (e: CancellationException) { throw e } catch (_: Exception) {}; gone() }
+        else if (why == null) gone() else down()
         if (!due(p)) return
         // (what may work the next time is tried again when the device starts the next time)
         wanted = null; prefs.setBool(kept + WAS_ON, why == LinkNote.NoName || why == LinkNote.Failed)
-        link = LinkState.Off; since = null; stats = null; endpoint = null; note = why; keptOn = false; blocks = false
+        link = LinkState.Off; since = null; stats = null; endpoint = null; note = why; detail = said; keptOn = false; blocks = false
         keepAlive(false)
     }
 
     /** What the server says: it answered, not yet, or not for a while. */
-    private suspend fun watch(p: LinkEntry) {
-        val began = now()
+    private suspend fun watch(p: LinkEntry, began: Long = now()) {
         while (due(p)) {
             val s = engine.stats()
             if (!due(p)) return
-            if (s == null) { gaveUp(p, LinkNote.TakenOver); return }
+            if (s == null) { gaveUp(p, if (engine.ended()) null else LinkNote.TakenOver); return }
             stats = s; keptOn = s.keptOn; blocks = s.blocks
             // (an answer from before this tunnel isn't one; a second's room: the library rounds)
             val fresh = s.answered >= began - 1_000 && now() - s.answered < STALE_MS
@@ -300,16 +444,17 @@ open class LinkModel(
         val i = profiles.indexOfFirst { account(it) == account(e) }
         val old = profiles.getOrNull(i)
         if (old != e) { if (old == null) profiles.add(e) else profiles[i] = e; write() }
-        note = null
+        quiet()
         if (chosen == null || chosen == old || !on) { chosen = e; prefs.setString(kept + CHOSEN, e.id) }
         if (on && wanted == (old ?: e)) want(e)          // (its new keys)
+        changed()
     }
 
     open fun remove(e: LinkEntry) {
         if (wanted == e) want(null) else if (chosen == e && !on) prefs.setBool(kept + WAS_ON, false)
         profiles.remove(e); write()
         try { secrets.remove(account(e)) } catch (_: Exception) {}
-        if (chosen == e) { chosen = profiles.firstOrNull(); prefs.setString(kept + CHOSEN, chosen?.id) }
+        if (chosen == e) { chosen = profiles.firstOrNull(); prefs.setString(kept + CHOSEN, chosen?.id); changed() }
     }
 
     private suspend fun conf(e: LinkEntry): String? = try { withContext(io) { secrets.get(account(e)) } } catch (x: CancellationException) { throw x } catch (_: Exception) { null }

@@ -49,6 +49,7 @@ tests/test_ios.sh                  # the iPhone app's own logic
 tests/test_mac_sources.sh          # the Mac app's sources
 tests/test_sign_release.sh         # packaging/sign-release.sh, with stand-ins for gh and apksigner and a throwaway key
 tests/server/test_tools.sh         # the server tools, in a container (needs Docker)
+tests/server/test_link.sh          # what connects the Linux app's computer, with NetworkManager and without, in containers too (6 minutes)
 tests/test_vpn_usage.sh; tests/test_vpn_status.sh    # counting and the live list, in a container too
 for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python3 tests/test_$t.py; done
 (cd multiplatform && ./gradlew :shared:desktopTest)  # the Android, TV, Windows and Linux apps' logic and screens

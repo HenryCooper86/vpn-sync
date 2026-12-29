@@ -49,6 +49,10 @@ The version is in each file's name (`VPN-Sync-1.15.0.zip`), so the signature cov
 7. The app opens again. On Android it doesn't: Android ends the app while it replaces it, and an install the app asked for itself
    has no **Open** button, so the person opens it from the launcher. What was downloaded is deleted, also after a failure or Cancel.
 
+On Linux an update leaves the computer's own connection up, and what it keeps (the profile, connecting at the start, the trusted Wi-Fi). A
+package brings the new helper with it. After a `.tar.gz` whose helper is another, once you disconnect the card says so, and the next **Connect** asks for
+the password once to put it in.
+
 Where an app can't replace itself (a Mac app run from the disk image or from Downloads, a folder that can't be written to, a Linux
 app that came some other way), the button is **Release Page**, as before. While the app is doing something on a server,
 Update waits for it: on the Mac any server command, in the other apps a server being set up.

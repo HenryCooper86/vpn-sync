@@ -1,5 +1,6 @@
 // Connect away from Wi-Fi you trust: what was chosen, and what it does when the phone's network is another. The platform
-// says which network there is (seen); everything here is called on the main thread.
+// says which network there is (seen); everything here is called on the main thread. On a Linux computer the helper does it,
+// also with the app closed (LinuxAway): only Net and the decision are shared with it.
 package local.vpnsync.link
 
 import androidx.compose.runtime.getValue
@@ -39,7 +40,10 @@ fun netUnder(all: Collection<Under>): Net {
 
 enum class AwayDo { Connect, Disconnect, Nothing }
 
-/** A Wi-Fi whose name isn't known isn't one that is trusted. What Android keeps on stays, and another VPN app isn't pushed out. */
+/**
+ * What to do on [net]. [keptOn]: the VPN stays on trusted Wi-Fi too (Android's Always-on VPN, a Linux computer's block).
+ * A Wi-Fi whose name isn't known isn't one that is trusted. What Android keeps on stays, and another VPN app isn't pushed out.
+ */
 fun awayDecision(net: Net, trusted: Collection<String>, keptOn: Boolean, anotherVpn: Boolean): AwayDo = when {
     net == Net.None -> AwayDo.Nothing
     net is Net.Wifi && net.name != null && net.name in trusted -> if (keptOn) AwayDo.Nothing else AwayDo.Disconnect

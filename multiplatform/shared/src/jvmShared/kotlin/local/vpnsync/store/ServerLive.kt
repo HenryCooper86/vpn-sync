@@ -311,6 +311,8 @@ class ServerLive internal constructor(val name: String, private val store: Store
 
     var reach: ProbeReport? by mutableStateOf(null); private set
     var reaching: Boolean by mutableStateOf(false); private set
+    /** The last check didn't run: it would have gone through this computer's own VPN. */
+    var reachThroughVpn: Boolean by mutableStateOf(false); private set
     private var probeKeys: ProbeKeys? = null       // null: fetched at the next check
     /** Counts the networks (and pauses) so far: a check begun on another one isn't shown or recorded. */
     private var network = 0
@@ -354,6 +356,9 @@ class ServerLive internal constructor(val name: String, private val store: Store
      */
     suspend fun checkReach(confirm: Boolean = true): Unit = withContext(store.main) {
         if (store.locked || reaching) return@withContext
+        // (a result would say how the ports are from the server itself, and go on record as this network's)
+        reachThroughVpn = !store.demo && store.thisDevice?.probesInside() == true
+        if (reachThroughVpn) { confirmTask?.cancel(); reach = null; return@withContext }
         reaching = true
         try {
             if (store.demo) {
@@ -378,6 +383,8 @@ class ServerLive internal constructor(val name: String, private val store: Store
                 if (list.isEmpty() || store.locked) return@withContext
                 val keys = probeKeys
                 r = withContext(store.io) { store.probe(host, list, keys) }
+                // (connected while it ran: some went through the VPN)
+                if (store.thisDevice?.probesInside() == true) { reachThroughVpn = true; reach = null; return@withContext }
             } while (from != network)
             reach = r
             val report = r

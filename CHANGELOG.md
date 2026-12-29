@@ -10,6 +10,12 @@
   **Block the internet without the VPN** opens Android's VPN settings and says what to turn on there. With Android's **Always-on
   VPN** the app connects by itself, and says that Android keeps it on instead of offering **Disconnect**.
   **Connect away from Wi-Fi you trust** connects on any other network and disconnects on the ones you have trusted.
+- **The Linux app connects this computer by itself** too, with NetworkManager or wg-quick: **Use the VPN on This Computer**. It can
+  block the internet without the VPN, which holds when the connection drops, and connect when the computer starts, before anyone
+  signs in. Nothing lifts that block without telling you first. **Connect away from Wi-Fi you trust** works there too, with NetworkManager, and also while the app is closed. When
+  networking was switched off and on, the connection comes back by itself. While it's connected, the check for blocked ports
+  waits until you disconnect. The `.deb` and `.rpm` bring the part that connects, and end the connection and take that part away
+  when the app is removed; the `.tar.gz` installs it with your password the first time you press **Connect**.
 - **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
   licence (GPL) isn't this project's. Connecting works as before.
 - **Each device's data on Hysteria2, Shadowsocks and TUIC**: now and then sing-box says that a connection ended before it

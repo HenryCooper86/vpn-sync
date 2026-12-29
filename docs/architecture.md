@@ -25,7 +25,8 @@ your own servers. There are three kinds of machines:
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
   AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync can
   also connect with it: the app fetches its own WireGuard profile over SSH and brings the tunnel up with WireGuard's
-  library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)).
+  library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)). A Linux computer that has the app can too, with
+  the kernel's WireGuard ([below](#what-runs-as-root-on-a-linux-computer)).
 
 ```mermaid
 flowchart LR
@@ -90,6 +91,42 @@ own `~/.config/vpn-sync/known_hosts` with `StrictHostKeyChecking=yes`, and one s
 minutes (`ControlMaster`). To find a server it tries, in order, its private IP through another server when it is set
 up behind one (`JUMP`, an SSH `-W` hop), the last IP it saw, the configured address, the cloud provider's idea
 of the address, and the VPN tunnel addresses; at each address the usual SSH port first, then the second one.
+
+### What runs as root on a Linux computer
+
+The Linux app runs as you. To connect the computer itself it needs root, for which there is one helper, `vpn-sync-link`
+(`multiplatform/desktopApp/linux/link/`). The `.deb` and `.rpm` bring it; the app from the `.tar.gz` installs it with your password.
+
+| File | What it is |
+|---|---|
+| `/usr/lib/vpn-sync-link/vpn-sync-link` | the helper: `up`, `down`, `start on\|off`, `trust on\|off`, `network`, `boot`, `remove`, all as root; `here` (which network this is) needs none |
+| `/usr/share/polkit-1/actions/local.vpnsync.link.policy` | who may run it with `pkexec`: anyone, with an administrator's password. At the screen it isn't asked for again for a few minutes |
+| `/usr/share/polkit-1/rules.d/50-local.vpnsync.link.rules` | the exception: an administrator (a member of `sudo` or `wheel`) at the screen isn't asked at all |
+| `vpn-sync-link-block.service`, `vpn-sync-link.service` | the block before there's a network, then the tunnel; enabled only while **Connect when this computer starts** is on and it's connected |
+| `90-vpn-sync-link`, among NetworkManager's dispatcher scripts | run by NetworkManager as root when a network comes or goes; while the helper connects by itself or the block is on, it starts `network`, and passes nothing on |
+| `/var/lib/vpn-sync-link/` | root only: the profile, the options, the server's last address, the trusted Wi-Fi names |
+| `/run/vpn-sync-link/status` | for everyone: how it's connected, no secrets |
+
+- **Who can do what.** A connection, its block and their removal hold for everyone who uses the computer, so they take what a system-wide
+  connection of NetworkManager's takes on Ubuntu: an administrator. An administrator at the screen isn't asked; anyone else at the
+  screen needs an administrator's password, and so does everybody over SSH, administrators too. polkit before 0.106 (Ubuntu 22.04)
+  doesn't read the rule: there the `.deb` says the same in that polkit's own form
+  (`/var/lib/polkit-1/localauthority/10-vendor.d/local.vpnsync.link.pkla`), and with the `.tar.gz` everyone is asked.
+- **It trusts nothing it's given.** Any program of yours could call it, so it reads the profile against a short list of keys, checks
+  each value and writes a new one: a `PostUp` line would be a command as root, and is refused. Wi-Fi names, which anyone nearby can choose,
+  come and are kept in hex and are only compared.
+- **The tunnel** is a connection of NetworkManager's, kept in `/run`, or `wg-quick`'s where NetworkManager doesn't run or is told to
+  leave the network alone (Ubuntu, installed as a server). NetworkManager
+  brings it back when networking was off; `wg-quick`'s routing rules are marked so that systemd-networkd leaves them alone.
+- **The block** is a table of its own in nftables (`inet vpn_sync_link`). It lets out the tunnel, its own packets to the server,
+  DHCP and finding the router, and is there from `up` to `down`, whatever becomes of the tunnel or the app. `nftables.service` empties
+  the whole firewall when it's started, loaded again or stopped; systemd then runs the helper, which puts the block back a moment later
+  (`/run/systemd/system/nftables.service.d/90-vpn-sync-link.conf`, there while the block is). The status says `block=yes` before the
+  block is on and until it's off. Only `nft` can lift it, so the packages require `nftables`; if it's gone all the same, `down` and
+  `remove` end with 12 and say so, and a restart of the computer lifts it.
+- **IPv6** goes through the tunnel, or nowhere, when the profile has `::/0`, also where it's switched off by sysctl: NetworkManager and
+  systemd-networkd switch it on again for the interfaces they set up.
+- `down` works without a network and without the server, and leaves routes, rules, firewall and names as they were.
 
 **What the tools print** is a small line protocol: one record per line, tab-separated, an upper-case word first.
 For example `vpn-update status` prints, among other lines,
@@ -242,6 +279,10 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
 
 - **The apps lock:** Touch ID or the password on the Mac, Face ID on the iPhone, the biometric prompt on Android, Windows
   Hello on Windows. The TV asks for its PIN before a change.
+- **A Linux computer that connects by itself** keeps its WireGuard profile where the app keeps its SSH keys, and from **Connect**
+  to **Disconnect** (and for as long as it's to connect by itself) once more in `/var/lib/vpn-sync-link`, for root only. A computer that
+  loses its power, or is turned off, while it's connected keeps that copy, with its key, also when it isn't to connect at the start: until
+  the next **Disconnect**, or until the app is removed.
 - **A TV** keeps its own profile, and the SSH keys of the servers sent to it, in private app storage, wrapped by the
   Android Keystore; it gets no cloud keys.
 - **Host keys are pinned** when a server is added, and a changed key stops every connection until you trust the
