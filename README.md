@@ -13,12 +13,18 @@ English | [简体中文](README.zh-CN.md)
 
 <p align="center">
   <a href="#what-you-get">Features</a> ·
-  <a href="#screenshots">Screenshots</a> ·
   <a href="#install">Install</a> ·
   <a href="#first-steps">First steps</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/architecture.md">How it works</a> ·
   <a href="https://vpnsync.bionicloud.net">Website</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/HenryCooper86/vpn-sync/releases/latest"><img src="https://img.shields.io/github/v/release/HenryCooper86/vpn-sync?label=release" alt="Newest release"></a>
+  <a href="https://github.com/HenryCooper86/vpn-sync/actions/workflows/tests.yml"><img src="https://github.com/HenryCooper86/vpn-sync/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/HenryCooper86/vpn-sync" alt="MIT licence"></a>
 </p>
 
 <p align="center">
@@ -31,26 +37,122 @@ the install you have, or makes a new one, and puts every server and device in on
 
 ## What you get
 
-| | |
+|  |  |
 |---|---|
-| **See** | Who's online, on which VPN, from which country, how fast, and how much data each device used, today, this month and by the hour. Trends: this month against the last, a calendar of every day, and when a limit is used up. How well the link holds up and which VPN is blocked where you are. Every server at once, and the best one to use now. A 24-hour report of connects, drops and why |
-| **Control** | Add and remove devices on every VPN at once, set data limits and a last day per device or person (apps such as Hiddify show the device what it has left, and each device has a page of its own with charts of what it used and a message from you), internet hours and a speed cap per device, a limit on how many places a device (or how many of a person's devices) may be in use at once, pause a device, restart a VPN. A guest pass in one step: it stops after its last day, and can remove itself some days later. New keys for a lost device |
-| **Profiles** | QR codes and files for each device, rewritten by the server when its IP changes, or with a dynamic DNS name that follows it. One subscription address per device for the link VPNs, a one-time setup link, a VPN that turns itself on away from home (iPhone, iPad, Mac), profiles with Chinese sites direct, and a choice of which sites use the VPN on each device. In through one server and out through another |
-| **Blocked networks** | Finds out which VPN your network blocks, and which one still works. Remembers what worked on each network. Adds VLESS + Reality (with XHTTP), AmneziaWG (with a stronger disguise), Hysteria2 (with port hopping), Shadowsocks 2022 or TUIC |
-| **Server care** | CPU, memory and disk, with alerts, also sent by the server itself; servers watch each other. Updates its own tools, Xray and sing-box, and installs the system's security updates when you say so. Encrypted backups on a schedule, and moving to another server. One-click add-ons: AdGuard Home, Pocket ID (sign-in with passkeys), fail2ban, security updates, a swap file for small servers. Reach Home: shared folders, a printer or a camera at home, through the VPN. Privacy switches: devices kept apart, encrypted DNS, fewer logs. A security audit with safe hardening. **Am I Protected?** checks the device in your hands. `vpn-sync doctor` checks the whole setup |
-| **Cloud servers** | On AWS Lightsail, Hetzner Cloud, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud: create a server, start, stop, delete, snapshots, firewall ports and the monthly data allowance (where the provider has them), with a guard that pauses devices before it runs out, and a static IP on Lightsail |
-| **iPhone and iPad** | The same servers over SSH, with the Mac switched off. Shortcuts and Siri: who's online, the fastest server, a guest pass, pause a device, start or stop a server. On the iPad the servers sit in a sidebar beside the server's page. Some things are only on the Mac, see below |
-| **Android, Windows and Linux** | The iPhone app's features on an Android phone or tablet and on a Windows or Linux computer. Servers come from the Mac's export, from a key and address typed in, or from the computer's own `vpn-sync` command; the app can export them for another device. On Android, Windows and Linux it also connects the phone or computer itself, with WireGuard. Some things are only on the Mac, see below |
-| **Android TV and Google TV** | Connects the TV itself to your VPN, with WireGuard: one button, and it can connect again whenever the TV starts. Your phone or computer sends the TV its profile; nothing is typed with the remote. It can also show your servers and, with a PIN, manage them: devices, limits, restarts and updates. [How](docs/guide.md#send-to-tv) |
-| **Only on the Mac** (and mostly in the command) | Creating and deleting cloud servers, snapshots and static IPs, stopping idle servers, add-ons and port hopping, changing ports, IPv6, turning subscriptions on and choosing what they route, restoring and scheduling backups, removing old guest passes by itself, servers that watch each other, renaming and uninstalling a server, notifications and the menu bar |
-| **Terminal** | The `vpn-sync` command, for scripts, with `--json` output, zsh and bash completion, and a small page in your browser (`vpn-sync web`) |
+| **See** | Who's online, on which VPN, from where and how fast. Data per device and person by the hour, day and month, with trends and a 24-hour report. |
+| **Control** | Add, pause or remove a device on every VPN at once. Limits, a last day, internet hours and a speed cap per device or person, a limit on places at once, and guest passes. |
+| **Profiles** | QR codes and files that follow the server's IP. A subscription address and a one-time setup link per device, a VPN that turns itself on away from home, and a choice of which sites use the VPN. |
+| **Blocked networks** | Finds out which VPN your network blocks and which one still works. Adds VLESS + Reality, AmneziaWG, Hysteria2, Shadowsocks 2022 or TUIC. |
+| **Server care** | Load, alerts, updates, encrypted backups, add-ons such as AdGuard Home and Pocket ID (sign-in with passkeys), privacy switches and a security audit. Reach Home: folders, a printer or a camera at home, through the VPN. |
+| **Cloud servers** | Create, start, stop, snapshot and delete on AWS Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud, with the data allowance watched. |
+| **Every platform** | Mac, iPhone and iPad, Android, Windows and Linux manage the same servers over SSH, each without the others. On Android, Windows and Linux the app also connects the phone or computer itself, with WireGuard. Shortcuts and Siri on the iPhone. |
+| **Android TV** | Connects the TV itself, with one button. Your phone or computer sends it the profile. With a PIN it manages your servers too. [How](docs/guide.md#send-to-tv) |
+| **Terminal** | The `vpn-sync` command: menus (`vpn-sync tui`), `--json` for scripts, and a small page in your browser (`vpn-sync web`). |
+
+<details>
+<summary><b>Only on the Mac</b> (and mostly in the command)</summary>
+
+Creating and deleting cloud servers, snapshots and static IPs, stopping idle servers, add-ons and port hopping, changing ports, IPv6, turning subscriptions on and choosing what they route, restoring and scheduling backups, removing old guest passes by itself, servers that watch each other, renaming and uninstalling a server, notifications and the menu bar.
+
+</details>
 
 Every feature in detail: **[the guide](docs/guide.md)**. How it works inside, from the apps to the servers to a release: **[architecture](docs/architecture.md)**.
+
+## Install
+
+|  | Needs | Get it |
+|---|---|---|
+| **Mac** | macOS 14 or later, Apple silicon or Intel | `VPN-Sync-….dmg` from the [newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest). It brings the `vpn-sync` command |
+| **Only the command** | A Mac, or Linux with bash, python3, OpenSSH and curl | `brew install HenryCooper86/vpn-sync/vpn-sync` on a Mac, `./install-linux.sh` on Linux |
+| **iPhone and iPad** | iOS 17 or later | Built with Xcode from `ios/` |
+| **Android** | Android 8 or later | `VPN-Sync-….apk` |
+| **Android TV, Google TV** | Android 8 or later | `VPN-Sync-…-android-tv.apk` |
+| **Windows** | Windows 10 or later, x64 | `VPN-Sync-…-windows-x64.msi` |
+| **Linux app** | x64 or arm64 | `.deb`, `.rpm` or `.tar.gz` |
+| **Server** | Ubuntu, Debian, AlmaLinux, Rocky Linux, CentOS Stream or Fedora, with SSH and `sudo` | The app installs what's needed |
+
+Every file is in the [newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest), and on the website's [download page](https://vpnsync.bionicloud.net/download/).
+
+<details>
+<summary><b>Each platform, step by step</b>: the warning at the first start, checking the download, building it yourself, how the servers get into the other apps</summary>
+
+**Mac**, macOS 14 or later, Apple silicon or Intel. Download `VPN-Sync-….dmg` (or the `.zip`) from the
+[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest), open it and move **VPN Sync** to
+Applications. The app isn't notarized by Apple, so macOS asks once: open it, then **System Settings → Privacy &
+Security → Open Anyway**. It brings the `vpn-sync` command with it. `shasum -a 256 -c SHA256SUMS`, next to the
+download, checks that the file is the one the release made.
+
+Only the command, with [Homebrew](https://brew.sh):
+
+```bash
+brew install HenryCooper86/vpn-sync/vpn-sync
+```
+
+Or build it yourself, with Xcode 26 or later, or its Command Line Tools:
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-mac.sh
+```
+
+**Linux**, for the command only (no Mac app): bash 3.2 or later, python3, OpenSSH and curl.
+
+```bash
+git clone https://github.com/HenryCooper86/vpn-sync.git
+cd vpn-sync
+./install-linux.sh
+```
+
+What works there and what doesn't: [On Linux](docs/guide.md#on-linux)
+
+**iPhone and iPad**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
+`ios/VPNSyncPhone.xcodeproj` in Xcode and run it on your phone. With a free Apple ID, reinstall it
+every 7 days.
+
+**Android**, 8 or later: download `VPN-Sync-….apk` from the
+[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest) on the phone and open it; Android asks
+once to allow installs from the browser or Files. Updates install over it.
+
+**Android TV and Google TV**, 8 or later: `VPN-Sync-…-android-tv.apk`. A TV has no browser of its own: enter the file's
+address from the [newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest) in an app such as
+Downloader (from the TV's Play Store), or install it from a computer with `adb install`. After that the app updates
+itself when you press **Update**.
+
+**Windows**, 10 or later, x64: `VPN-Sync-…-windows-x64.msi`. It isn't signed, so SmartScreen warns: **More info →
+Run anyway**. To [connect the computer itself](docs/guide.md#the-vpn-on-your-windows-computer), Windows asks for permission once
+more, at the first **Connect**, and says the publisher is unknown. So far this was tried only on GitHub's Windows Server.
+
+**Linux** app, x64 or arm64: `VPN-Sync-…-linux-….deb` (Debian, Ubuntu) or `.rpm` (Fedora, RHEL and the like), or
+the `.tar.gz` for any other: unpack it and run `vpn-sync-app/vpn-sync-app`. It reads the servers your
+`vpn-sync` command already has (**File → This Computer's vpn-sync…**).
+
+The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → Other Devices → Export to Other Devices…**) and
+so does this app on a computer (**File → Export to Other Devices…**), or by **Add Server…** with an address and a key.
+The server's own tools are installed by this app, by the Mac app, or with `vpn-sync server install`.
+
+**Server**: Ubuntu 22.04 to 26.04, Debian 12 or 13, AlmaLinux, Rocky Linux or CentOS Stream 9 or 10, or
+Fedora, with SSH and `sudo`. The app installs what's needed.
+
+**Just looking?** `demo/run-mac-demo.sh` runs the app on made-up servers and leaves your own alone.
+
+</details>
+
+## First steps
+
+1. **Add Server…**: its address, SSH user and key.
+2. **Set Up…**: keep the VPNs it has, or install new ones.
+3. **Add Device**: scan its QR code, or import its file from the Desktop.
+4. **Your other devices** (iPhone, iPad, Android, Windows, Linux): on the Mac, **Settings → Other Devices → Export to Other Devices…**, then open the file there with VPN Sync.
 
 ## Screenshots
 
 Every app has the same look, in Dark (shown here on the Mac) and Light: on the Mac, iPhone and iPad, Android,
 Windows and Linux.
+
+<sub>All servers, devices and addresses shown are made up.</sub>
+
+### Mac
 
 <table>
   <tr>
@@ -63,79 +165,8 @@ Windows and Linux.
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/images/iphone-tour.gif" alt="The iPhone app" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-server.webp" alt="A server on the iPhone" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-traffic.webp" alt="Traffic on the iPhone" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-networks.webp" alt="What works on each network" width="195">
-</p>
-
-<p align="center">
-  <img src="docs/images/iphone-home.webp" alt="Reach Home" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-sites.webp" alt="Choose Sites" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-disguise.webp" alt="Stronger Disguise" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-two.webp" alt="Two Servers in a Row" width="195">
-  <br>
-  <sub>Things at home through the VPN, which sites use it, a stronger disguise for AmneziaWG, and two servers in a row</sub>
-</p>
-
-<p align="center">
-  <img src="docs/images/iphone-cover-site.webp" alt="Finding a better cover site for Reality" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-sample.webp" alt="Trying the app with sample servers" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-protected.webp" alt="Am I Protected?" width="195">
-  &nbsp;
-  <img src="docs/images/iphone-auto.webp" alt="Connect Automatically" width="195">
-  <br>
-  <sub>A better cover site for Reality, sample servers to look around with before you have one, what the internet sees of this iPhone, and a VPN that turns itself on</sub>
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/desktop.webp" alt="The app on Windows and Linux"></td>
-    <td width="50%"><img src="docs/images/desktop-device.webp" alt="A device, in dark mode"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Windows and Linux</b>: the servers beside the one you look at</td>
-    <td align="center"><b>A device</b>: its connection, data, profiles and QR codes</td>
-  </tr>
-</table>
-
-<p align="center">
-  <img src="docs/images/android-servers.webp" alt="The servers on Android" width="195">
-  &nbsp;
-  <img src="docs/images/android-server.webp" alt="A server on Android" width="195">
-  &nbsp;
-  <img src="docs/images/android-devices.webp" alt="Devices on Android" width="195">
-  &nbsp;
-  <img src="docs/images/android-traffic.webp" alt="Traffic on Android" width="195">
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/tv.webp" alt="VPN Sync on a TV"></td>
-    <td width="50%"><img src="docs/images/tv-server.webp" alt="A server on the TV"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>On the TV</b>: one button connects it, and your servers are beside it</td>
-    <td align="center"><b>A server on the TV</b>: its load, VPNs, updates and devices, with the remote</td>
-  </tr>
-</table>
-
-<p align="center">
-  <img src="docs/images/icon-styles.webp" alt="The icon in the Default, Dark, Clear and Tinted styles" width="620"><br>
-  <sub><b>The icon</b> in the Default, Dark, Clear and Tinted styles of the iPhone and Mac. With Android's themed icons on, the launcher draws it in its own colour.</sub>
-</p>
-
 <details>
-<summary><b>More screenshots</b>: activity, all servers, the menu bar, home, sites, two servers, disguise, privacy, the audit, guest pass, add-ons and more</summary>
+<summary><b>More of the Mac app</b>: activity, all servers, the menu bar, home, sites, two servers, disguise, privacy, the audit, guest pass, add-ons and more</summary>
 <br>
 
 <b>See</b>
@@ -232,76 +263,154 @@ Windows and Linux.
 
 </details>
 
-<sub>All servers, devices and addresses shown are made up.</sub>
+### iPhone and iPad
 
-## Install
+<p align="center">
+  <img src="docs/images/iphone-tour.gif" alt="The iPhone app" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-server.webp" alt="A server on the iPhone" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-traffic.webp" alt="Traffic on the iPhone" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-networks.webp" alt="What works on each network" width="195">
+</p>
 
-**Mac**, macOS 14 or later, Apple silicon or Intel. Download `VPN-Sync-….dmg` (or the `.zip`) from the
-[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest), open it and move **VPN Sync** to
-Applications. The app isn't notarized by Apple, so macOS asks once: open it, then **System Settings → Privacy &
-Security → Open Anyway**. It brings the `vpn-sync` command with it. `shasum -a 256 -c SHA256SUMS`, next to the
-download, checks that the file is the one the release made.
+<details>
+<summary><b>More of the iPhone app</b>: things at home, which sites use the VPN, a stronger disguise, two servers in a row, a better cover site, sample servers, Am I Protected? and a VPN that turns itself on</summary>
+<br>
 
-Only the command, with [Homebrew](https://brew.sh):
+<p align="center">
+  <img src="docs/images/iphone-home.webp" alt="Reach Home" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-sites.webp" alt="Choose Sites" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-disguise.webp" alt="Stronger Disguise" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-two.webp" alt="Two Servers in a Row" width="195">
+  <br>
+  <sub>Things at home through the VPN, which sites use it, a stronger disguise for AmneziaWG, and two servers in a row</sub>
+</p>
 
-```bash
-brew install HenryCooper86/vpn-sync/vpn-sync
-```
+<p align="center">
+  <img src="docs/images/iphone-cover-site.webp" alt="Finding a better cover site for Reality" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-sample.webp" alt="Trying the app with sample servers" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-protected.webp" alt="Am I Protected?" width="195">
+  &nbsp;
+  <img src="docs/images/iphone-auto.webp" alt="Connect Automatically" width="195">
+  <br>
+  <sub>A better cover site for Reality, sample servers to look around with before you have one, what the internet sees of this iPhone, and a VPN that turns itself on</sub>
+</p>
 
-Or build it yourself, with Xcode 26 or later, or its Command Line Tools:
+</details>
 
-```bash
-git clone https://github.com/HenryCooper86/vpn-sync.git
-cd vpn-sync
-./install-mac.sh
-```
+### Android, Windows and Linux
 
-**Linux**, for the command only (no Mac app): bash 3.2 or later, python3, OpenSSH and curl.
+<p align="center">
+  <img src="docs/images/android-servers.webp" alt="The servers on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-server.webp" alt="A server on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-devices.webp" alt="Devices on Android" width="195">
+  &nbsp;
+  <img src="docs/images/android-traffic.webp" alt="Traffic on Android" width="195">
+</p>
 
-```bash
-git clone https://github.com/HenryCooper86/vpn-sync.git
-cd vpn-sync
-./install-linux.sh
-```
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/desktop.webp" alt="The app on Windows and Linux"></td>
+    <td width="50%"><img src="docs/images/desktop-device.webp" alt="A device, in dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Windows and Linux</b>: the servers beside the one you look at</td>
+    <td align="center"><b>A device</b>: its connection, data, profiles and QR codes</td>
+  </tr>
+</table>
 
-What works there and what doesn't: [On Linux](docs/guide.md#on-linux)
+### Android TV and Google TV
 
-**iPhone and iPad**, iOS 17 or later: put your team in `ios/Local.xcconfig` (`DEVELOPMENT_TEAM = …`), open
-`ios/VPNSyncPhone.xcodeproj` in Xcode and run it on your phone. With a free Apple ID, reinstall it
-every 7 days.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/tv.webp" alt="VPN Sync on a TV"></td>
+    <td width="50%"><img src="docs/images/tv-server.webp" alt="A server on the TV"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>On the TV</b>: one button connects it, and your servers are beside it</td>
+    <td align="center"><b>A server on the TV</b>: its load, VPNs, updates and devices, with the remote</td>
+  </tr>
+</table>
 
-**Android**, 8 or later: download `VPN-Sync-….apk` from the
-[newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest) on the phone and open it; Android asks
-once to allow installs from the browser or Files. Updates install over it.
+### The website
 
-**Android TV and Google TV**, 8 or later: `VPN-Sync-…-android-tv.apk`. A TV has no browser of its own: enter the file's
-address from the [newest release](https://github.com/HenryCooper86/vpn-sync/releases/latest) in an app such as
-Downloader (from the TV's Play Store), or install it from a computer with `adb install`. After that the app updates
-itself when you press **Update**.
+<p align="center">
+  <a href="https://vpnsync.bionicloud.net"><img src="docs/images/site-home.webp" alt="The website's home page" width="820"></a><br>
+  <sub><a href="https://vpnsync.bionicloud.net">vpnsync.bionicloud.net</a>, in English and Chinese: downloads, the guide, and which app connects each kind of device</sub>
+</p>
 
-**Windows**, 10 or later, x64: `VPN-Sync-…-windows-x64.msi`. It isn't signed, so SmartScreen warns: **More info →
-Run anyway**. To [connect the computer itself](docs/guide.md#the-vpn-on-your-windows-computer), Windows asks for permission once
-more, at the first **Connect**, and says the publisher is unknown. So far this was tried only on GitHub's Windows Server.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/site-try.webp" alt="A toy copy of the Mac app on the website"></td>
+    <td width="50%"><img src="docs/images/site-providers.webp" alt="Where your server can run, on the website"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Try it</b>: a toy copy of the Mac app that runs in the page</td>
+    <td align="center"><b>Where your server can run</b>: what works at each cloud provider</td>
+  </tr>
+</table>
 
-**Linux** app, x64 or arm64: `VPN-Sync-…-linux-….deb` (Debian, Ubuntu) or `.rpm` (Fedora, RHEL and the like), or
-the `.tar.gz` for any other: unpack it and run `vpn-sync-app/vpn-sync-app`. It reads the servers your
-`vpn-sync` command already has (**File → This Computer's vpn-sync…**).
+<details>
+<summary><b>More of the website</b>: what it does, feature by feature</summary>
+<br>
 
-The servers come in by a `.vpnsync` file, which the Mac exports (**Settings → Other Devices → Export to Other Devices…**) and
-so does this app on a computer (**File → Export to Other Devices…**), or by **Add Server…** with an address and a key.
-The server's own tools are installed by this app, by the Mac app, or with `vpn-sync server install`.
+<p align="center">
+  <img src="docs/images/site-features.webp" alt="What it does, on the website" width="820"><br>
+  <sub><b>What it does</b>: each feature in a line or a picture</sub>
+</p>
 
-**Server**: Ubuntu 22.04 to 26.04, Debian 12 or 13, AlmaLinux, Rocky Linux or CentOS Stream 9 or 10, or
-Fedora, with SSH and `sudo`. The app installs what's needed.
+</details>
 
-**Just looking?** `demo/run-mac-demo.sh` runs the app on made-up servers and leaves your own alone.
+### The command line
 
-## First steps
+The `vpn-sync` command does what the Mac app does: typed, in scripts, from menus, or on a small page in your browser.
 
-1. **Add Server…**: its address, SSH user and key.
-2. **Set Up…**: keep the VPNs it has, or install new ones.
-3. **Add Device**: scan its QR code, or import its file from the Desktop.
-4. **Your other devices** (iPhone, iPad, Android, Windows, Linux): on the Mac, **Settings → Other Devices → Export to Other Devices…**, then open the file there with VPN Sync.
+<p align="center">
+  <img src="docs/images/cli-online.webp" alt="vpn-sync live" width="820"><br>
+  <sub><b><code>vpn-sync live</code></b>: a server's load and who is connected, again every few seconds</sub>
+</p>
+
+<details>
+<summary><b>More of the command</b>: usage, the setup check, the menus and the page in your browser</summary>
+<br>
+
+<p align="center">
+  <img src="docs/images/cli-usage.webp" alt="vpn-sync usage" width="820"><br>
+  <sub><b><code>vpn-sync usage</code></b>: today and this month for each device, by person, with limits</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/cli-doctor.webp" alt="vpn-sync doctor" width="820"><br>
+  <sub><b><code>vpn-sync doctor</code></b>: this Mac and every server checked; each line marked <code>!!</code> comes with the command that puts it right</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/cli-menu.webp" alt="vpn-sync tui" width="820"><br>
+  <sub><b><code>vpn-sync tui</code></b>: the same from menus, in English or Chinese. The command an entry runs is shown before it runs</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/cli-web.webp" alt="vpn-sync web" width="820"><br>
+  <sub><b><code>vpn-sync web</code></b>: a small page in your browser, on this computer only</sub>
+</p>
+
+</details>
+
+### The icon
+
+<p align="center">
+  <img src="docs/images/icon-styles.webp" alt="The icon in the Default, Dark, Clear and Tinted styles" width="620"><br>
+  <sub><b>The icon</b> in the Default, Dark, Clear and Tinted styles of the iPhone and Mac. With Android's themed icons on, the launcher draws it in its own colour.</sub>
+</p>
 
 ## Connecting devices
 
@@ -333,13 +442,36 @@ Which to use, TVs, and mainland China's App Store: [the apps page](https://vpnsy
 - **App, menus or commands:** the Mac app, the menus of `vpn-sync tui` (in English or Chinese) and the command line do the same things. [Where each one is](docs/guide.md#three-ways-in)
 - **IKEv2 (IPsec)** is no longer supported. [If your server still runs it](docs/guide.md#ikev2-ipsec)
 
+## In this repository
+
+| Folder | What's in it |
+|---|---|
+| [`app/`](app), [`shared/`](shared) | The Mac app, and the Swift code it shares with the iPhone app |
+| [`ios/`](ios) | The iPhone and iPad app |
+| [`multiplatform/`](multiplatform) | The Android, Android TV, Windows and Linux apps (Kotlin, Compose Multiplatform) |
+| [`vpn-sync`](vpn-sync) | The command: one bash file |
+| [`server/`](server) | The tools the apps install on a server, and the add-ons |
+| [`homegate/`](homegate) | The small program behind Reach Home (Go) |
+| [`tests/`](tests) | Tests of the command, the apps' shared code and the server tools (in containers) |
+| [`docs/`](docs) | The guide, how it works, notes on each app, and these pictures |
+| [`demo/`](demo), [`examples/`](examples) | Made-up servers, for looking around and for the pictures, and a sample server entry |
+| [`install-mac.sh`](install-mac.sh), [`install-linux.sh`](install-linux.sh) | Build and install from a clone |
+| [`packaging/`](packaging), [`.github/`](.github) | Releases: signing, Homebrew, and what GitHub builds and tests |
+
 ## Learn more
 
-| | |
+|  |  |
 |---|---|
-| [Guide](docs/guide.md) | Every feature, settings, the Lightsail key and the other clouds' tokens, the command line, how it works |
+| [Guide](docs/guide.md) | Every feature, settings, the cloud providers' keys, the command line |
+| [How it works](docs/architecture.md) | From the apps to the servers to a release |
 | [iPhone app](docs/ios-app.md) | Design and security notes |
-| [Website](https://vpnsync.bionicloud.net) | Try a toy copy in your browser |
+| [Android, Windows and Linux app](docs/multiplatform-app.md) | How it's built and what it shares |
+| [TV app](docs/tv-app.md) | The app for Android TV and Google TV |
+| [Updates](docs/updates.md) | How the apps update themselves |
+| [Apple's store and notarizing](docs/apple-release.md) | What a paid Apple developer account would add |
+| [Release notes](CHANGELOG.md) | What changed in each version |
+| [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Building, testing, and reporting a vulnerability |
+| [Website](https://vpnsync.bionicloud.net) | Downloads, and a toy copy to try in your browser |
 
 Built on [Nyr](https://github.com/Nyr)'s installers, [Xray](https://github.com/XTLS/Xray-core),
 [sing-box](https://github.com/SagerNet/sing-box), [swift-nio-ssh](https://github.com/apple/swift-nio-ssh),
