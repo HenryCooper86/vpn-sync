@@ -51,6 +51,7 @@ internal fun reachBlocked(live: ServerLive): List<PortProbe> =
 
 /** "Checked from Wi-Fi: WireGuard doesn't answer…" */
 internal fun reachText(live: ServerLive, name: String): String {
+    if (live.reachThroughVpn) return tr("Disconnect to check for blocked ports. Now the check would go through the VPN.")
     val r: ProbeReport = live.reach
         ?: return if (live.reaching) tr("Checking each VPN from this network…") else tr("Check whether each VPN gets through from this network.")
     val blocked = reachBlocked(live)

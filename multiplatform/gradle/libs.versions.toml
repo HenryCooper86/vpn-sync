@@ -13,7 +13,7 @@ javaKeyring = "1.0.4"
 activityCompose = "1.13.0"
 biometric = "1.4.0"
 coreKtx = "1.19.1"
-# (WireGuard's own, for the TV app: the VPN service and WireGuard in user space; Apache 2.0)
+# (WireGuard's own, for the phone and the TV app: the VPN service and WireGuard in user space; Apache 2.0)
 wireguard = "1.0.20260102"
 junit = "4.13.2"
 

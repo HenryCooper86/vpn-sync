@@ -43,7 +43,7 @@
 | **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。可添加 VLESS + Reality、AmneziaWG、Hysteria2、Shadowsocks 2022 或 TUIC。 |
 | **服务器维护** | 负载、提醒、更新、加密备份、附加组件、隐私开关和安全审计。访问家里：通过 VPN 打开家里的文件夹、打印机或摄像头。 |
 | **云服务器** | 在 AWS Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上创建、启动、停止、做快照和删除服务器，并留意流量额度。 |
-| **所有平台** | Mac、iPhone 和 iPad、Android、Windows 和 Linux 通过 SSH 管理同样的服务器，互不依赖。iPhone 上支持快捷指令和 Siri。 |
+| **所有平台** | Mac、iPhone 和 iPad、Android、Windows 和 Linux 通过 SSH 管理同样的服务器，互不依赖。在 Android、Windows 和 Linux 上，应用还能用 WireGuard 让手机或电脑自己连接 VPN。iPhone 上支持快捷指令和 Siri。 |
 | **Android TV** | 让电视自己连接，只有一个按钮。配置由你的手机或电脑发送。输入 PIN 码后还能管理你的服务器。[使用方法](docs/guide.zh-CN.md#发送到电视) |
 | **终端** | `vpn-sync` 命令：菜单（`vpn-sync tui`）、供脚本使用的 `--json`，以及浏览器中的小页面（`vpn-sync web`）。 |
 
@@ -106,7 +106,7 @@ cd vpn-sync
 
 **Android TV 和 Google TV**：8 或更高版本，下载 `VPN-Sync-…-android-tv.apk`。电视没有自带浏览器：可以在电视的 Play 商店安装 Downloader 之类的应用，在其中输入[最新发布](https://github.com/HenryCooper86/vpn-sync/releases/latest)里这个文件的地址，或者在电脑上用 `adb install` 安装。之后只要按**更新**，应用就会自己更新。
 
-**Windows**：10 或更高版本，x64，下载 `VPN-Sync-…-windows-x64.msi`。它没有签名，SmartScreen 会提示：点 **更多信息 → 仍要运行**。
+**Windows**：10 或更高版本，x64，下载 `VPN-Sync-…-windows-x64.msi`。它没有签名，SmartScreen 会提示：点 **更多信息 → 仍要运行**。要[让电脑自己连接 VPN](docs/guide.zh-CN.md#在-windows-电脑上使用-vpn)，第一次点**连接**时 Windows 会再请求一次权限，并显示发布者未知。目前只在 GitHub 的 Windows Server 上试过。
 
 **Linux** 应用，x64 或 arm64：`VPN-Sync-…-linux-….deb`（Debian、Ubuntu）或 `.rpm`（Fedora、RHEL 等），其他发行版用 `.tar.gz`：解压后运行 `vpn-sync-app/vpn-sync-app`。它能读取你的 `vpn-sync` 命令已有的服务器（**文件 → 这台电脑的 vpn-sync…**）。
 
@@ -395,9 +395,11 @@ Mac 应用能做的事，`vpn-sync` 命令也能做：直接输入、写进脚�
 
 VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 VPN 的应用来连接。发给它一个**一次性设置链接**（在设备的菜单里，或者用访客通行证）：在哪个系统上打开，页面就显示那个系统该装的应用和配置。
 
+装了 VPN Sync 的 Android 手机、Windows 或 Linux 电脑使用 WireGuard 时不需要其他应用：[**在这台手机上使用 VPN**](docs/guide.zh-CN.md#在-android-手机上使用-vpn)，以及**在这台电脑上使用 VPN**（[Windows](docs/guide.zh-CN.md#在-windows-电脑上使用-vpn)、[Linux](docs/guide.zh-CN.md#在-linux-电脑上使用-vpn)）。Mac 和 iPhone 应用[还不能连接自己所在的设备](docs/guide.zh-CN.md#在-mac-和-iphone-上使用-vpn)。
+
 | | iPhone、iPad | 安卓 | Mac | Windows、Linux |
 |---|---|---|---|---|
-| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | WireGuard | WireGuard | WireGuard |
+| **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | VPN Sync 本身，或 WireGuard | WireGuard | VPN Sync 本身，或 WireGuard |
 | **订阅地址**（Reality、Hysteria2、Shadowsocks、TUIC） | Streisand、V2Box、Shadowrocket | [Hiddify](https://hiddify.com)、V2Box | Hiddify、Streisand、V2Box | Hiddify |
 | **AmneziaWG** | [AmneziaWG](https://amnezia.org) | AmneziaWG | AmneziaWG | AmneziaVPN |
 | **OpenVPN** | [OpenVPN Connect](https://openvpn.net/client/) | OpenVPN Connect | OpenVPN Connect | OpenVPN Connect，Linux 上用 `openvpn` |
@@ -445,4 +447,4 @@ VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 V
 | [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md) | 构建、测试和报告漏洞（英文） |
 | [网站](https://vpnsync.bionicloud.net/zh/) | 下载，以及可以在浏览器里试用的玩具版 |
 
-基于 [Nyr](https://github.com/Nyr) 的安装脚本、[Xray](https://github.com/XTLS/Xray-core)、[sing-box](https://github.com/SagerNet/sing-box)、[swift-nio-ssh](https://github.com/apple/swift-nio-ssh)、[Lucide](https://lucide.dev) 和 [ip-location-db](https://github.com/sapics/ip-location-db)。采用 [MIT 许可证](LICENSE)；它安装的软件沿用各自的许可证。
+基于 [Nyr](https://github.com/Nyr) 的安装脚本、[Xray](https://github.com/XTLS/Xray-core)、[sing-box](https://github.com/SagerNet/sing-box)、[swift-nio-ssh](https://github.com/apple/swift-nio-ssh)、[Lucide](https://lucide.dev) 和 [ip-location-db](https://github.com/sapics/ip-location-db)。让 Windows 电脑连接 VPN 的部分基于 [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows/about/) 和 [wf](https://github.com/tailscale/wf)，并原样附带 WireGuard 签名的驱动库 `wireguard.dll`，按[它自己的许可证](wintunnel/wireguard-dll-LICENSE.txt)分发，许可证全文随它一起提供；[编进这部分程序的代码的许可证](wintunnel/vpn-sync-tunnel-LICENSES.txt)也一并提供。让 Mac 或 iPhone 自己连接的部分（处于关闭状态，从来没有运行过）基于 [WireGuardKit](https://github.com/WireGuard/wireguard-apple)（MIT 许可证；[许可证全文](apple/WireGuardKit/VPNSyncTunnel-LICENSES.txt)）。VPN Sync 本身采用 [MIT 许可证](LICENSE)；它安装的软件沿用各自的许可证。

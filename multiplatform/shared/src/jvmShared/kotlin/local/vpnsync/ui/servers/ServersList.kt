@@ -56,6 +56,7 @@ import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Menu
 import local.vpnsync.ui.palette
 import local.vpnsync.ui.devices.openMultiServerLinks
+import local.vpnsync.ui.link.ThisDeviceCard
 import local.vpnsync.ui.settings.openSettings
 import androidx.compose.foundation.clickable
 
@@ -80,7 +81,11 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 TopRow(
                     many = store.servers.size >= 2, probing = probing,
-                    onProbe = { scope.launch { probing = true; try { store.probeAll() } finally { probing = false } } },
+                    onProbe = {
+                        // (on a computer whose own VPN the check would go through, nothing would be checked: said, as in This Computer)
+                        if (store.thisDevice?.probesInside() == true) sheets.toast(tr("Disconnect to check for blocked ports. Now the check would go through the VPN."))
+                        else scope.launch { probing = true; try { store.probeAll() } finally { probing = false } }
+                    },
                     onLinks = { openMultiServerLinks(sheets, store) },
                     onRefresh = ::refresh,
                     onSettings = { openSettings(sheets, store) },
@@ -93,6 +98,7 @@ fun ServersList(store: Store, selected: String?, onOpen: (String) -> Unit) {
                     ) {
                         item("summary") { ServersSummary(store) }
                         if (store.newVersion != null) item("newVersion") { NewVersionNote(store) }
+                        store.thisDevice?.let { t -> item("thisDevice") { ThisDeviceCard(store, t) } }
                         item("protection") { ProtectionEntry { openProtection(sheets, store) } }
                         val best = store.bestServer
                         if (best != null && store.servers.size >= 2) item("best") { BestRightNow(best) { onOpen(best.server) } }

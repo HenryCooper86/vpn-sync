@@ -3555,6 +3555,16 @@
         }
       }
     },
+    "/etc/wireguard/vpnsync.conf wasn't made by VPN Sync, so it's left as it is. Move it away, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/etc/wireguard/vpnsync.conf 不是 VPN Sync 生成的，所以保持原样。请把它移走，再按“连接”。"
+          }
+        }
+      }
+    },
     "0": {},
     "1 GB of disk that stands in for memory, so a server with 512 MB or 1 GB gets through its own updates. Not needed with 2 GB or more.": {
       "localizations": {
@@ -5430,12 +5440,42 @@
         }
       }
     },
+    "Another VPN app took over, it was turned off in System Settings, or the Mac ended the connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用接管了连接，或在“系统设置”中被关闭，或者 Mac 结束了连接。"
+          }
+        }
+      }
+    },
+    "Another VPN app took over, it was turned off in Settings, or iOS ended the connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用接管了连接，或在“设置”中被关闭，或者 iOS 结束了连接。"
+          }
+        }
+      }
+    },
     "Another address than your servers'": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "不是你服务器的地址"
+          }
+        }
+      }
+    },
+    "Another change to the connection is still going on. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接的另一项更改还在进行中。请再试一次。"
           }
         }
       }
@@ -5466,6 +5506,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "另一个操作仍在进行，请稍后再试。"
+          }
+        }
+      }
+    },
+    "Another person on this computer installed the part that connects, so only they can connect here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件是这台电脑上的另一个用户安装的，所以只有该用户能在这里连接。"
           }
         }
       }
@@ -6594,6 +6644,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "检查新版本"
+          }
+        }
+      }
+    },
+    "Check that VPN Sync is allowed in System Settings, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查系统设置中是否已允许 VPN Sync，然后重试。"
           }
         }
       }
@@ -8360,6 +8420,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "同时使用的设备…"
+          }
+        }
+      }
+    },
+    "Disconnect also stops it connecting by itself, until you press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按“断开连接”后它也不会再自动连接，直到你按“连接”。"
+          }
+        }
+      }
+    },
+    "Disconnect to check for blocked ports. Now the check would go through the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先断开连接，再检查端口是否被屏蔽。现在检查会经过 VPN。"
           }
         }
       }
@@ -10149,6 +10229,16 @@
         }
       }
     },
+    "Get its profile again?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新获取配置？"
+          }
+        }
+      }
+    },
     "Get the Command": {
       "localizations": {
         "zh-Hans": {
@@ -10670,6 +10760,26 @@
         }
       }
     },
+    "If Windows stops the VPN service, the block ends too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果 Windows 停止了 VPN 服务，阻止功能也会随之结束。"
+          }
+        }
+      }
+    },
+    "If the part that connects stops unexpectedly, the block ends too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果负责连接的部分意外停止，阻止也随之失效。"
+          }
+        }
+      }
+    },
     "If you didn't share it, replace its keys. Otherwise give each device its own profile.": {
       "localizations": {
         "zh-Hans": {
@@ -10696,6 +10806,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "最多同时在 %@ 个地方使用过。"
+          }
+        }
+      }
+    },
+    "Install openresolv or systemd-resolved, then press Connect: the VPN's name server needs one of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请安装 openresolv 或 systemd-resolved，然后按“连接”：VPN 的域名服务器需要其中之一。"
           }
         }
       }
@@ -11496,12 +11616,72 @@
         }
       }
     },
+    "It couldn't be disconnected. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法断开连接。（%@）"
+          }
+        }
+      }
+    },
+    "It couldn't be disconnected. Turn VPN Sync off in the VPN settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法断开连接。请在 VPN 设置中关闭 VPN Sync。"
+          }
+        }
+      }
+    },
     "It covers the app, and encrypts nothing: the vpn-sync command and the files in ~/.config/vpn-sync aren't behind it.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "它只保护这个应用，并不加密任何东西：vpn-sync 命令和 ~/.config/vpn-sync 中的文件不受它保护。"
+          }
+        }
+      }
+    },
+    "It didn't connect just now. The system keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚才没有连上。系统会继续尝试。"
+          }
+        }
+      }
+    },
+    "It's connected, but what you chose about connecting by itself couldn't be saved. Disconnect, then connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接，但你对自动连接的选择没能保存。请断开连接，然后重新连接。"
+          }
+        }
+      }
+    },
+    "It didn't connect just now. On a Wi-Fi you trust it stays off; elsewhere the system keeps trying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚才没有连上。在你信任的 Wi-Fi 上它保持关闭；在其他网络上系统会继续尝试。"
+          }
+        }
+      }
+    },
+    "It doesn't cover containers and virtual machines.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它不涵盖容器和虚拟机。"
           }
         }
       }
@@ -11899,6 +12079,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在启动；准备好后会重新连接。"
+          }
+        }
+      }
+    },
+    "It's disconnected, but it may connect again when this computer starts. Is the disk full?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已断开，但电脑下次启动时可能会再次连接。是不是磁盘满了？"
           }
         }
       }
@@ -13688,6 +13878,16 @@
         }
       }
     },
+    "Move VPN Sync to the Applications folder, open it from there, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请把 VPN Sync 移到“应用程序”文件夹，从那里打开，然后按“连接”。"
+          }
+        }
+      }
+    },
     "Move or Restore Server…": {
       "localizations": {
         "zh-Hans": {
@@ -13784,6 +13984,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "名称，例如 phone2、tv、laptop"
+          }
+        }
+      }
+    },
+    "NetworkManager doesn't manage this computer's network. Install wireguard-tools, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NetworkManager 没有管理这台电脑的网络。请安装 wireguard-tools，再按“连接”。"
           }
         }
       }
@@ -14998,6 +15208,16 @@
         }
       }
     },
+    "Nothing could be sent to the server.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法向服务器发送任何数据。"
+          }
+        }
+      }
+    },
     "Nothing counted yet. This fills up day by day.": {
       "localizations": {
         "zh-Hans": {
@@ -15034,6 +15254,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚未开启任何一项"
+          }
+        }
+      }
+    },
+    "Nothing leaves this computer outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你断开连接之前，这台电脑上的任何流量都不会绕过 VPN 发出。"
+          }
+        }
+      }
+    },
+    "Nothing leaves this iPhone outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你断开连接之前，这台 iPhone 不会有任何流量绕过 VPN。"
           }
         }
       }
@@ -15154,6 +15394,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在此之前没有记录"
+          }
+        }
+      }
+    },
+    "Nothing was removed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有移除任何内容。"
           }
         }
       }
@@ -15892,6 +16142,16 @@
         }
       }
     },
+    "Open System Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开系统设置"
+          }
+        }
+      }
+    },
     "Open TCP %@ in the server's cloud firewall too, if it has one.": {
       "localizations": {
         "zh-Hans": {
@@ -16519,6 +16779,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "面板"
+          }
+        }
+      }
+    },
+    "Part of the connection is still there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接仍有一部分还在。"
           }
         }
       }
@@ -18871,6 +19141,16 @@
         }
       }
     },
+    "Restart this Mac, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重启这台 Mac，然后按“连接”。"
+          }
+        }
+      }
+    },
     "Restarting %@…": {
       "localizations": {
         "zh-Hans": {
@@ -19267,6 +19547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "跨过午夜，到第二天为止。"
+          }
+        }
+      }
+    },
+    "Something this computer needs to connect is missing. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑缺少连接所需的东西。（%@）"
           }
         }
       }
@@ -22069,12 +22359,362 @@
         }
       }
     },
+    "The VPN Sync Tunnel service is switched off in Windows. Switch it on in Services, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 中的“VPN Sync Tunnel”服务已被禁用。请在“服务”中启用它，然后点“连接”。"
+          }
+        }
+      }
+    },
+    "The block can't be kept while connecting again. Press Disconnect, then Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新连接时无法保持阻止状态。请先点“断开”，再点“连接”。"
+          }
+        }
+      }
+    },
+    "The block can't be lifted because nft is missing. Restart this computer, or install nftables and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少 nft，无法解除阻止上网。请重启这台电脑，或安装 nftables 后重试。"
+          }
+        }
+      }
+    },
+    "The block can't be lifted. Restart this computer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解除阻止上网。请重启这台电脑。"
+          }
+        }
+      }
+    },
+    "The block couldn't be put back: until you connect, this computer can use the internet outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能重新启用阻止上网：在连接之前，这台电脑可以不经过 VPN 上网。"
+          }
+        }
+      }
+    },
+    "The block couldn't be put back: until you connect, this iPhone can use the internet outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法恢复阻止：在你连接之前，这台 iPhone 可以不经 VPN 上网。"
+          }
+        }
+      }
+    },
+    "The block is off now: until you connect, this computer can use the internet outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止功能现在已停止：在你重新连接之前，这台电脑可以不经 VPN 上网。"
+          }
+        }
+      }
+    },
+    "The connection couldn't be started. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始连接。（%@）"
+          }
+        }
+      }
+    },
+    "The connection from before couldn't be taken down.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法断开之前的连接。"
+          }
+        }
+      }
+    },
     "The devices on it need their new profile. Until they have it, their standard one keeps working.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "使用它的设备需要新的配置文件。在此之前，它们的标准配置文件仍然可用。"
+          }
+        }
+      }
+    },
+    "The part that connects couldn't be installed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安装负责连接的组件。"
+          }
+        }
+      }
+    },
+    "The part that connects doesn't answer. Restart this computer and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件没有回应。请重启电脑后再试。"
+          }
+        }
+      }
+    },
+    "The part that connects doesn't understand this version of VPN Sync. Update VPN Sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件无法识别这个版本的 VPN Sync。请更新 VPN Sync。"
+          }
+        }
+      }
+    },
+    "The part that connects has changed with this version of VPN Sync. Windows asks for permission once more to install the new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件随这个版本的 VPN Sync 更新了。Windows 会再请求一次权限来安装新版。"
+          }
+        }
+      }
+    },
+    "The part that connects isn't installed. Press Connect to install it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责连接的组件尚未安装。按“连接”来安装。"
+          }
+        }
+      }
+    },
+    "The server's name can't be looked up while the internet is blocked. Press Disconnect, then Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止上网期间无法解析服务器的域名。请按“断开”，再按“连接”。"
+          }
+        }
+      }
+    },
+    "The tunnel got no address.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隧道没有获得地址。"
+          }
+        }
+      }
+    },
+    "The VPN connection is down, so what this computer sends doesn't go through the VPN. If it doesn't come back, press Disconnect, then Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 连接已中断，这台电脑发出的流量不经过 VPN。如果没有自动恢复，请按“断开”，再按“连接”。"
+          }
+        }
+      }
+    },
+    "The VPN connection is down. Nothing leaves this computer outside the VPN until it's back or you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 连接已中断。在它恢复或你断开之前，这台电脑的任何流量都不会绕过 VPN 发出。"
+          }
+        }
+      }
+    },
+    "The VPN didn't come up. (%@)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 没有连上。（%@）"
+          }
+        }
+      }
+    },
+    "The VPN didn't come up. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 没有连上。请再试一次。"
+          }
+        }
+      }
+    },
+    "This computer can't block the internet without the VPN. Install nftables, or switch the block off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑无法在没有 VPN 时阻止上网。请安装 nftables，或关闭阻止开关。"
+          }
+        }
+      }
+    },
+    "This computer can't use this profile. Get its profile again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑无法使用这个配置文件。请重新获取。"
+          }
+        }
+      }
+    },
+    "This computer couldn't be set to connect when it starts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将这台电脑设为启动时自动连接。"
+          }
+        }
+      }
+    },
+    "This computer didn't give permission to connect. An administrator's password may be needed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑没有允许连接。可能需要管理员密码。"
+          }
+        }
+      }
+    },
+    "This computer has neither NetworkManager nor wg-quick. Install wireguard-tools, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑既没有 NetworkManager，也没有 wg-quick。请安装 wireguard-tools，然后按“连接”。"
+          }
+        }
+      }
+    },
+    "This computer has no pkexec, which VPN Sync needs to connect. Install polkit, then press Connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑没有 pkexec，VPN Sync 需要它才能连接。请安装 polkit，然后按“连接”。"
+          }
+        }
+      }
+    },
+    "This computer no longer does this by itself. Switch it off and on again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑不再自动执行此操作。请关闭后重新打开。"
+          }
+        }
+      }
+    },
+    "This computer's system has no WireGuard.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑的系统不支持 WireGuard。"
+          }
+        }
+      }
+    },
+    "This copy of VPN Sync doesn't have the part that connects. Install VPN Sync again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这份 VPN Sync 缺少负责连接的组件。请重新安装 VPN Sync。"
+          }
+        }
+      }
+    },
+    "This copy of VPN Sync doesn't have the part that connects. Install VPN Sync from its .deb, .rpm or .tar.gz.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 VPN Sync 副本不带负责连接的组件。请用 .deb、.rpm 或 .tar.gz 安装 VPN Sync。"
+          }
+        }
+      }
+    },
+    "This copy of VPN Sync has no part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这份 VPN Sync 里没有负责连接的部分。"
+          }
+        }
+      }
+    },
+    "This iPhone can't use this profile. Get its profile again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 无法使用此配置文件。请重新获取它的配置文件。"
+          }
+        }
+      }
+    },
+    "This profile doesn't send everything through the VPN, so nothing outside it can be blocked. Switch the block off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个配置文件没有让所有流量都走 VPN，因此无法阻止 VPN 之外的连接。请关闭该开关。"
+          }
+        }
+      }
+    },
+    "This profile has only IPv6, which is switched off on this computer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此配置只有 IPv6，而这台电脑关闭了 IPv6。"
+          }
+        }
+      }
+    },
+    "This Wi-Fi's name isn't known, so it isn't trusted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法得知此 Wi-Fi 的名称，因此不视为受信任。"
           }
         }
       }
@@ -26602,6 +27242,36 @@
         }
       }
     },
+    "VPN Sync connects on mobile data.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 在使用蜂窝数据时连接。"
+          }
+        }
+      }
+    },
+    "VPN Sync couldn't save what it needs on this computer. Is the disk full?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 无法在这台电脑上保存所需内容。磁盘是否已满？"
+          }
+        }
+      }
+    },
+    "VPN Sync does this while it's closed too. On a cable or mobile data it connects: they aren't a Wi-Fi you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 关闭时也会这样做。使用网线或移动数据时会连接，因为它们不是你信任的 Wi-Fi。"
+          }
+        }
+      }
+    },
     "VPN Sync Website": {
       "localizations": {
         "zh-Hans": {
@@ -26764,6 +27434,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Sync 在服务器上安装或更改端口之前会先创建快照，并且只保留最新完成的一个（Lightsail 每月约按每 GB 0.05 美元收费）。要回滚：在 Lightsail 控制台打开“快照”，选择用该快照创建新实例，把静态 IP 移到新实例（或在 VPN Sync 中更新服务器地址），然后删除旧实例。"
+          }
+        }
+      }
+    },
+    "VPN Sync's block is still on this computer, and no profile here goes with it: nothing leaves outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑上仍有 VPN Sync 的阻止上网设置，但这里没有对应的配置：在你断开之前，任何流量都不会绕过 VPN 发出。"
+          }
+        }
+      }
+    },
+    "VPN Sync's block is still on this phone, and no profile here goes with it: nothing leaves outside the VPN until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 的阻止在这台手机上仍然有效，但这里没有与之对应的配置文件：在你断开连接之前，任何流量都不能绕过 VPN。"
+          }
+        }
+      }
+    },
+    "VPN Sync's connection is still on this computer, and no profile here goes with it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑上仍有 VPN Sync 的连接，但这里没有对应的配置。"
+          }
+        }
+      }
+    },
+    "VPN Sync's connection is still on this phone, and no profile here goes with it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 的连接在这台手机上仍然存在，但这里没有与之对应的配置文件。"
           }
         }
       }
@@ -27296,6 +28006,46 @@
         }
       }
     },
+    "While you're connected, nothing leaves this Mac outside the VPN, except what Apple still lets past: getting an address from the network, public Wi-Fi sign-in pages, Apple's push notifications and your other Apple devices paired with this Mac. Printers and other devices at home can't be reached.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接期间，这台 Mac 的任何流量都不会绕过 VPN，但 Apple 仍放行以下几类：向网络获取地址、公共 Wi-Fi 的登录页面、Apple 的推送通知，以及与这台 Mac 配对的其他 Apple 设备。家里的打印机和其他设备将无法访问。"
+          }
+        }
+      }
+    },
+    "While you're connected, nothing leaves this iPhone outside the VPN, except what Apple still lets past: getting an address from the network, public Wi-Fi sign-in pages, Apple's push notifications, your carrier's calls and messages, and an Apple Watch. Printers and other devices at home can't be reached.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接期间，这台 iPhone 的任何流量都不会绕过 VPN，但 Apple 仍放行以下几类：向网络获取地址、公共 Wi-Fi 的登录页面、Apple 的推送通知、运营商的通话和信息，以及 Apple Watch。家里的打印机和其他设备将无法访问。"
+          }
+        }
+      }
+    },
+    "While “Block the internet without the VPN” is on, it stays connected on a Wi-Fi you trust too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“未连接 VPN 时阻止上网”打开时，在你信任的 Wi-Fi 上也会保持连接。"
+          }
+        }
+      }
+    },
+    "While you're connected, nothing leaves this computer outside the VPN. Printers and other devices at home can't be reached either.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接期间，这台电脑上的任何流量都不会绕过 VPN 发出。家里的打印机和其他设备也无法访问。"
+          }
+        }
+      }
+    },
     "Who can reach them": {
       "localizations": {
         "zh-Hans": {
@@ -27472,6 +28222,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Windows 电脑"
+          }
+        }
+      }
+    },
+    "Windows asks once for permission to install the part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 会请求一次权限，用来安装负责连接的组件。"
+          }
+        }
+      }
+    },
+    "Windows didn't let the part that connects run. An antivirus program may have stopped it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 没有让负责连接的组件运行。可能是被杀毒软件拦下了。"
           }
         }
       }
@@ -27856,6 +28626,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "你自己的"
+          }
+        }
+      }
+    },
+    "Your password is needed once to install the part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要输入一次密码来安装负责连接的组件。"
+          }
+        }
+      }
+    },
+    "Your password is needed once to update the part that connects.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要输入一次密码来更新负责连接的组件。"
           }
         }
       }
@@ -28800,6 +29590,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "负载 %@"
+          }
+        }
+      }
+    },
+    "macOS asks you to allow the part that connects. Allow VPN Sync in System Settings, then press Connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 需要你允许负责连接的部分运行。请在系统设置中允许 VPN Sync，然后再按一次“连接”。"
           }
         }
       }
@@ -29943,6 +30743,36 @@
         }
       }
     },
+    "“Block the internet without the VPN” is lifted for a moment while the new profile is fetched, and is put back afterwards.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取新配置时会暂时解除“未连接 VPN 时阻止上网”，之后重新启用。"
+          }
+        }
+      }
+    },
+    "“Block the internet without the VPN” stays on: this computer will have no internet until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“未连接 VPN 时阻止上网”保持启用：在你断开连接之前，这台电脑无法上网。"
+          }
+        }
+      }
+    },
+    "“Block the internet without the VPN” stays on: this iPhone will have no internet until you disconnect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“未连接 VPN 时阻止上网”保持开启：在你断开连接之前，这台 iPhone 将无法上网。"
+          }
+        }
+      }
+    },
     "“From” is the device's own address and port as the server sees it; behind a router or mobile network that's the router's.": {
       "localizations": {
         "zh-Hans": {
@@ -31079,6 +31909,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "改回一台服务器？"
+          }
+        }
+      }
+    },
+    "The profile the system keeps couldn't be removed. VPN Sync tries again the next time you open it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统保留的配置无法删除。下次打开 VPN Sync 时会再次尝试。"
           }
         }
       }
@@ -32719,6 +33559,756 @@
           "stringUnit": {
             "state": "translated",
             "value": "下面是出错的原因。你可以重试。"
+          }
+        }
+      }
+    },
+    "%@ has no WireGuard profile, which is what VPN Sync connects with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有 WireGuard 配置，而 VPN Sync 是用它来连接的。"
+          }
+        }
+      }
+    },
+    "This profile has the stronger disguise, which VPN Sync can't connect with yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个配置使用了更强的伪装，VPN Sync 暂时还不能用它连接。"
+          }
+        }
+      }
+    },
+    "%@'s profile on %@ can't be used here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 在 %2$@ 上的配置无法在这里使用。"
+          }
+        }
+      }
+    },
+    "Couldn't save the profile: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存配置：%@"
+          }
+        }
+      }
+    },
+    "The keys were replaced, but the new profile didn't get here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密钥已更换，但没有取到新的配置。"
+          }
+        }
+      }
+    },
+    "Use the VPN on This Phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这台手机上使用 VPN"
+          }
+        }
+      }
+    },
+    "Use the VPN on This Computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这台电脑上使用 VPN"
+          }
+        }
+      }
+    },
+    "Connect without another app.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需其他应用即可连接。"
+          }
+        }
+      }
+    },
+    "%@ as %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，作为 %2$@"
+          }
+        }
+      }
+    },
+    "%@ isn't answering. Until it does, or you disconnect, this phone has no internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有应答。在它应答或你断开连接之前，这台手机无法上网。"
+          }
+        }
+      }
+    },
+    "%@ isn't answering. Until it does, or you disconnect, this computer has no internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有应答。在它应答或你断开连接之前，这台电脑无法上网。"
+          }
+        }
+      }
+    },
+    "Get Its Profile Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新获取配置"
+          }
+        }
+      }
+    },
+    "Getting its profile…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在获取配置…"
+          }
+        }
+      }
+    },
+    "Which device is this phone on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机是 %@ 上的哪个设备？"
+          }
+        }
+      }
+    },
+    "Which device is this computer on %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑是 %@ 上的哪个设备？"
+          }
+        }
+      }
+    },
+    "This Phone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机"
+          }
+        }
+      }
+    },
+    "This Computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑"
+          }
+        }
+      }
+    },
+    "Connect when this phone starts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机启动时自动连接"
+          }
+        }
+      }
+    },
+    "Connect when this computer starts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑启动时自动连接"
+          }
+        }
+      }
+    },
+    "Stop Using the VPN on This Phone…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止在这台手机上使用 VPN…"
+          }
+        }
+      }
+    },
+    "Stop Using the VPN on This Computer…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止在这台电脑上使用 VPN…"
+          }
+        }
+      }
+    },
+    "Stop Using the VPN on This Phone?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要停止在这台手机上使用 VPN 吗？"
+          }
+        }
+      }
+    },
+    "Stop Using the VPN on This Computer?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要停止在这台电脑上使用 VPN 吗？"
+          }
+        }
+      }
+    },
+    "Its profile is removed from this phone. The device stays on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的配置会从这台手机上删除。设备仍保留在 %@ 上。"
+          }
+        }
+      }
+    },
+    "Its profile is removed from this computer. The device stays on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的配置会从这台电脑上删除。设备仍保留在 %@ 上。"
+          }
+        }
+      }
+    },
+    "Its profiles are removed from this phone. The devices stay on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们的配置会从这台手机上删除。设备仍保留在 %@ 上。"
+          }
+        }
+      }
+    },
+    "Its profiles are removed from this computer. The devices stay on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们的配置会从这台电脑上删除。设备仍保留在 %@ 上。"
+          }
+        }
+      }
+    },
+    "Stop Using": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止使用"
+          }
+        }
+      }
+    },
+    "%@ is connected with WireGuard right now. If that isn't this phone, choose another device or add a new one: two can't use one at the same time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在正通过 WireGuard 连接着。如果那不是这台手机，请选择其他设备或新建一个：两台无法同时使用同一个设备。"
+          }
+        }
+      }
+    },
+    "%@ is connected with WireGuard right now. If that isn't this computer, choose another device or add a new one: two can't use one at the same time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 现在正通过 WireGuard 连接着。如果那不是这台电脑，请选择其他设备或新建一个：两台无法同时使用同一个设备。"
+          }
+        }
+      }
+    },
+    "The server's name wasn't found. Is this phone online?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到服务器的域名。这台手机联网了吗？"
+          }
+        }
+      }
+    },
+    "The server's name wasn't found. Is this computer online?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到服务器的域名。这台电脑联网了吗？"
+          }
+        }
+      }
+    },
+    "VPN Sync wasn't allowed to connect. Press Connect and allow it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 没有获准连接。请按“连接”并允许它。"
+          }
+        }
+      }
+    },
+    "Another VPN app took over, or the computer ended the connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 VPN 应用接管了连接，或电脑结束了连接。"
+          }
+        }
+      }
+    },
+    "This profile can't be read any more. Get its profile again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个配置已经无法读取。请重新获取配置。"
+          }
+        }
+      }
+    },
+    "Couldn't read the devices on %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 %@ 上的设备。"
+          }
+        }
+      }
+    },
+    "No server answered.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有服务器应答。"
+          }
+        }
+      }
+    },
+    "%@ has new keys. This phone gets its new profile by itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已更换密钥。这台手机会自动获取新配置。"
+          }
+        }
+      }
+    },
+    "%@ has new keys. This computer gets its new profile by itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已更换密钥。这台电脑会自动获取新配置。"
+          }
+        }
+      }
+    },
+    "New Device…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建设备…"
+          }
+        }
+      }
+    },
+    "Apps That Use the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 VPN 的应用"
+          }
+        }
+      }
+    },
+    "All apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有应用"
+          }
+        }
+      }
+    },
+    "Only these apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅这些应用"
+          }
+        }
+      }
+    },
+    "All except these": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除这些应用外"
+          }
+        }
+      }
+    },
+    "All apps (none is chosen)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有应用（尚未选择任何应用）"
+          }
+        }
+      }
+    },
+    "%@: %lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$lld 个"
+          }
+        }
+      }
+    },
+    "VPN Sync itself always uses the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 本身始终使用 VPN。"
+          }
+        }
+      }
+    },
+    "No app is chosen, so all apps use the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未选择任何应用，因此所有应用都使用 VPN。"
+          }
+        }
+      }
+    },
+    "Looking at this phone's apps…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取手机上的应用…"
+          }
+        }
+      }
+    },
+    "Android keeps this on. Turn it off in VPN settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 会保持连接。请在 VPN 设置中关闭。"
+          }
+        }
+      }
+    },
+    "%@ isn't answering. Until it does, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有应答。在它应答之前，这台手机无法上网。要解除，请在 VPN 设置中关闭“始终开启的 VPN”。"
+          }
+        }
+      }
+    },
+    "Always-on VPN is on for VPN Sync. Turn it off in Android's VPN settings too, or this phone may be left without internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 的“始终开启的 VPN”已打开。请同时在 Android 的 VPN 设置中关闭它，否则这台手机可能无法上网。"
+          }
+        }
+      }
+    },
+    "Block the internet without the VPN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接 VPN 时阻止上网"
+          }
+        }
+      }
+    },
+    "On: Android lets nothing out past the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启：Android 不允许任何流量绕过 VPN。"
+          }
+        }
+      }
+    },
+    "Always-on VPN is on. Block connections without VPN is off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“始终开启的 VPN”已开启。“屏蔽未使用 VPN 的所有连接”未开启。"
+          }
+        }
+      }
+    },
+    "Android does this. In its VPN settings, tap the gear beside VPN Sync, then turn on Always-on VPN and Block connections without VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这由 Android 完成。在它的 VPN 设置中，点按 VPN Sync 旁的齿轮，然后打开“始终开启的 VPN”和“屏蔽未使用 VPN 的所有连接”。"
+          }
+        }
+      }
+    },
+    "Apps that don't use the VPN will have no internet while Android blocks connections.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 阻止连接期间，不使用 VPN 的应用将无法上网。"
+          }
+        }
+      }
+    },
+    "Open VPN Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 VPN 设置"
+          }
+        }
+      }
+    },
+    "Not reached: this phone's VPN isn't answering.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接：这台手机的 VPN 没有应答。"
+          }
+        }
+      }
+    },
+    "Not reached: this computer's VPN isn't answering.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接：这台电脑的 VPN 没有应答。"
+          }
+        }
+      }
+    },
+    "On a Wi-Fi you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用你信任的 Wi-Fi。"
+          }
+        }
+      }
+    },
+    "VPN Sync connects away from Wi-Fi you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开你信任的 Wi-Fi 时，VPN Sync 会自动连接。"
+          }
+        }
+      }
+    },
+    "Connect away from Wi-Fi you trust": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开受信任的 Wi-Fi 时自动连接"
+          }
+        }
+      }
+    },
+    "Android calls a Wi-Fi's name a location. VPN Sync uses it only to recognise the networks you trust.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 把 Wi-Fi 的名称视为位置信息。VPN Sync 只用它来识别你信任的网络。"
+          }
+        }
+      }
+    },
+    "Recognise the Wi-Fi you trust?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别你信任的 Wi-Fi？"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "Without the precise location VPN Sync can't tell one Wi-Fi from another.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有精确位置权限，VPN Sync 无法区分不同的 Wi-Fi。"
+          }
+        }
+      }
+    },
+    "Stop trusting %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不再信任 %@"
+          }
+        }
+      }
+    },
+    "No Wi-Fi is trusted yet, so VPN Sync connects on all of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未信任任何 Wi-Fi，因此 VPN Sync 在所有 Wi-Fi 上都会连接。"
+          }
+        }
+      }
+    },
+    "VPN Sync may not see the precise location any more, so it connects on every Wi-Fi.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 已无法获取精确位置，因此在所有 Wi-Fi 上都会连接。"
+          }
+        }
+      }
+    },
+    "Location is off in Android's settings, so no Wi-Fi can be recognised: VPN Sync connects on all of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 设置中的位置信息已关闭，无法识别任何 Wi-Fi：VPN Sync 在所有 Wi-Fi 上都会连接。"
+          }
+        }
+      }
+    },
+    "Android doesn't say this Wi-Fi's name, so it isn't trusted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 未提供此 Wi-Fi 的名称，因此不视为受信任。"
+          }
+        }
+      }
+    },
+    "Trust “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "信任“%@”"
+          }
+        }
+      }
+    },
+    "After this phone restarts, it connects on every network until you open VPN Sync once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机重启后，在你打开一次 VPN Sync 之前，它在所有网络上都会连接。"
+          }
+        }
+      }
+    },
+    "Android no longer lets VPN Sync be a VPN, so it doesn't connect by itself. Press Connect and say yes to Android's question.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 已不再允许 VPN Sync 作为 VPN，所以它不会自动连接。请按“连接”，并在系统询问时选择同意。"
           }
         }
       }

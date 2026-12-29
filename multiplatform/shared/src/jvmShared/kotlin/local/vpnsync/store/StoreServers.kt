@@ -104,6 +104,7 @@ suspend fun Store.importExported(servers: List<ExportedServer>, aws: AWSKey? = n
         disconnect(old)
         keychain.deleteKey(old)
         moveKept(old, new)
+        thisDevice?.renamed(old, new)
         val log = reachLog(old).file
         withContext(io) { if (log.exists()) { log.renameTo(reachLog(new).file); log.delete() } }
         forgetCloud(old)
@@ -119,6 +120,7 @@ suspend fun Store.importExported(servers: List<ExportedServer>, aws: AWSKey? = n
 
 /** Forgets a server on this device, with its key and what's kept about it. The server itself isn't touched. */
 fun Store.remove(name: String) {
+    thisDevice?.forget(name)
     dropSetup(name)
     dropLive(name)
     disconnect(name)
@@ -134,6 +136,7 @@ fun Store.remove(name: String) {
 
 /** Another server got [name]: nothing of the one before it stays, not its devices, traffic or ports. Its key and address are already the new one's. */
 internal fun Store.startAfresh(name: String) {
+    thisDevice?.forget(name)
     dropLive(name)
     for (k in Kept.perServer) prefs.remove(k + name)
     reachLog(name).file.delete()

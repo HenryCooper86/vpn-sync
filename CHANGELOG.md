@@ -9,12 +9,37 @@
   so on its row, with their networks on its page and in the 24-hour report, with or without a limit.
 - The server's alerts tell when a device or a person is over the limit, and the Mac notifies too. It needs the server tools
   of 1.23.0. It has not been tried against real sharing on real carriers yet: start with **Only tell me**.
+- **The Android app connects this phone by itself**, with WireGuard and without another app: **Use the VPN on This Phone** on the first
+  screen. It stays connected when the app is closed and, with **Connect when this phone starts**, comes back after a restart. The
+  notification says how the connection is and has **Disconnect**; the quick-settings tile **VPN Sync** connects and disconnects.
+  **Apps That Use the VPN** takes all apps, only the ones you tick, or all but those. Switching servers or changing the choice
+  while connected puts the connection up again at once.
+  **Block the internet without the VPN** opens Android's VPN settings and says what to turn on there. With Android's **Always-on
+  VPN** the app connects by itself, and says that Android keeps it on instead of offering **Disconnect**.
+  **Connect away from Wi-Fi you trust** connects on any other network and disconnects on the ones you have trusted.
+- **The Linux app connects this computer by itself** too, with NetworkManager or wg-quick: **Use the VPN on This Computer**. It can
+  block the internet without the VPN, which holds when the connection drops, and connect when the computer starts, before anyone
+  signs in. Nothing lifts that block without telling you first. **Connect away from Wi-Fi you trust** works there too, with NetworkManager, and also while the app is closed. When
+  networking was switched off and on, the connection comes back by itself. While it's connected, the check for blocked ports
+  waits until you disconnect. The `.deb` and `.rpm` bring the part that connects, and end the connection and take that part away
+  when the app is removed; the `.tar.gz` installs it with your password the first time you press **Connect**.
+- **The Windows app connects this computer by itself** too: **Use the VPN on This Computer**. Windows asks for permission once, at
+  the first **Connect**, and from then on it connects and disconnects without asking. It can block the internet without the VPN and
+  connect when the computer starts, before anyone signs in. Only the person who installed that part can use it. Press **Stop Using
+  the VPN on This Computer…** before you uninstall the app: without that, a connection that is up stays up until Windows
+  restarts, and only then does the part that connects see that the app is gone and remove itself. WireGuard's signed driver `wireguard.dll` comes along under its own licence. The part that connects
+  isn't signed, so Windows says its publisher is unknown, and all of this was tried only on GitHub's Windows Server, never on a
+  real PC; a restart was only imitated there.
+- **The TV app** no longer carries two command-line tools that came along with WireGuard's library. It never used them, and their
+  licence (GPL) isn't this project's. Connecting works as before.
 - **Each device's data on Hysteria2, Shadowsocks and TUIC**: now and then sing-box says that a connection ended before it
   says how much it carried. The counter took the first for the last word and left out what the connection carried in its
   last second. It takes the numbers now when they follow. The guide also said that sing-box remembers the last 1000
   connections that ended. It forgets them whenever it tidies its memory, so one that ends while the counter is starting
   again after a failure can be missing its last seconds. As before, `vpn-sync addon <server> count status` says how
   much was missed.
+- **Connecting a Mac or an iPhone by the app itself is prepared and switched off**: it needs a paid Apple account to sign, no
+  download has any of its code, and it has been compiled but never run. Connect them with WireGuard's app, as before.
 
 ## 1.22.0 (28 December 2026)
 

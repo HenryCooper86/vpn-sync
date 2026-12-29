@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import local.vpnsync.link.LinkState
 import local.vpnsync.model.NotSent
 import local.vpnsync.model.answerLost
 import local.vpnsync.model.notDone
@@ -59,6 +60,8 @@ import local.vpnsync.model.secondsSince
 import local.vpnsync.model.shellQuoted
 import local.vpnsync.model.text
 import local.vpnsync.model.usageWarnFraction
+import local.vpnsync.link.KeysChange
+import local.vpnsync.link.changingKeys
 import local.vpnsync.platform.Prefs
 import local.vpnsync.probe.PortProbe
 import local.vpnsync.probe.ProbeKeys
@@ -243,7 +246,10 @@ class ServerLive internal constructor(val name: String, private val store: Store
                 if (!currentCoroutineContext().isActive) return
                 toolsMissing = SetupCommand.missingTools(e) && (e.message ?: "").contains("vpn-status")
                 // (a timeout here is a stream that went silent)
-                link = if (e === SSHError.Timeout && !store.vpnOn() && store.server(name)?.altPort == null)
+                // (this device's own VPN isn't answering, and everything of this app's goes into it)
+                link = if (store.thisDevice?.link == LinkState.NoAnswer)
+                    Link.Retrying(if (store.platform.os == "android") tr("Not reached: this phone's VPN isn't answering.") else tr("Not reached: this computer's VPN isn't answering."))
+                else if (e === SSHError.Timeout && !store.vpnOn() && store.server(name)?.altPort == null)
                     Link.Retrying(tr("Port 22 timed out — turn on VPN or enable 2nd SSH port."))
                 else Link.Retrying(said(e))
                 if (open != null && (!open.isActive || open.lookedBlocked)) {
@@ -305,6 +311,8 @@ class ServerLive internal constructor(val name: String, private val store: Store
 
     var reach: ProbeReport? by mutableStateOf(null); private set
     var reaching: Boolean by mutableStateOf(false); private set
+    /** The last check didn't run: it would have gone through this computer's own VPN. */
+    var reachThroughVpn: Boolean by mutableStateOf(false); private set
     private var probeKeys: ProbeKeys? = null       // null: fetched at the next check
     /** Counts the networks (and pauses) so far: a check begun on another one isn't shown or recorded. */
     private var network = 0
@@ -348,6 +356,9 @@ class ServerLive internal constructor(val name: String, private val store: Store
      */
     suspend fun checkReach(confirm: Boolean = true): Unit = withContext(store.main) {
         if (store.locked || reaching) return@withContext
+        // (a result would say how the ports are from the server itself, and go on record as this network's)
+        reachThroughVpn = !store.demo && store.thisDevice?.probesInside() == true
+        if (reachThroughVpn) { confirmTask?.cancel(); reach = null; return@withContext }
         reaching = true
         try {
             if (store.demo) {
@@ -372,6 +383,8 @@ class ServerLive internal constructor(val name: String, private val store: Store
                 if (list.isEmpty() || store.locked) return@withContext
                 val keys = probeKeys
                 r = withContext(store.io) { store.probe(host, list, keys) }
+                // (connected while it ran: some went through the VPN)
+                if (store.thisDevice?.probesInside() == true) { reachThroughVpn = true; reach = null; return@withContext }
             } while (from != network)
             reach = r
             val report = r
@@ -544,26 +557,34 @@ class ServerLive internal constructor(val name: String, private val store: Store
      * never went out did nothing: said at once, as the server can't be asked anything more either.
      */
     suspend fun remove(names: List<String>): Boolean {
-        var failure: String? = null
-        var lost = false
-        try { store.tool(name, "/usr/local/sbin/vpn-remove-client ${names.joinToString(" ") { shellQuoted(it) }}", timeout = 140 + 40 * names.size) }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
-            if (e is NotSent) { store.show(notDone(e)); return false }
-            failure = said(e)
-            // (with its answer lost it may still be at it)
-            lost = answerLost(e)
-            if (lost) store.waitForTools(name, 120)
+        var all = false
+        // (this device may be one of them, and on that VPN)
+        store.changingKeys(name, names, removes = true) {
+            var failure: String? = null
+            var lost = false
+            try { store.tool(name, "/usr/local/sbin/vpn-remove-client ${names.joinToString(" ") { shellQuoted(it) }}", timeout = 140 + 40 * names.size) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e is NotSent) { store.show(notDone(e)); return@changingKeys KeysChange.NotDone }
+                failure = said(e)
+                // (with its answer lost it may still be at it)
+                lost = answerLost(e)
+                if (lost) store.waitForTools(name, 120)
+            }
+            // whatever became of it, some may be gone: where those went on to another server
+            val left = store.followRelayed(name, names, rekey = false)
+            val read = refreshDevices()
+            refreshUsage()
+            if (lost && read && devices.none { it.name in names }) failure = null
+            val done = failure ?: if (names.size == 1) tr("Removed %@. Sync on the Mac to update its Desktop folder.", names[0])
+                                  else tr("Removed %lld devices.", names.size)
+            store.show(listOfNotNull(done, left).joinToString(" "))
+            all = failure == null
+            // (of several, this device may be gone though not all are)
+            val here = store.thisDevice?.entry(name)?.device
+            if (all || read && devices.none { it.name == here }) KeysChange.Done else KeysChange.Unsure
         }
-        // whatever became of it, some may be gone: where those went on to another server
-        val left = store.followRelayed(name, names, rekey = false)
-        val read = refreshDevices()
-        refreshUsage()
-        if (lost && read && devices.none { it.name in names }) failure = null
-        val done = failure ?: if (names.size == 1) tr("Removed %@. Sync on the Mac to update its Desktop folder.", names[0])
-                              else tr("Removed %lld devices.", names.size)
-        store.show(listOfNotNull(done, left).joinToString(" "))
-        return failure == null
+        return all
     }
 
     private fun takeUsage(u: UsageState) {

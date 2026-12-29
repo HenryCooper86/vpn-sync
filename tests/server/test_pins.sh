@@ -5,7 +5,8 @@
 #   tests/server/test_pins.sh --upstream   what the pinned addresses really hold has the pinned checksums, and
 #                                          whether Nyr has a newer commit by now (needs GitHub). A newer one is
 #                                          said, not failed: read it, run test_upkeep.sh --real with it, then
-#                                          change the address and the checksum together
+#                                          change the address and the checksum together. The same for the driver
+#                                          the Windows app connects with (wintunnel/fetch-dll.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 pin() { sed -n "s/^$1=//p" server/install.sh; }
@@ -22,6 +23,15 @@ if [[ "${1:-}" == --upstream ]]; then
 		if [[ "$now" == "$want" ]]; then echo "ok   $file is Nyr's newest"
 		else echo "::warning file=server/install.sh::$repo has a newer $file than the pinned ${at:0:7}: https://github.com/$repo/compare/$at...master"; fi
 	done
+	# WireGuard's driver for Windows: the checksum is also in what WireGuard builds its own app with
+	nt() { sed -n "s/^NT_$1=//p" wintunnel/fetch-dll.sh; }
+	url=$(nt URL); want=$(nt SHA256); file=${url##*/}
+	have=$(curl -fsSL -m 120 "$url" | sha256sum | cut -d' ' -f1)
+	if [[ "$have" == "$want" ]]; then echo "ok   $file has the pinned checksum"; else echo "FAIL $file: expected [$want] got [$have]"; rc=1; fi
+	theirs=$(curl -fsSL -m 60 https://raw.githubusercontent.com/WireGuard/wireguard-windows/v1.1.1/build.bat | sed -n "s|.*$url \([0-9a-f]*\) .*|\1|p")
+	if [[ "$theirs" == "$want" ]]; then echo "ok   and it's the one WireGuard's own app is built with"; else echo "FAIL WireGuard's app is built with [$theirs], not [$want]"; rc=1; fi
+	newest=$(curl -fsSL -m 60 https://download.wireguard.com/wireguard-nt/ | grep -o 'href="wireguard-nt-[0-9.]*zip"' | cut -d'"' -f2 | sort -V | tail -n 1)
+	if [[ "$newest" == "$file" ]]; then echo "ok   $file is the newest"; else echo "::warning file=wintunnel/fetch-dll.sh::there is a newer driver than the pinned $file: $newest"; fi
 	exit $rc
 fi
 if [[ "${1:-}" != --inside ]]; then

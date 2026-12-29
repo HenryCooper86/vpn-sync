@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import local.vpnsync.link.KeysChange
+import local.vpnsync.link.changingKeys
 import local.vpnsync.model.AutoConnect
 import local.vpnsync.model.DeviceUsage
 import local.vpnsync.model.NotSent
@@ -145,14 +147,25 @@ internal class DeviceSheetModel(val sheets: Sheets, val store: Store, val server
         store.launchWork {
             try {
                 store.changing {
-                    try {
-                        store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
-                        val left = store.followRelayed(server, listOf(device), rekey = true)
-                        store.show(listOfNotNull(tr("%@ has new keys. Give it its new profile.", live.title(device)), left).joinToString(" "))
-                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                        // (they may have been made all the same: where it comes out of another server is said)
-                        val left = if (e is NotSent) null else store.followRelayed(server, listOf(device), rekey = true, made = false)
-                        sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
+                    // (this device may be the one, and on that VPN)
+                    store.changingKeys(server, listOf(device), removes = false) {
+                        try {
+                            store.newTool(server, "vpn-rekey", shellQuoted(device), timeout = 180)
+                            val left = store.followRelayed(server, listOf(device), rekey = true)
+                            // (when it's this one, its profile is fetched after this: nothing to give by hand)
+                            val said = when {
+                                store.thisDevice?.entry(server)?.device != device -> tr("%@ has new keys. Give it its new profile.", live.title(device))
+                                store.platform.os == "android" -> tr("%@ has new keys. This phone gets its new profile by itself.", live.title(device))
+                                else -> tr("%@ has new keys. This computer gets its new profile by itself.", live.title(device))
+                            }
+                            store.show(listOfNotNull(said, left).joinToString(" "))
+                            KeysChange.Done
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                            // (they may have been made all the same: where it comes out of another server is said)
+                            val left = if (e is NotSent) null else store.followRelayed(server, listOf(device), rekey = true, made = false)
+                            sheets.confirm(tr("The keys weren't replaced"), listOfNotNull(said(e), left).joinToString(" "), tr("OK"), destructive = false) {}
+                            if (e is NotSent) KeysChange.NotDone else KeysChange.Unsure
+                        }
                     }
                     // what's there now, whichever way it went
                     live.refreshDevices()
@@ -389,7 +402,10 @@ private fun DangerSections(m: DeviceSheetModel) {
             ActionRow(tr("Replace Keys…"), "key", destructive = true) {
                 sheets.confirm(
                     tr("Replace the keys of %@?", live.title(n)),
-                    tr("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone."),
+                    listOfNotNull(
+                        tr("Its profiles, links, subscription address and setup link stop working at once, on every VPN. The device has no VPN until it gets its new profile. Its usage, limits and settings stay. This can't be undone."),
+                        m.store.thisDevice?.blockLifts(m.store, m.server, listOf(n)),
+                    ).joinToString("\n\n"),
                     tr("Replace Keys"),
                 ) { m.rekey() }
             }
@@ -399,7 +415,8 @@ private fun DangerSections(m: DeviceSheetModel) {
     FormSection(footer = tr("Revokes its OpenVPN certificate, removes its WireGuard peer on %@. This can't be undone.", m.server)) {
         row {
             ActionRow(tr("Remove Device…"), destructive = true) {
-                sheets.confirm(tr("Remove %@?", n), tr("Its profiles stop working on every VPN."), tr("Remove %@", n)) { m.remove() }
+                val note = m.store.thisDevice?.blockStays(m.store, m.server, listOf(n))
+                sheets.confirm(tr("Remove %@?", n), listOfNotNull(tr("Its profiles stop working on every VPN."), note).joinToString("\n\n"), tr("Remove %@", n)) { m.remove() }
             }
         }
     }

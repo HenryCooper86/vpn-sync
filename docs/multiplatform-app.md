@@ -2,8 +2,9 @@
 
 One app for Android phones and tablets, Windows and Linux desktops, built from one Kotlin codebase with Compose
 Multiplatform. It does what the iPhone app does (see [ios-app.md](ios-app.md)): it talks to each server over SSH
-itself and runs the same server tools, so no Mac is needed once a server is set up. Connecting a device to a VPN
-stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
+itself and runs the same server tools, so no Mac is needed once a server is set up. On Android,
+Linux and Windows it also connects the device it's on, with WireGuard (see [Connecting this phone](#connecting-this-phone) and
+[Connecting this computer](#connecting-this-computer)). Everything else stays in the WireGuard, OpenVPN and v2rayNG/Hiddify-style apps, as on the iPhone.
 
 ## Scope
 
@@ -53,7 +54,75 @@ Not in this app, as on the iPhone: creating and deleting cloud servers, snapshot
 add-ons and port hopping, changing ports, the IPv6 switch, turning subscriptions on, restoring and scheduling backups,
 removing old guest passes by itself, servers that watch each other, renaming and uninstalling a server (the Mac app and
 the `vpn-sync` command do these). Linux has no app lock. Setting up a new server is in this app (see below). Siri and Shortcuts are the iPhone's
-own; nothing stands in for them here. No background notifications.
+own; nothing stands in for them here. No notifications about the servers in the background (the phone's own connection
+has its notification while it's on).
+
+## Connecting this phone
+
+A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches
+that device's WireGuard profile over SSH and connects with WireGuard's own library (`androidMain/link/WireGuardTunnel.kt`,
+also the TV's). The model is shared and tested without a phone (`link/`): what is wanted against what is up
+(`LinkModel.kt`), this device's profiles (`ThisDevice.kt`), the apps (`AppChoice.kt`, `LinkProfile.kt`) and trusted Wi-Fi
+(`Away.kt`). It lives outside the activity and the app lock: a foreground service (`androidApp/LinkService.kt`), a
+receiver for the phone's start, a quick-settings tile, and Android's Always-on VPN (`VpnSyncApp.kt`). The block is
+Android's **Block connections without VPN**; the app only opens the settings and says what it finds. Android exempts the VPN
+app itself from the block, so the port checks still get out. While the tunnel is up the app's own SSH goes through it;
+**Get Its Profile Again** takes the tunnel down first, so it reaches a server that no longer answers the phone, with the
+block on too.
+
+Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
+precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type
+when it is started from the open app, so after a restart the name isn't known until the app is opened, and an unknown
+Wi-Fi is untrusted.
+
+## Connecting this computer
+
+### Linux
+
+The card, the sheet and the model are the phone's; the engine is `desktopMain/link/LinuxLink.kt`. It runs one
+helper as root, `vpn-sync-link` (bash, `desktopApp/linux/link/`), through `pkexec` and a polkit action of its own: the person at the
+screen who is an administrator isn't asked, anyone else needs an administrator's password. What the helper is, keeps and refuses is in
+[architecture.md](architecture.md#what-runs-as-root-on-a-linux-computer). The app gives it the profile on its input and
+reads the rest without root: `/sys/class/net/vpnsync`, `/run/vpn-sync-link/status`, and `vpn-sync-link here` for which network
+this is.
+
+The tunnel and the block outlive the app, so at its start, and every 3 seconds, it looks at what is there and shows it
+(`LinuxDevice.look`); what no profile here goes with gets a card with only **Disconnect**. Stop Using is one `remove` of the
+helper's, before a profile is deleted. Nothing lifts a block on the way without the person having been told: Get Its Profile
+Again and new keys say so first and put it back, removing this computer's device or its server leaves it. When the server last answered is when the received bytes last rose: the kernel counts handshakes among
+them. A tunnel that is gone while its status is there (networking off) is No Answer, with **Disconnect**. One that is gone together with its status was taken down on purpose (a trusted Wi-Fi, or a command), and nothing is
+said about it.
+
+Trusted Wi-Fi (`LinuxAway.kt`) is the helper's work, since it goes on with the app closed: NetworkManager runs a small script when
+the network is another. The app only hands over the names and the profile, and acts itself at the moment the choice changes. The
+decision is written twice, `awayDecision` in `Away.kt` and `decide` in the helper; `LinuxLinkTest` runs both on the same cases.
+Names travel and are kept in hex, as NetworkManager gives them. As on Android, it acts once on each network, and what blocks
+the internet keeps the connection on a trusted Wi-Fi too.
+
+A copy from the `.tar.gz` carries the helper's files and installs them with one `pkexec` (`LinuxLink.ask`), again when an update
+brings others; what a package installed is never touched.
+
+### Windows
+
+The same card, sheet and model; the engine is `desktopMain/link/WindowsLink.kt`, over `WindowsTunnel.kt`, which runs
+`vpn-sync-tunnel.exe` as the person, or with Windows' permission question (`ShellExecuteEx`, `runas`) to install and remove
+it. The program is [wintunnel/](../wintunnel/README.md), in Go: a service that runs as SYSTEM, and the commands. Its full
+interface is there, and what it keeps and refuses is in
+[architecture.md](architecture.md#what-runs-as-system-on-a-windows-computer). The profile goes in on its input. The app looks at
+`status` at its start and every 5 seconds (`WindowsDevice.look`), and shows a tunnel or a block that is there. The sheet adds one
+row, **Block the internet without the VPN** (`ui/link/WindowsRows.kt`); there is no trusted Wi-Fi and no choice of apps. When the
+app brings a program that differs from the installed one, byte for byte, the next **Connect** installs it, with Windows' question;
+a connection that is up is left alone.
+
+Building the Windows package needs Go (the version in `wintunnel/go.mod`). `wintunnel/build.sh` builds the program for x64 and
+ARM64 into `wintunnel/out/`, and `wintunnel/fetch-dll.sh` puts WireGuard's signed driver and its licence beside each: WireGuardNT
+1.1, checked against a SHA-256 written in the script, and each `wireguard.dll` against the one the program itself compares with
+(`dll.go`). `build.sh` also copies `vpn-sync-tunnel-LICENSES.txt` there, the MIT and BSD licence texts of what is built into the
+program. So four files travel with the app, for each processor: `vpn-sync-tunnel.exe`, `wireguard.dll`,
+`wireguard-dll-LICENSE.txt` and `vpn-sync-tunnel-LICENSES.txt`. `tests/server/test_pins.sh --upstream` compares the pin with WireGuard's own and says when there is a newer one.
+`desktopApp/build.gradle.kts` puts the files into the app's resources, and no `.msi` or app folder is made on Windows without them.
+The driver isn't in the repository: its own licence allows passing it on only unchanged, beside a program that uses it through its
+published interface, and its licence text goes wherever it does.
 
 ## Getting servers in
 
@@ -256,7 +325,8 @@ servers, ported, with no network: for pictures and for the UI tests.
 - `androidApp/` — the Android application (minSdk 26, Android 8). `local.vpnsync.android`.
 - `tvApp/` — the Android TV application (minSdk 26). `local.vpnsync.tvapp`; see [tv-app.md](tv-app.md).
 - `desktopApp/` — the desktop application and its packages: Windows `.msi` (x64), Linux `.deb`, `.rpm` and a
-  `.tar.gz` of the app folder (x64, arm64).
+  `.tar.gz` of the app folder (x64, arm64). The `.msi` also carries what connects the computer, for x64 and ARM64
+  ([Connecting this computer](#windows)).
 
 ## Tests
 
@@ -264,6 +334,16 @@ servers, ported, with no network: for pictures and for the UI tests.
   cases of `tests/test_shared.swift` and `tests/test_ios.swift` ported), the `.vpnsync` format both ways (a file
   the Swift code wrote opens here, and one written here opens in Swift), host key pinning and jump connections
   against a local `sshd` in a container.
+- The Linux computer's connection: `LinuxLinkTest` with a script standing in for `pkexec` and the helper; the helper itself in
+  `tests/server/test_link.sh`, in containers with and without NetworkManager.
+- The Windows computer's connection: `WindowsLinkTest` with a made-up Windows; the program's own tests (`go test` in `wintunnel/`);
+  and, on a real Windows, the `wintunnel` job of `tests.yml`: it installs the service for a standard account, connects to a server on
+  the same machine, tries the block, a second account and removal (`wintunnel/trial/`), takes each defence out of a copy and expects a
+  test to fail (`wintunnel/trial/needed.sh`), then drives the same program from the app's
+  side (`WindowsTunnelTrialTest`). It runs for pull requests that change it, and by itself with
+  `gh workflow run tests.yml --ref <branch> -f wintunnel=true`. The `desktop` job also checks that the `.msi` carries the program,
+  the driver and both licence files, byte for byte as built (`.github/msi-tunnel.sh`). None of this has run on a real PC, on
+  Windows 10 or 11, or on ARM, and a restart is only imitated.
 - A UI test on the desktop in demo mode that opens every screen.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.

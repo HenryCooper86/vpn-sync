@@ -1,12 +1,17 @@
 package local.vpnsync.android
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
@@ -14,7 +19,6 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
-import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
 import local.vpnsync.store.Store
 import local.vpnsync.ui.App
@@ -28,25 +32,29 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val platform = platform()
+        val platform = Phone.platform(this)
         Strings.systemIsChinese = platform.systemIsChinese
         local.vpnsync.platform.AppInfo.version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         platform.bridge.attach(this)
 
         // nothing is drawn until the words are there (a few milliseconds, once for the process)
-        val ready = mutableStateOf(stringsLoaded)
-        if (!stringsLoaded) lifecycleScope.launch {
-            Strings.load()
-            stringsLoaded = true
-            ready.value = true
-        }
+        val ready = mutableStateOf(Phone.worded)
+        if (!ready.value) lifecycleScope.launch { Phone.words(this@MainActivity); ready.value = true }
         // the made-up demo servers, for pictures and tests: debug builds, `--ez demo true`
         AppStore.vpnOn = { vpnOn() }
+        val device = Phone.device(this)
+        AppStore.thisDevice = device
         val store = AppStore.get(demo = debuggable && intent.getBooleanExtra("demo", false))
         // (and its language, for the pictures: `--es language Chinese`; the demo's settings are its own)
         if (store.demo) intent.getStringExtra("language")?.let { l -> Strings.Language.entries.firstOrNull { it.name == l }?.let { store.language = it } }
-        setContent { if (ready.value) App(AppStore.get()) }       // (read here: a swap to the sample's store redraws)
+        setContent {
+            if (ready.value) App(AppStore.get())       // (read here: a swap to the sample's store redraws)
+            // (once it's to be connected, which is after Android's own question about the VPN; not in front of the lock)
+            val first = device.on && !AppStore.get().locked
+            LaunchedEffect(first) { if (first) askForNotifications() }
+        }
         watchNetwork()
+        if (!store.demo) Phone.resume(this)
 
         if (savedInstanceState == null) {
             receive(intent)
@@ -60,8 +68,10 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         AppStore.get().becameActive()
+        // (with the app in front Android lets it see which Wi-Fi this is, and its service from now on too)
+        if (!AppStore.get().demo && Phone.away(this).enabled) { LinkService.again(applicationContext); Phone.lookAgain(this) }
         hideFromRecents()
-        platform().clearExpiredClip()
+        Phone.platform(this).clearExpiredClip()
     }
 
     override fun onPause() {
@@ -76,7 +86,7 @@ class MainActivity : FragmentActivity() {
      */
     private fun hideFromRecents() {
         val s = AppStore.get()
-        val hide = s.lockEnabled && s.servers.isNotEmpty() && !s.demo && platform().canLock
+        val hide = s.lockEnabled && s.servers.isNotEmpty() && !s.demo && Phone.platform(this).canLock
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
         else if (hide) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -85,7 +95,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (isChangingConfigurations) return                // (it turns or changes theme)
-        if (!platform().bridge.waiting) { AppStore.get().wentToBackground(); return }
+        if (!Phone.platform(this).bridge.waiting) { AppStore.get().wentToBackground(); return }
         // The app's own picker, save screen or unlock prompt is in front: the connections close now (or with the end of a
         // change that runs, as in the background: Store.changing), and if the person hasn't come back in a minute (they
         // went Home from the picker), it's in the background as any time.
@@ -142,7 +152,7 @@ class MainActivity : FragmentActivity() {
         } ?: return
         // (the QR code of VPN Sync on a TV)
         if (uri.scheme.equals("vpnsync", ignoreCase = true)) { if (intent.action == Intent.ACTION_VIEW) Platforms.incomingLink.value = uri.toString(); return }
-        val platform = platform()
+        val platform = Phone.platform(this)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 Platforms.incoming.value = platform.read(uri)
@@ -154,14 +164,19 @@ class MainActivity : FragmentActivity() {
 
     private val debuggable: Boolean get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
-    /** One platform for the process, made by the first activity. */
-    private fun platform(): AndroidPlatform =
-        (if (Platforms.isSet) Platforms.current as? AndroidPlatform else null)
-            ?: AndroidPlatform(applicationContext).also { Platforms.current = it }
+    /** Asked once, at the first connection. Without it Android shows no notification while connected; everything else is the same. */
+    private suspend fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val platform = Phone.platform(this)
+        if (platform.prefs.bool(ASKED) == true) return
+        platform.prefs.setBool(ASKED, true)
+        platform.bridge.result(ActivityResultContracts.RequestPermission().createIntent(this, Manifest.permission.POST_NOTIFICATIONS))
+        LinkService.sayAgain()      // (what it said before, Android kept from the person)
+    }
 
     companion object {
         const val TAG = "VPNSync"
-        private var stringsLoaded = false
+        private const val ASKED = "this.askedNotifications"
     }
 }
 

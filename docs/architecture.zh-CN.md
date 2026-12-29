@@ -17,7 +17,7 @@ VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一�
 
 - **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。把服务器发送给 Android TV 之后，电视也能管理它们。
 - **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
-- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。
+- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）；Windows 电脑也可以，用的是 WireGuard 的驱动（[见下](#windows-电脑上以-system-运行的部分)）。Mac 和 iPhone 应用现在还不行：让它们连接的部分（`apple/`，放在 Network Extension 里的 WireGuardKit）只在定义了 `VPNSYNC_TUNNEL` 时才编译，任何下载版本里都没有，只编译过、从来没有运行过，因为给它签名需要付费的 Apple 账号（[到时候的步骤](apple-release.zh-CN.md#有了账号的那一天这台-mac-和-iphone-上的-vpn)）。
 
 ```mermaid
 flowchart LR
@@ -53,7 +53,9 @@ flowchart LR
 | `app/` | Mac 应用：一个窗口和一个菜单栏面板。它做的每件事都是运行 `vpn-sync` 命令 | SwiftUI |
 | `ios/` | iPhone 和 iPad 应用，自带 SSH 客户端（`ios/VPNSyncPhone/SSH/`，基于 swift-nio-ssh） | SwiftUI |
 | `shared/` | Mac 应用、iPhone 应用和演示共用的 Swift 代码：服务器工具输出的解析器、云服务商 API、加密的导出文件、中英文字符串 | Swift |
+| `apple/` | 让 Mac 和 iPhone 自己连接的部分，只在定义了 `VPNSYNC_TUNNEL` 时编译，从来没有运行过：WireGuard 的 Apple 库（`WireGuardKit/`）、隧道扩展（`Tunnel/`、`Mac/`、`Phone/`）、应用向系统下达指令的部分（`Engine/`）和应用与扩展共用的部分（`Link/`） | Swift, C, Go |
 | `multiplatform/` | Android、Windows 和 Linux 应用以及 Android TV 应用，同一套代码（`shared/`、`androidApp/`、`desktopApp/`、`tvApp/`），自带 SSH 客户端（sshj） | Kotlin, Compose Multiplatform |
+| `wintunnel/` | 让 Windows 应用所在电脑连接 VPN 的 Windows 服务，基于 WireGuard 自己的隧道代码和签名驱动 | Go |
 | `homegate/` | 让这台 Mac 充当“访问家里”中家里那一端的程序 | Go |
 | `server/` | 所有要放到服务器上的东西：`install.sh`、`bin/` 里的工具、`lib/` 里的库、`addons/` 里的附加组件、`systemd/` 里的 systemd 单元 | bash, Python |
 | `install-mac.sh`, `install-linux.sh` | 把命令和服务器安装包放到这台电脑上，并构建 Mac 应用 | bash |
@@ -71,6 +73,47 @@ flowchart LR
 **手机和桌面应用自己使用 SSH。** iPhone 应用（swift-nio-ssh）和 Android/Windows/Linux 应用（sshj）登录服务器，以 `sudo -n /usr/local/sbin/<tool>` 直接运行工具（以 root 登录时不加 sudo）。服务器设置好之后不再需要 Mac；Mac 通过一个加密文件把它的服务器交给 iPhone（`vpn-sync iphone`）。
 
 **命令**用 OpenSSH 登录：只用密钥（`BatchMode`、`IdentitiesOnly`），服务器的主机密钥固定在它自己的 `~/.config/vpn-sync/known_hosts` 里，并设置 `StrictHostKeyChecking=yes`，每台服务器共用一个连接，保持两分钟（`ControlMaster`）。找服务器时，它依次尝试：服务器设在另一台后面时，经由那台连接它的内网 IP（`JUMP`，一个 SSH `-W` 跳转）；上次看到的 IP；配置的地址；云服务商给出的地址；VPN 隧道地址。每个地址都先试常用的 SSH 端口，再试第二个。
+
+### Linux 电脑上以 root 运行的部分
+
+Linux 应用以你的身份运行。要让电脑自己连接 VPN 需要 root，为此只有一个辅助程序 `vpn-sync-link`（`multiplatform/desktopApp/linux/link/`）。`.deb` 和 `.rpm` 自带它；`.tar.gz` 里的应用用你的密码安装它。
+
+| 文件 | 是什么 |
+|---|---|
+| `/usr/lib/vpn-sync-link/vpn-sync-link` | 辅助程序：`up`、`down`、`start on\|off`、`trust on\|off`、`network`、`boot`、`remove` 都以 root 运行；`here`（当前是哪个网络）不需要 |
+| `/usr/share/polkit-1/actions/local.vpnsync.link.policy` | 谁可以用 `pkexec` 运行它：任何人，但需要管理员密码。在屏幕前输入后，几分钟内不会再问 |
+| `/usr/share/polkit-1/rules.d/50-local.vpnsync.link.rules` | 例外：坐在屏幕前的管理员（`sudo` 或 `wheel` 组的成员）完全不会被询问 |
+| `vpn-sync-link-block.service`、`vpn-sync-link.service` | 先在有网络之前生效的阻止，然后是隧道；只有**这台电脑启动时自动连接**打开且处于连接状态时才启用 |
+| `90-vpn-sync-link`，在 NetworkManager 的 dispatcher 脚本里 | 网络出现或消失时由 NetworkManager 以 root 运行；在辅助程序自己负责连接或阻止生效期间，它启动 `network`，不传递任何内容 |
+| `/var/lib/vpn-sync-link/` | 仅 root 可读：配置、选项、服务器上次的地址、受信任的 Wi-Fi 名称 |
+| `/run/vpn-sync-link/status` | 所有人可读：连接状态，不含机密 |
+
+- **谁能做什么。** 连接、阻止和它们的移除对使用这台电脑的所有人都有效，所以要求和 Ubuntu 上 NetworkManager 的全系统连接一样：需要管理员。坐在屏幕前的管理员不会被询问；屏幕前的其他人需要管理员密码，通过 SSH 登录的所有人也需要，包括管理员。0.106 之前的 polkit（Ubuntu 22.04）不读取这条规则：在那里，`.deb` 用旧版 polkit 自己的格式写入同样的内容（`/var/lib/polkit-1/localauthority/10-vendor.d/local.vpnsync.link.pkla`）；使用 `.tar.gz` 时则所有人都会被询问。
+- **它不信任收到的任何内容。** 你的任何程序都可以调用它，所以它按一份很短的键名列表读取配置，检查每个值，再写出一份新的：`PostUp` 行会成为以 root 运行的命令，因此会被拒绝。Wi-Fi 名称可以由附近的任何人随意取，所以以十六进制传递和保存，并且只用来比较。
+- **隧道**是 NetworkManager 的一个连接，保存在 `/run`；没有运行 NetworkManager，或者它被设置为不管理网络时（以服务器方式安装的 Ubuntu），由 `wg-quick` 建立。网络关闭再打开后，NetworkManager 会恢复它；`wg-quick` 的路由规则带有标记，systemd-networkd 不会动它们。
+- **阻止**是 nftables 里一张单独的表（`inet vpn_sync_link`）。它只放行隧道、隧道发往服务器的数据包、DHCP 和寻找路由器的流量，从 `up` 到 `down` 一直存在，不管隧道或应用怎样。`nftables.service` 在启动、重新加载或停止时会清空整个防火墙；随后 systemd 会运行辅助程序，片刻之后重新加上阻止（`/run/systemd/system/nftables.service.d/90-vpn-sync-link.conf`，只在阻止生效期间存在）。状态文件在阻止生效之前就写入 `block=yes`，直到它被解除。只有 `nft` 能解除阻止，所以安装包依赖 `nftables`；如果它还是不见了，`down` 和 `remove` 会以 12 结束并说明情况，重启电脑即可解除阻止。
+- **IPv6**：配置里有 `::/0` 时，IPv6 只会走隧道，否则哪里也去不了；即使用 sysctl 关闭了 IPv6 也是如此，因为 NetworkManager 和 systemd-networkd 会为它们设置的网络接口重新打开它。
+- `down` 在没有网络、服务器不可用时也能用，并把路由、规则、防火墙和域名设置恢复原样。
+
+### Windows 电脑上以 SYSTEM 运行的部分
+
+Windows 应用以你的身份运行。要让电脑自己连接 VPN，只有一个程序 `vpn-sync-tunnel.exe`（[wintunnel/](../wintunnel/README.md)）：它既是一个以 SYSTEM（Windows 自身使用的账户，拥有全部权限）运行的 Windows 服务，也是应用用来安装它、告诉它做什么的几个命令。服务名叫 **VPN Sync Tunnel**（`WireGuardTunnel$vpnsync`）。隧道用的是 WireGuard 自己的服务代码和签名驱动 `wireguard.dll`。
+
+| 位置 | 里面是什么 | 谁可以 |
+|---|---|---|
+| `C:\Program Files\VPN Sync Tunnel` | 程序、驱动和它的许可证、编进程序里的代码的许可证、连接状态（`status`）、对上一个请求的答复（`result`） | 管理员可写，所有人可读 |
+| 其中的 `…\Data` | 配置、日志、安装它的人是谁 | SYSTEM 和管理员 |
+| 其中的 `…\Requests` | 投递文件夹：发给服务的请求 | 安装它的人可写可读；SYSTEM 和管理员 |
+| 服务本身 | | 安装它的人可以启动和停止；只有管理员能修改 |
+
+- **为什么让它以 SYSTEM 运行是安全的。** `install` 弹出一次 Windows 的权限询问，然后把正在运行的程序和驱动复制到 Program Files，驱动只有校验和与内置的一致才复制。之后只有安装它的人能启动、停止服务，并把配置交给它。它按一份很短的检查过的值列表重新写出配置（`PostUp` 之类会被拒绝），从不运行其中的命令。它只从自己的文件夹加载驱动，且校验和必须一致。在 Windows 询问*之前*就被掉包的程序，无法与正确的程序区分开：只有签名能分辨，而它没有签名。
+- **应用怎样交出配置。** 应用以当前用户身份运行 `connect`，配置通过标准输入传入，从不出现在参数里。这个命令把请求文件放进投递文件夹，并启动服务。服务在没有别人打开该文件时打开它一次，检查它属于谁、确实是个文件、没有第二个名字，读取后删除。不符合要求的留在原处并记入日志，下一个请求会取代它。改动任何已建立的连接之前，先检查配置，并按电脑下次启动时的读法读回一遍。被拒绝的配置不会影响原有连接。`connect`、`disconnect` 和 `start` 在 75 秒内给出答复；应用等 90 秒。
+- **投递文件夹为什么守得住。** 这是 SYSTEM 与没有它那种权限的人能改动的东西相遇的地方。通向它的路径上任何一段都不能是链接：服务从磁盘的第一层文件夹开始打开它，不跟随任何链接，里面的文件则在这个打开的文件夹里按名字打开。文件夹里有一个只有管理员能删除的文件，使那个人无法把文件夹本身变成链接。`install` 每次重新创建这个文件夹；如果通向 Program Files 要经过链接，它会拒绝安装。里面的任何东西都不会留到下次重启时删除。
+- **阻止**是 WireGuard 自己的：当配置的 `AllowedIPs` 里有完整的 `/0` 时，它在 Windows 的过滤器里加上阻止。开启阻止时服务就交给它这样的值，否则交给它两个半段。旁边还有本程序自己的一组规则，它随进程存在而存在：WireGuard 的规则随隧道消失，这一组要等下一条隧道建好才消失。它们只放行这台电脑与自身的通信、隧道、服务本身（而不是它的程序的任何一次运行）、DHCP 和寻找路由器。服务每十秒检查一次这些规则是否还在 Windows 的过滤器里；不在的话，它像崩溃一样结束，再被重新启动。WireGuard 的服务出错结束时，仍在阻止的进程会重新启动服务，最多尝试 45 秒。进程被强行结束时，在 Windows 启动下一个进程之前（大约一秒）没有任何阻止。没有让所有流量都走 VPN 的配置，在开启阻止时会被拒绝。
+- **IPv6 和域名。** 所有 IPv4 都走 VPN 时，所有 IPv6 也走 VPN，反过来也一样。没有阻止时，域名查询仍然只发给配置里的 DNS 服务器。
+- **启动时**，服务随 Windows 一起启动，早于任何人登录；没有可连接的内容时立即结束。开启**这台电脑启动时自动连接**时，它用保存的配置连接；在那之前没有任何阻止。没有阻止时，它先重新查询服务器域名；有阻止或查询不到时，沿用原来的地址。Windows 还没为新网络适配器准备好时，它最多再试三次；出错的服务由 Windows 再次启动。
+- **应用不在了的时候。** 电脑启动时，以及服务在无事可做的情况下被启动时，它查看安装它的应用是否还在；连接期间不查。**不在了**（应用或它的文件夹没有了，而再上一层文件夹还在）：它不连接，所以什么都不阻止，并移除自己，即使开着**这台电脑启动时自动连接**。**无法判断**（缺的不止这些、所在磁盘不在、某处无法查看；用户文件夹可能要到登录时才从另一台电脑或一个单独的文件里出现）：这次启动它不连接，保留配置，什么都不移除。在这样的电脑上，只要启动时文件夹还不在，开机自动连接就不起作用；应用删掉之后，只能用 `remove` 移除服务。开着 Windows 的快速启动时，**关机**对服务来说不算重新启动。
+- **它怎样移除自己。** `remove`（在 Windows 询问权限之后），以及应用不在时的服务自己：停止并删除服务，卸掉 WireGuard 的驱动（除非别的 WireGuard 还需要它），删除文件夹。正在使用的文件（例如服务移除自己时它自己的程序）会移进旁边的 `VPN Sync Tunnel.old-…` 文件夹，在下次重启时删除。只有这样移走的文件才会登记为重启时删除，所以重启之前重新安装也是安全的。`remove` 之后，Windows 里停止状态的 `WireGuard` 驱动条目会留下。
 
 **工具的输出**是一种简单的按行协议：每行一条记录，用制表符分隔，开头是一个大写单词。例如 `vpn-update status` 输出的内容里有
 
@@ -187,6 +230,8 @@ sequenceDiagram
 | 设备的 VPN 密钥 | 在你同步到桌面的配置文件里 | 显示时从服务器读取 | 同左 | 同左 | 在每个 VPN 的配置里 |
 
 - **应用会上锁：** Mac 上用触控 ID 或密码，iPhone 上用 Face ID，Android 上用生物识别提示，Windows 上用 Windows Hello。电视在更改前会询问 PIN 码。
+- **自己连接 VPN 的 Linux 电脑**把它的 WireGuard 配置保存在应用存放 SSH 密钥的地方；从**连接**到**断开**（以及设为自动连接期间），还会在 `/var/lib/vpn-sync-link` 里另存一份，仅 root 可读。如果电脑在连接时断电或关机，这份配置连同其中的密钥会留在那里，即使没有设为启动时连接：直到下一次**断开**，或者应用被移除。
+- **自己连接 VPN 的 Windows 电脑**把它的 WireGuard 配置保存在应用存放 SSH 密钥的地方；连接期间（或设为自动连接期间）还会在 `C:\Program Files\VPN Sync Tunnel\Data` 里另存一份，只有 SYSTEM 和管理员能打开。**断开**会删除这份副本。电脑关机时仍在连接、又没有设为启动时连接的副本，在服务下次启动时删除。
 - **电视**把自己的配置，以及发送给它的服务器的 SSH 密钥，保存在应用的私有存储里，由 Android Keystore 加密保护；它不会拿到云密钥。
 - **主机密钥会被固定**，在添加服务器时完成；密钥变化会阻止所有连接，直到你信任新的密钥（**Fetch New Host Key…**）。iPhone 从 Mac 的导出里得到固定好的密钥；Android 和桌面应用在第一次连接时显示指纹并固定它。
 - **iPhone 导出**用口令加密（AES-GCM），口令只显示一次。从 Mac 应用导出时，只有你勾选了才带上 Lightsail 密钥或服务商的令牌；`vpn-sync iphone` 默认带上已保存的，加 `--no-key` 则不带。
@@ -221,7 +266,8 @@ flowchart LR
 | `mac` | macOS | 再测一遍命令、共享的 Swift、iPhone 应用的逻辑、为 Apple 芯片和 Intel 构建的 Mac 应用、为模拟器构建的 iPhone 应用、用最旧的受支持 Xcode 构建、“访问家里”的 Go 辅助程序，以及发布签名脚本 |
 | `mac-controls (1)`–`(4)` | macOS | 在虚构的服务器上逐个按下 Mac 应用自己的按钮（`tests/app-buttons.txt`）：每个按钮必须恰好运行它那一行写明的命令，菜单也必须一样 |
 | `multiplatform` | Ubuntu | Kotlin 测试、Android 应用、电视应用和桌面应用 |
-| `desktop` | Ubuntu, Windows | 打包、安装并启动桌面应用（`.msi`、`.deb`、`.rpm`、`.tar.gz`） |
+| `desktop` | Ubuntu, Windows | 打包、安装并启动桌面应用（`.msi`、`.deb`、`.rpm`、`.tar.gz`）；`.msi` 带有负责连接的组件，与构建出来的逐字节一致 |
+| `wintunnel` | Windows | 让 Windows 应用所在电脑连接 VPN 的部分，在改动它的拉取请求上以及勾选了它时运行：构建、为普通账户安装、连接同一台机器上的服务器、阻止、第二个账户、移除、删掉应用；把每一道防护从一份副本里拿掉，必须有测试因此失败；然后由应用这一侧驱动同一个程序 |
 | `real` | Ubuntu | 每周或按需运行：在 Debian、Ubuntu、AlmaLinux、Rocky、Fedora 和 CentOS Stream 上真实安装，真实的 Reality、AmneziaWG、AdGuard 和证书 |
 
 **版本**在 `app/Info.plist`（Mac 应用；安卓、电视和桌面应用也从这里取版本）、iPhone 项目的 `MARKETING_VERSION`、`vpn-sync` 的 `VPN_SYNC_VERSION` 行（命令）和 `server/lib/VERSION`（服务器工具，也在 `shared/ServerTools.swift` 和 `ServerTools.kt` 里）。`tests/test_version.py` 让它们保持一致：Mac 应用和命令的版本相同，服务器工具与 `ServerTools.swift` 一致，应用与服务器工具的主版本号和次版本号相同、并且不比它旧，`CHANGELOG.md` 里每个版本都有一节。

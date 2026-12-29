@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
+import local.vpnsync.link.WireGuardTunnel
+import local.vpnsync.link.startedSince
 import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.MemorySecrets
 import local.vpnsync.platform.Platforms
@@ -68,19 +70,10 @@ object Tv {
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
 
-    /**
-     * Connects again if it was connected. Whether the TV itself has started since then is what Android's count of its starts
-     * says: BOOT_COMPLETED also comes when nothing has started (an app that was stopped and is opened again), and the app may
-     * be opened before it comes.
-     */
+    /** Connects again if it was connected, and says whether the TV itself has started since then ([startedSince]). */
     fun resume(context: Context) {
         val m = model(context)
-        val count = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).toString()
-        val before = platform.prefs.string(BOOT)
-        if (before != count) platform.prefs.setString(BOOT, count)
-        // (null: this version's first run, right after the update from one that didn't keep it)
-        val started = before != null && before != count
-        m.resume(tvStarted = started)
+        m.resume(tvStarted = startedSince(platform.prefs, BOOT, Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)))
     }
     private const val BOOT = "tv.boot"
 
