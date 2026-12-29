@@ -420,7 +420,11 @@ struct LostDeviceSheet: View {
     private func execute() async {
         working = true; error = nil
         stepText = String(localized: "Revoking old keys…")
+        #if VPNSYNC_TUNNEL
+        let (rc, out) = await m.cuttingOff(server, [device], removes: false) { await m.cli(["rekey", server, device], label: String(localized: "Revoking & re-issuing \(device)…")) }
+        #else
         let (rc, out) = await m.cli(["rekey", server, device], label: String(localized: "Revoking & re-issuing \(device)…"))
+        #endif
         guard rc == 0 else {
             working = false; error = ([m.toolError(server, out)] + TwoServers.also(out, server)).joined(separator: "\n"); return
         }

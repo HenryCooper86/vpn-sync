@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The iPhone's tunnel extension; Xcode adds the rest (GENERATE_INFOPLIST_FILE). -->
+<plist version="1.0">
+<dict>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.networkextension.packet-tunnel</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).PacketTunnelProvider</string>
+	</dict>
+	<!-- (the app reads it here too: TunnelPart) -->
+	<key>VPNSyncKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(VPNSYNC_BUNDLE_ID).link</string>
+</dict>
+</plist>

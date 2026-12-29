@@ -17,6 +17,8 @@ class Version(unittest.TestCase):
         mac = re.search(r"CFBundleShortVersionString</key><string>([^<]+)<", read("app", "Info.plist")).group(1)
         phone = set(re.findall(r"MARKETING_VERSION = ([^;]+);", read("ios", "VPNSyncPhone.xcodeproj", "project.pbxproj")))
         self.assertEqual(len(phone), 1)
+        # (every target of the project: an app and the extension in it have to have the same build number)
+        self.assertEqual(len(set(re.findall(r"CURRENT_PROJECT_VERSION = ([^;]+);", read("ios", "VPNSyncPhone.xcodeproj", "project.pbxproj")))), 1)
         # an app can have a fix (1.2.1) that the server tools (1.2.0) don't need, so nobody is asked to update those
         num = lambda x: [int(n) for n in x.split(".")]
         for app in (mac, *phone):

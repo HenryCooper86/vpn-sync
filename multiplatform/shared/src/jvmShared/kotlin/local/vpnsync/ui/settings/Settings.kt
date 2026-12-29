@@ -222,9 +222,13 @@ private fun ServersSection(store: Store, sheets: Sheets) {
 
 /** Asks before a server is forgotten: only this device forgets it, with its key. */
 internal fun askRemove(sheets: Sheets, store: Store, name: String) {
+    // (the server this phone is kept on: Android goes on wanting a VPN that isn't there, as with Stop Using)
+    val kept = store.thisDevice?.takeIf { it.keptOn && it.chosen?.server == name }
+        ?.let { "\n\n" + tr("Always-on VPN is on for VPN Sync. Turn it off in Android's VPN settings too, or this phone may be left without internet.") }.orEmpty() +
+        store.thisDevice?.blockStays(store, name)?.let { "\n\n" + it }.orEmpty()
     sheets.confirm(
         tr("Remove %@?", name),
-        tr("Only this device forgets it, with its key. The server and its devices aren't touched."),
+        tr("Only this device forgets it, with its key. The server and its devices aren't touched.") + kept,
         confirm = tr("Remove from This Device"),
     ) { store.remove(name) }
 }

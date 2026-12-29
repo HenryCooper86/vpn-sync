@@ -2,7 +2,9 @@
 
 A manager for the same servers the Mac app manages. It talks to each server over SSH itself
 (no Mac needed once it's set up) and runs the same server tools the Mac CLI runs. Connecting
-the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps.
+the phone to a VPN stays in the WireGuard, OpenVPN and Shadowrocket-style apps. A WireGuard connection by the app
+itself is prepared behind the `VPNSYNC_TUNNEL` compile condition (the second target, `VPNSyncPhoneTunnel`): compiled
+only, never run, and in no build that is handed out ([what it needs](apple-release.md#the-day-you-have-the-account-the-vpn-on-this-mac-and-iphone)).
 
 ## Scope
 
@@ -187,3 +189,4 @@ the lock has its own window over the app's scene, the Keychain items are per dev
 
 Free Apple ID from Xcode: the app has to be reinstalled every 7 days. Bundle ID
 `local.vpnsync.phone` (no paid capabilities: no push, no App Groups, no Network Extension).
+That is the `VPNSyncPhone` scheme; `VPNSyncPhoneTunnel` needs Network Extensions and Keychain Sharing, so a paid account.

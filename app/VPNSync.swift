@@ -581,7 +581,12 @@ final class Model: ObservableObject {
             status = .working(adding ? String(localized: "Adding 0 of \(names.count)…") : String(localized: "Removing 0 of \(names.count)…"))
         }
         notices = []
+        #if VPNSYNC_TUNNEL
+        let (code, output) = adding ? await runCLI(["--add", names.joined(separator: ",")] + ip + [srv])
+            : await cuttingOff(srv, names, removes: true, sync: false) { await runCLI(["--remove", names.joined(separator: ",")] + ip + [srv]) }
+        #else
         let (code, output) = await runCLI([adding ? "--add" : "--remove", names.joined(separator: ",")] + ip + [srv])
+        #endif
         progressTotal = 0
         if srv == server { await reloadAsync() }
         let here = srv == server      // the user may have switched servers meanwhile
@@ -1527,6 +1532,9 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 hints
+                #if VPNSYNC_TUNNEL
+                ThisMacCard()
+                #endif
             }
             .padding(.horizontal, 20).padding(.vertical, 16)
             Hairline()
@@ -1625,6 +1633,9 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) {}
         } message: { t in
             Text("\(t.names[0]) gets new keys on every VPN on \(t.server). Its old profile, links, subscription address and setup link stop working at once, everywhere, and can't be brought back. The device is offline until it gets its new profile. Its data, limits and other settings stay.")
+                #if VPNSYNC_TUNNEL
+                .adding(isDemo ? nil : ThisDevice.shared.blockLifts(m.linkServers(), server: t.server, devices: t.names))
+                #endif
         })
         .background(Color.clear.alert(m.removalProblem?.server ?? "", isPresented: Binding(
             get: { m.removalProblem != nil }, set: { if !$0 { m.removalProblem = nil } }), presenting: m.removalProblem) { _ in
@@ -1664,6 +1675,9 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) {}
         } message: { t in
             Text("\(t.names.joined(separator: listSep)) will stop working right away on every VPN. Revoking the OpenVPN certificate can't be undone; the profile files are kept in a backup on the server.")
+                #if VPNSYNC_TUNNEL
+                .adding(isDemo ? nil : ThisDevice.shared.blockStays(m.linkServers(), server: t.server, devices: t.names))
+                #endif
         }
     }
 
@@ -2214,6 +2228,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             lookActiveIfRequested()
             AppLock.shared.start()           // (locked from the start when the lock is on)
+            #if VPNSYNC_TUNNEL
+            ThisDevice.begin()
+            #endif
             Notifier.shared.setup()
             // Device locations: load the offline country table; fetch it once if it's missing.
             GeoDB.shared.load { Model.shared?.objectWillChange.send() }

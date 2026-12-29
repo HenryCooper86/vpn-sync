@@ -120,7 +120,12 @@ struct SettingsView: View {
             }
             .confirmationDialog("Remove \(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
                 Button("Remove from This iPhone", role: .destructive) { if let r = removing { store.remove(r) }; removing = nil }
-            } message: { Text("Only this iPhone forgets it, with its key. The server and its devices aren't touched.") }
+            } message: {
+                Text("Only this iPhone forgets it, with its key. The server and its devices aren't touched.")
+                #if VPNSYNC_TUNNEL
+                    .adding(store.demo ? nil : removing.flatMap { ThisDevice.shared.blockStays(store.linkServers, server: $0) })
+                #endif
+            }
         }
         .toasts()
     }
@@ -229,6 +234,9 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Image(systemName: "lock.shield").font(.system(size: 56, weight: .light)).foregroundStyle(.tint)
                 Text("VPN Sync").font(.largeTitle.weight(.bold))
+                #if VPNSYNC_TUNNEL
+                ThisDeviceCard()          // (what is left of a connection whose servers are gone)
+                #endif
                 Text("See who's on your VPN servers, how much data they use, pause them, set limits, and add or remove devices, from your iPhone.")
                     .font(.body).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 12) {

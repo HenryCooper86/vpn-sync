@@ -479,7 +479,11 @@ struct LostDeviceSheet: View {
         working = true; error = nil
         do {
             stepText = String(localized: "Revoking old keys…")
+            #if VPNSYNC_TUNNEL
+            _ = try await store.cuttingOff(server, [device], removes: false) { try await store.newTool(server, "vpn-rekey", shellQuoted(device), timeout: 180) }
+            #else
             _ = try await store.newTool(server, "vpn-rekey", shellQuoted(device), timeout: 180)
+            #endif
             also = await store.alsoThere(server, [device], rekey: true)
             stepText = String(localized: "Rotating subscription…")
             _ = try? await store.newTool(server, "vpn-sub", "rotate", shellQuoted(device), timeout: 40)

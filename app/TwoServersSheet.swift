@@ -181,7 +181,11 @@ struct TwoServersSheet: View {
         Task {
             // (in through another one until now: that one lets go of it first)
             if let way, way.entry != entry || way.exit != exit {
+                #if VPNSYNC_TUNNEL
+                let (rc, out) = await m.twoServersOff(device, out: way.exit) { await m.runCLI(["two-servers", holder(way), "off", device], quiet: true) }
+                #else
                 let (rc, out) = await m.runCLI(["two-servers", holder(way), "off", device], quiet: true)
+                #endif
                 guard rc == 0 else { working = false; failed = m.toolError(holder(way), out); return }
             }
             let (rc, out) = await m.runCLI(["two-servers", entry, "on", device, exit], quiet: true)
@@ -197,7 +201,11 @@ struct TwoServersSheet: View {
         guard !working, let way else { return }
         working = true; failed = nil
         Task {
+            #if VPNSYNC_TUNNEL
+            let (rc, out) = await m.twoServersOff(device, out: way.exit) { await m.runCLI(["two-servers", holder(way), "off", device], quiet: true) }
+            #else
             let (rc, out) = await m.runCLI(["two-servers", holder(way), "off", device], quiet: true)
+            #endif
             working = false
             if rc == 0 { withAnimation(.snappy) { two = TwoServers(ways: two?.ways.filter { $0.device != device } ?? []) } } else { failed = m.toolError(holder(way), out) }
         }

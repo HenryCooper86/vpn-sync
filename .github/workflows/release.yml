@@ -188,13 +188,14 @@ jobs:
             [ $try = 3 ] || { echo "::warning::the build failed (try $try): again in a minute"; sleep 60; }
           done
           exit 1
-      - name: Their signatures, and onto the release
+      - name: Their signatures, what is in them, and onto the release
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           mkdir release
           cp multiplatform/androidApp/build/outputs/apk/release/androidApp-release.apk "release/VPN-Sync-$version.apk"
           cp multiplatform/tvApp/build/outputs/apk/release/tvApp-release.apk "release/VPN-Sync-$version-android-tv.apk"
           for apk in release/*.apk; do "$tools/apksigner" verify --print-certs "$apk"; done
+          .github/apk-libs.sh release/*.apk
           gh release upload "$TAG" release/*.apk --clobber --repo "$GITHUB_REPOSITORY"
       - name: The key goes
         if: always()
@@ -222,9 +223,15 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: wintunnel/go.mod, cache-dependency-path: wintunnel/go.sum }
+      - name: What connects the computer (wintunnel/), with WireGuard's driver
+        run: wintunnel/build.sh
       - name: The .msi
         working-directory: multiplatform
         run: ./gradlew --console=plain :desktopApp:packageMsi
+      - name: It carries what connects the computer
+        run: .github/msi-tunnel.sh "$(ls multiplatform/desktopApp/build/compose/binaries/main/msi/*.msi)" wintunnel/out
       - name: Onto the release
         run: |
           mkdir release
@@ -270,6 +277,10 @@ jobs:
           # (the app folder as it is, for systems without dpkg or rpm: unpack and run vpn-sync-app/vpn-sync-app)
           .github/linux-tarball.sh "$out/app" "release/VPN-Sync-$version-linux-$ARCH.tar.gz"
           dpkg-deb --info "release/VPN-Sync-$version-linux-$ARCH.deb" | head -n 12
+          # (without the part that connects the computer, the app on Linux can't connect)
+          for list in "$(dpkg-deb -c "release/VPN-Sync-$version-linux-$ARCH.deb")" "$(rpm -qlp "release/VPN-Sync-$version-linux-$ARCH.rpm")"; do
+            grep -q 'usr/lib/vpn-sync-link/vpn-sync-link$' <<< "$list" || { echo "::error::a package hasn't the helper"; exit 1; }
+          done
           gh release upload "$TAG" release/VPN-Sync-* --clobber --repo "$GITHUB_REPOSITORY"
 
   # One SHA256SUMS for every file on the release (each job above puts its own files there).

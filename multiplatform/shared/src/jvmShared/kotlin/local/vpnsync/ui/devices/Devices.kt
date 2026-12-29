@@ -88,7 +88,10 @@ fun DevicesTab(store: Store, name: String, live: ServerLive) {
         val list = names.take(6).joinToString(listSep) + if (names.size > 6) "…" else ""
         sheets.confirm(
             if (names.size == 1) tr("Remove %@?", names[0]) else tr("Remove %lld devices: %@?", names.size, list),
-            tr("Their OpenVPN certificates are revoked, WireGuard peers removed. Their profiles stop working. This can't be undone."),
+            listOfNotNull(
+                tr("Their OpenVPN certificates are revoked, WireGuard peers removed. Their profiles stop working. This can't be undone."),
+                store.thisDevice?.blockStays(store, live.name, names),
+            ).joinToString("\n\n"),
             if (names.size == 1) tr("Remove %@", names[0]) else tr("Remove %lld Devices", names.size),
         ) { remove(names) }
     }

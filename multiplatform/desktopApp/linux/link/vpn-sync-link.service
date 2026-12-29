@@ -1,0 +1,17 @@
+# "Connect when this computer starts": the tunnel, before anyone signs in, when it was connected as the computer was turned off.
+[Unit]
+Description=VPN Sync: connect this computer to its VPN
+ConditionPathExists=/var/lib/vpn-sync-link/profile
+After=vpn-sync-link-block.service NetworkManager.service network.target nss-lookup.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/vpn-sync-link/vpn-sync-link boot
+# (the server's name can't be looked up until there's a network: again and again. Not what trying again can't change)
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2 10 12 13
+
+[Install]
+WantedBy=multi-user.target

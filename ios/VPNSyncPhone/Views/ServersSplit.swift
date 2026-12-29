@@ -69,6 +69,9 @@ struct ServersSplit: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ServersSummary()
+                #if VPNSYNC_TUNNEL
+                ThisDeviceCard()
+                #endif
                 ForEach(store.servers) { s in
                     if let live = store.live[s.name] {
                         Button { choose(s.name) } label: { ServerCard(server: s, live: live) }

@@ -55,6 +55,8 @@ android {
     }
     buildFeatures { compose = true }
     packaging {
+        // (WireGuard's library brings its command-line tools along, which are GPL: only libwg-go.so is used. .github/apk-libs.sh checks it)
+        jniLibs.excludes += setOf("**/libwg.so", "**/libwg-quick.so")
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module")
     }
 }
@@ -63,7 +65,6 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     implementation(project(":shared"))
-    implementation(libs.wireguard.tunnel)
     implementation(libs.androidx.activity.compose)
     // (ActivityBridge, which asks Android's questions, is made for a FragmentActivity)
     implementation(libs.androidx.biometric)

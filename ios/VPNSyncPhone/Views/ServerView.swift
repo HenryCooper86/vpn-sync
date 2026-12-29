@@ -136,6 +136,9 @@ struct ServerView: View {
             }
         } message: {
             Text("Their OpenVPN certificates are revoked, WireGuard peers removed. Their profiles stop working. This can't be undone.")
+            #if VPNSYNC_TUNNEL
+                .adding(store.demo ? nil : ThisDevice.shared.blockStays(store.linkServers, server: name, devices: removing ?? []))
+            #endif
         }
         .refreshable { live.restart() }
         // the import sheet is next: it can't be shown while one of these is

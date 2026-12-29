@@ -206,6 +206,9 @@ class Store(
     /** Whether a VPN is on (the platform knows; the live view words a timeout differently without one). */
     var vpnOn: () -> Boolean = { false }
 
+    /** This device's own connection, where the app has one (link/ThisDevice.kt); never the sample's. */
+    var thisDevice: local.vpnsync.link.ThisDevice? = null
+
     /**
      * The blocking check's probes. Android binds them to the physical network through Prober.physicalNetwork;
      * the tests put their own here.
@@ -220,6 +223,9 @@ class Store(
     internal val stopPolls = mutableMapOf<String, Job>()
     /** The network each connection was opened on. */
     private val openedOn = mutableMapOf<String, String>()
+    /** How often this device's own VPN had gone on or off when each connection was begun. */
+    private val madeAt = mutableMapOf<String, Int>()
+    private val turns: Int get() = thisDevice?.turns ?: 0
     private var network: String? = null
     private var promptOnActive = true
     /** The platform's unlock prompt is up (Android: the system's panel over the lower part of the screen). */
@@ -325,6 +331,8 @@ class Store(
     suspend fun connection(name: String): ServerConnection = withContext(main) {
         val step = currentCoroutineContext()[ChangeStep] != null
         if (locked && !step || ended) throw SSHError.Closed
+        // (one from before this device's own VPN went on or off leads nowhere any more, though nobody has told it yet)
+        if (madeAt[name] != turns) disconnect(name)
         connections[name]?.let { if (it.isActive) return@withContext it }
         val t = connecting[name] ?: startOpening(name)
         val c = opened(t)
@@ -337,6 +345,7 @@ class Store(
      * a live view's, so it counts as a step itself (for its jump server), and goes on under the lock while a change runs.
      */
     private fun startOpening(name: String): Deferred<ServerConnection> {
+        madeAt[name] = turns
         lateinit var t: Deferred<ServerConnection>
         t = scope.async(ChangeStep, start = CoroutineStart.LAZY) {
             try {

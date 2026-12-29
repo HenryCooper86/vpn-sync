@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import local.vpnsync.model.formatBytes
+import local.vpnsync.model.formatLasted
 import local.vpnsync.resources.Res
 import local.vpnsync.resources.app_picture
 import local.vpnsync.store.Updating
@@ -245,7 +246,7 @@ private fun Uptime(m: TvModel) {
     val s = ((now - since) / 1000).coerceAtLeast(0)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         LucideIcon("clock", size = 18.dp, tint = palette.secondary)
-        Text(if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60), fontSize = 17.sp, color = palette.secondary)
+        Text(formatLasted(s), fontSize = 17.sp, color = palette.secondary)
     }
 }
 

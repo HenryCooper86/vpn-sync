@@ -6,7 +6,9 @@
 # throwaway key from packaging/release-signing.swift; and UpdateTrial.kt does what pressing Update does, on the
 # installed copy's own jars. It checks that the .deb is replaced through apt-get and the .tar.gz folder swapped, that
 # the new version opens again by itself (under Xvfb), and that a release with no signature yet, or a changed file, is
-# refused with nothing changed. The app runs as a user, u, as it would; pkexec has no password window in a container, so
+# refused with nothing changed. It also checks what connects the computer: the .deb brings the helper, its polkit policy,
+# rule and services; an update keeps them and what they keep (the connection's profile); removing the package leaves nothing;
+# and the .tar.gz's new copy carries the new ones. The app runs as a user, u, as it would; pkexec has no password window in a container, so
 # `sudo -n` (no password for u) stands in for it, and the root script gets pkexec's clean environment (env -i PATH=…).
 #
 # On a Mac with Docker (OrbStack) and Swift. It downloads a JDK image, Gradle's Linux dependencies and Ubuntu packages:
@@ -25,7 +27,7 @@ if [ "${1:-}" = --inside ]; then
 	case $step in
 	tools)
 		apt-get update -q
-		DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3 xvfb xauth openssl binutils procps sudo \
+		DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3 xvfb xauth openssl binutils procps sudo iproute2 util-linux \
 			"$(apt-cache show pkexec >/dev/null 2>&1 && echo pkexec || echo policykit-1)"     # (the app looks for pkexec)
 		# jpackage runs dpkg-deb through fakeroot: the build is root here already, so it goes straight through
 		printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/fakeroot && chmod +x /usr/local/bin/fakeroot
@@ -158,6 +160,11 @@ run 'id u >/dev/null 2>&1 || useradd -m u; echo "u ALL=(root) NOPASSWD: ALL" > /
 run "DEBIAN_FRONTEND=noninteractive apt-get install -y -q /work/old/VPN-Sync-$old-linux-$arch.deb" > "$work/deb-old.log" 2>&1 || fail "installing the old .deb"
 [ "$(run "dpkg-query -W -f '\${Version}' vpn-sync-app")" = "$old" ] || fail "the old .deb isn't installed"
 ok "the .deb of $old is installed"
+helper="/usr/lib/vpn-sync-link/vpn-sync-link /usr/share/polkit-1/actions/local.vpnsync.link.policy /usr/share/polkit-1/rules.d/50-local.vpnsync.link.rules /usr/lib/systemd/system/vpn-sync-link.service /usr/lib/systemd/system/vpn-sync-link-block.service /usr/lib/NetworkManager/dispatcher.d/90-vpn-sync-link"
+run "test -x /usr/lib/vpn-sync-link/vpn-sync-link && ls $helper > /dev/null" || fail "the .deb didn't bring the helper, its policy and services"
+ok "it brought the part that connects this computer"
+# (as after a connection: the update must leave what it keeps, the removal must not)
+run 'mkdir -p /var/lib/vpn-sync-link && printf "block=no\nstart=yes\n" > /var/lib/vpn-sync-link/options'
 
 # not signed yet: refused, nothing downloaded but the list and its (missing) signature
 out=$(trial u /opt/vpn-sync-app --root-stand-in 2>&1) && fail "took a release with no signature"
@@ -173,6 +180,9 @@ out=$(trial u /opt/vpn-sync-app --root-stand-in 2>&1) || fail "the .deb's update
 echo "$out" | sed 's/^/    /'
 [ "$(run "dpkg-query -W -f '\${Version}' vpn-sync-app")" = "$new" ] || fail "the .deb isn't $new after the update"
 grep -q "Deb" <<< "$out" || fail "not found as installed from the .deb"
+run "test -x /usr/lib/vpn-sync-link/vpn-sync-link && ls $helper > /dev/null" || fail "the update lost the helper"
+run 'grep -qx start=yes /var/lib/vpn-sync-link/options' || fail "the update forgot the connection"
+ok "the update kept the helper and what it keeps"
 pid=$(opened "/opt/vpn-sync-app/bin/VPN Sync" "$z") || fail "the app didn't open again"
 run "ls /tmp | grep -c vpn-sync-update" > /dev/null && fail "the root folder was left behind"
 [ -z "$(run "ls -A /home/u/.cache/vpn-sync-app/update 2>/dev/null")" ] || fail "the download was left"
@@ -216,4 +226,12 @@ else
 	run "kill $pid"
 	ok "the .tar.gz: the folder of $old swapped for $new, the old one deleted, and $new opened again by itself (pid $pid)"
 fi
+# ---- what connects the computer: in the new .tar.gz's app, and gone with the package ----
+run "cat '$app'/lib/app/*.jar > /dev/null && for j in '$app'/lib/app/*.jar; do /opt/java/openjdk/bin/jar tf \"\$j\"; done | grep -qx linux-link/vpn-sync-link" \
+	|| fail "the .tar.gz's app doesn't carry the helper to install"
+ok "the .tar.gz's app carries the helper to install"
+run "DEBIAN_FRONTEND=noninteractive apt-get remove -y -q vpn-sync-app" > "$work/deb-remove.log" 2>&1 || fail "removing the .deb"
+left=$(run "ls -d $helper /usr/lib/vpn-sync-link /var/lib/vpn-sync-link /run/vpn-sync-link 2>/dev/null" || true)
+[ -z "$left" ] || fail "removing the .deb left: $left"
+ok "removing the package left nothing of the connection"
 echo "linux-trial: all good"

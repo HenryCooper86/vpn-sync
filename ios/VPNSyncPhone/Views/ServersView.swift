@@ -23,6 +23,9 @@ struct ServersStack: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     ServersSummary()
+                    #if VPNSYNC_TUNNEL
+                    ThisDeviceCard()
+                    #endif
                     if let best = bestServer, store.servers.count >= 2 {
                         Button { path.append(best.server) } label: {
                             HStack(spacing: 10) {
