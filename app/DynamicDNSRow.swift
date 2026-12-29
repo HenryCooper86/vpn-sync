@@ -77,14 +77,13 @@ struct DynamicDNSRow: View {
 
     /// Turns it on with the name typed. Pocket ID keeps its own name while dynamic DNS is off: another one is asked about first.
     private func use() async {
-        let typedName = name.trimmingCharacters(in: .whitespaces)
-        let provider: DynamicDNS.Provider = cloudflare ? .cloudflare : .duckdns
-        let on = { _ = Task { await change(["ddns", server, provider.rawValue, typedName], String(localized: "Turning on dynamic DNS…"), token) } }
+        let args = ["ddns", server, cloudflare ? "cloudflare" : "duckdns", name.trimmingCharacters(in: .whitespaces)]
+        let on = { _ = Task { await change(args, String(localized: "Turning on dynamic DNS…"), token) } }
         guard hasPocketID else { on(); return }
         working = true
         let (code, out) = await m.runCLI(["addon", server, "info", "pocketid"], quiet: true)
         working = false
-        let new = DynamicDNS.fullName(typedName, provider)
+        let new = DynamicDNS.fullName(args[3], cloudflare ? .cloudflare : .duckdns)
         if code == 0, let pocket = ServiceInfo.parse(out).panelName, pocket != new {
             leaving = Leaving(title: String(localized: "Use \(new)?"), button: String(localized: "Use This Name"), name: pocket, go: on)
         } else { on() }
