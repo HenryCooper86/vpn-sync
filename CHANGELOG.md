@@ -31,6 +31,8 @@
   connections that ended. It forgets them whenever it tidies its memory, so one that ends while the counter is starting
   again after a failure can be missing its last seconds. As before, `vpn-sync addon <server> count status` says how
   much was missed.
+- **Connecting a Mac or an iPhone by the app itself is prepared and switched off**: it needs a paid Apple account to sign, no
+  download has any of it, and it has been compiled but never run. Connect them with WireGuard's app, as before.
 
 ## 1.22.0 (28 December 2026)
 

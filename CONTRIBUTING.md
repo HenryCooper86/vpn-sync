@@ -11,6 +11,7 @@ do before you write it.
 | `app/` | The Mac app (SwiftUI) |
 | `ios/` | The iPhone app (SwiftUI), with its own SSH client |
 | `shared/` | Swift the Mac and iPhone apps use |
+| `apple/` | What would connect the Mac and the iPhone by WireGuard: built only with `VPNSYNC_TUNNEL`, compiled but never run ([why](docs/apple-release.md#the-day-you-have-the-account-the-vpn-on-this-mac-and-iphone)) |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app (Kotlin, Compose Multiplatform), with its own SSH client |
 | `homegate/` | The Go program that lets a Mac be the one at home for Reach Home |
 | `wintunnel/` | The Go program that connects the Windows app's computer: a service that runs as SYSTEM, and its commands |
@@ -48,6 +49,7 @@ tests/test_install_linux.sh        # install-linux.sh, into a temporary home
 tests/test_shared.sh               # what the Mac and iPhone apps share
 tests/test_ios.sh                  # the iPhone app's own logic
 tests/test_mac_sources.sh          # the Mac app's sources
+tests/test_tunnel.sh               # what connects the Mac and iPhone (VPNSYNC_TUNNEL), against a made-up system
 tests/test_sign_release.sh         # packaging/sign-release.sh, with stand-ins for gh and apksigner and a throwaway key
 tests/server/test_tools.sh         # the server tools, in a container (needs Docker)
 tests/server/test_link.sh          # what connects the Linux app's computer, with NetworkManager and without, in containers too (6 minutes)

@@ -17,7 +17,7 @@ VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一�
 
 - **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。把服务器发送给 Android TV 之后，电视也能管理它们。
 - **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
-- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）；Windows 电脑也可以，用的是 WireGuard 的驱动（[见下](#windows-电脑上以-system-运行的部分)）。
+- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接：应用通过 SSH 获取自己的 WireGuard 配置，并像电视应用一样用 WireGuard 的库建立隧道（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）；Windows 电脑也可以，用的是 WireGuard 的驱动（[见下](#windows-电脑上以-system-运行的部分)）。Mac 和 iPhone 应用现在还不行：让它们连接的部分（`apple/`，放在 Network Extension 里的 WireGuardKit）只在定义了 `VPNSYNC_TUNNEL` 时才编译，任何下载版本里都没有，只编译过、从来没有运行过，因为给它签名需要付费的 Apple 账号（[到时候的步骤](apple-release.zh-CN.md#有了账号的那一天这台-mac-和-iphone-上的-vpn)）。
 
 ```mermaid
 flowchart LR
@@ -53,6 +53,7 @@ flowchart LR
 | `app/` | Mac 应用：一个窗口和一个菜单栏面板。它做的每件事都是运行 `vpn-sync` 命令 | SwiftUI |
 | `ios/` | iPhone 和 iPad 应用，自带 SSH 客户端（`ios/VPNSyncPhone/SSH/`，基于 swift-nio-ssh） | SwiftUI |
 | `shared/` | Mac 应用、iPhone 应用和演示共用的 Swift 代码：服务器工具输出的解析器、云服务商 API、加密的导出文件、中英文字符串 | Swift |
+| `apple/` | 让 Mac 和 iPhone 自己连接的部分，只在定义了 `VPNSYNC_TUNNEL` 时编译，从来没有运行过：WireGuard 的 Apple 库（`WireGuardKit/`）、隧道扩展（`Tunnel/`、`Mac/`、`Phone/`）、应用向系统下达指令的部分（`Engine/`）和应用与扩展共用的部分（`Link/`） | Swift, C, Go |
 | `multiplatform/` | Android、Windows 和 Linux 应用以及 Android TV 应用，同一套代码（`shared/`、`androidApp/`、`desktopApp/`、`tvApp/`），自带 SSH 客户端（sshj） | Kotlin, Compose Multiplatform |
 | `wintunnel/` | 让 Windows 应用所在电脑连接 VPN 的 Windows 服务，基于 WireGuard 自己的隧道代码和签名驱动 | Go |
 | `homegate/` | 让这台 Mac 充当“访问家里”中家里那一端的程序 | Go |

@@ -5,7 +5,7 @@ English | [简体中文](guide.zh-CN.md)
 [See](#see) · [Control](#control) · [Profiles](#profiles-and-ip-changes) ·
 [Blocked networks](#blocked-networks) · [Add-ons](#add-ons) · [Subscriptions](#subscriptions) ·
 [Backup](#backup-and-migration) · [Lightsail](#aws-lightsail) · [Hetzner, DigitalOcean, Vultr and others](#hetzner-digitalocean-and-vultr) ·
-[The VPN on your Android phone](#the-vpn-on-your-android-phone) · [The VPN on your Linux computer](#the-vpn-on-your-linux-computer) · [The VPN on your Windows computer](#the-vpn-on-your-windows-computer) · [iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
+[The VPN on your Android phone](#the-vpn-on-your-android-phone) · [The VPN on your Linux computer](#the-vpn-on-your-linux-computer) · [The VPN on your Windows computer](#the-vpn-on-your-windows-computer) · [The VPN on your Mac and iPhone](#the-vpn-on-your-mac-and-iphone) · [iPhone and iPad](#iphone-and-ipad) · [Settings](#settings) ·
 [Command line](#command-line) · [Three ways in](#three-ways-in) · [How it works](#how-it-works) · [Privacy](#privacy-and-security) ·
 [Limits](#limits-worth-knowing)
 
@@ -741,7 +741,7 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 The Android app connects the phone it is on, with WireGuard, so it needs no other app for that. (The Linux
 app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so does the
 [Windows app](#the-vpn-on-your-windows-computer). On the iPhone and iPad and the Mac, devices still connect with
-[the apps made for it](https://vpnsync.bionicloud.net/apps/).)
+[the apps made for it](https://vpnsync.bionicloud.net/apps/); [why](#the-vpn-on-your-mac-and-iphone).)
 
 - **Set it up:** on the first screen, **Use the VPN on This Phone → Set Up…**. Choose which of the server's devices
   this phone is, or make a **New Device…**. Its WireGuard profile is fetched over SSH and kept on the phone. With more
@@ -923,6 +923,21 @@ What it can't do:
   Windows' permission question, a real restart, a work computer that keeps your account's folder elsewhere, sleep, Windows 10 and 11, ARM computers (the part is built for them, never run),
   antivirus programs, a real server far away, another VPN beside it, and Windows' fast startup, which may bring a connection back
   after **Shut down** even with **Connect when this computer starts** off.
+
+## The VPN on your Mac and iPhone
+
+**The Mac and iPhone apps can't connect the device they are on yet.** To connect one, use the free WireGuard app with the
+device's profile, or a **Connect Automatically…** link ([Subscriptions](#subscriptions)), as before.
+
+What is prepared: **Use the VPN on This Computer** on the Mac and **This Phone** on the iPhone and iPad, like the other
+platforms' (WireGuard, Set Up, the block, connect when the device starts and away from Wi-Fi you trust, the last two as the
+system's own on-demand rules). It is switched off in every build and download. It has been compiled and tested against
+made-up parts, and **never run**: not one connection on any Mac or iPhone.
+
+What is needed: a paid Apple Developer account, because a free Apple ID can't sign the part of an app that connects (a
+Network Extension). Then the steps in [Apple's store and notarizing](apple-release.md#the-day-you-have-the-account-the-vpn-on-this-mac-and-iphone).
+The App Store takes VPN apps only from organisations, so with a personal account this would be the Mac download and your
+own iPhone.
 
 ## iPhone and iPad
 
@@ -1315,6 +1330,7 @@ language. On the iPhone both are in **Settings**; on Windows and Linux in **Help
 | This Android phone itself on the VPN | Not on the Mac: the Android app, **Use the VPN on This Phone** | | |
 | This Linux computer itself on the VPN | Not on the Mac: the Linux app, **Use the VPN on This Computer** | | |
 | This Windows computer itself on the VPN | Not on the Mac: the Windows app, **Use the VPN on This Computer** | | |
+| This Mac or iPhone itself on the VPN | Not yet ([why](#the-vpn-on-your-mac-and-iphone)): use WireGuard's app | | |
 | AmneziaWG's stronger disguise | **Tools → Stronger Disguise…** | *server* → Disguise | `vpn-sync disguise` |
 | Which sites use the VPN on a device | the device's **…** menu → **Choose Sites…** | *server* → Subscriptions | `sub sites` |
 | Security audit, safe hardening | **Tools → Privacy & Protection… → Security** | *server* → Security audit… | `vpn-sync audit`, `audit --harden` |
