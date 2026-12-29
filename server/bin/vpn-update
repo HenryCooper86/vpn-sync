@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# vpn-update — what this server wants doing to it, and newer versions of Xray and sing-box.
+# vpn-update — what this server wants doing to it, and newer versions of Xray, sing-box and Pocket ID.
 #   vpn-update status            quick, no network (tab separated):
 #                                  REBOOT <0|1>           it wants a restart
 #                                  SECURITY <n|->         security updates waiting, by its own package lists
@@ -9,12 +9,13 @@
 #                                  MEMORY <bytes> <bytes> the server's memory, and its swap (0: none)
 #                                  UPDATE …               as check last found
 #   vpn-update check [--now]     asks GitHub, every 6 hours at most (--now: in any case):
-#                                  UPDATE <xray|sing-box> <name> <installed|-> <newest|-> <newer 0|1> [urgent]
+#                                  UPDATE <xray|sing-box|pocketid> <name> <installed|-> <newest|-> <newer 0|1> [urgent]
 #                                only for what VPN Sync installed; urgent: the installed one has a hole that can't wait
-#   vpn-update apply xray|sing-box|all
+#   vpn-update apply xray|sing-box|pocketid|all
 #                                the newest release, checked against its SHA-256: tries our settings with it
 #                                first, then swaps it in, restarts what uses it and sees that it listens.
-#                                When anything goes wrong the old one is put back. Prints
+#                                When anything goes wrong the old one is put back (Pocket ID with a copy of its data
+#                                from before: a newer one changes its database as it starts). Prints
 #                                  UPDATED <id> <old> <new>   or   CURRENT <id> <version>
 #   vpn-update security          installs the system's security updates that wait, now: its package lists are
 #                                fetched first, nothing but those packages is upgraded, and the server isn't
@@ -37,13 +38,14 @@ die() { echo "vpn-update: $*" >&2; exit "${RC:-70}"; }
 # (the caller may have come through the very VPN that's restarted: not being able to tell it isn't a failure)
 say() { printf '%s\n' "$*" 2>/dev/null || true; }
 
-ours() { case "$1" in xray) have_reality ;; sing-box) [[ -f "$SB_OURS" ]] ;; *) return 1 ;; esac; }
-bin_of() { if [[ $1 == xray ]]; then echo "$XRAY_BIN"; else echo "$SB_BIN"; fi; }
-name_of() { if [[ $1 == xray ]]; then echo Xray; else echo sing-box; fi; }
-repo_of() { if [[ $1 == xray ]]; then echo XTLS/Xray-core; else echo SagerNet/sing-box; fi; }
+ours() { case "$1" in xray) have_reality ;; sing-box) [[ -f "$SB_OURS" ]] ;; pocketid) addon_on pocketid ;; *) return 1 ;; esac; }
+bin_of() { case "$1" in xray) echo "$XRAY_BIN" ;; pocketid) echo /opt/pocket-id/pocket-id ;; *) echo "$SB_BIN" ;; esac; }
+name_of() { case "$1" in xray) echo Xray ;; pocketid) echo "Pocket ID" ;; *) echo sing-box ;; esac; }
+repo_of() { case "$1" in xray) echo XTLS/Xray-core ;; pocketid) echo pocket-id/pocket-id ;; *) echo SagerNet/sing-box ;; esac; }
+pocketid() { bash "$ADDON_LIB/pocketid.sh" "$1"; }
 version_of() { # version_of ID [BINARY]: nothing when it doesn't run
 	local out; out=$(timeout 20 "${2:-$(bin_of "$1")}" version 2>/dev/null) || return 0
-	awk -v id="$1" 'NR==1 { v = (id == "xray" && $1 == "Xray") ? $2 : (id == "sing-box" && $1 == "sing-box") ? $3 : ""; sub(/^v/, "", v); if (v ~ /^[0-9][0-9A-Za-z.+-]*$/) print v }' <<< "$out"
+	awk -v id="$1" 'NR==1 { v = (id == "xray" && $1 == "Xray") ? $2 : (id == "sing-box" && $1 == "sing-box") ? $3 : (id == "pocketid" && $1 == "pocket-id") ? $2 : ""; sub(/^v/, "", v); if (v ~ /^[0-9][0-9A-Za-z.+-]*$/) print v }' <<< "$out"
 }
 newer() { # newer OLD NEW (a beta comes before its release)
 	[[ -n "$2" && "$2" != - && "${1//-/\~}" != "${2//-/\~}" ]] || return 1
@@ -145,6 +147,8 @@ secure() {
 services() { # unit <TAB> what it is <TAB> "tcp 8443 udp 1"
 	local u id
 	if [[ $1 == xray ]]; then printf 'xray.service\tReality\t%s\n' "$(reality_ports)"; return; fi
+	# (its own port: on the other one, TCP 80, nothing listens but Let's Encrypt's checks)
+	if [[ $1 == pocketid ]]; then u=$(addon_get pocketid PORTS); printf 'vpnsync-pocketid.service\tPocket ID\t%s\n' "${u% tcp 80}"; return; fi
 	for u in /etc/systemd/system/vpnsync-*.service; do
 		grep -qsF "ExecStart=$SB_BIN " "$u" || continue
 		id=${u##*/vpnsync-}; id=${id%.service}
@@ -153,6 +157,7 @@ services() { # unit <TAB> what it is <TAB> "tcp 8443 udp 1"
 }
 try_settings() { # try_settings ID BINARY ASSETS: every config of ours
 	local c id out
+	[[ $1 != pocketid ]] || return 0          # (it has no way to try them; it's tried by starting it, with the way back kept)
 	if [[ $1 == xray ]]; then
 		out=$(XRAY_LOCATION_ASSET="$3" timeout 60 "$2" run -test -config "$XRAY_CONF" 2>&1) || { tail -n 3 <<< "$out" >&2; echo "Reality's settings don't work with it" >&2; return 1; }
 		return 0
@@ -163,12 +168,16 @@ try_settings() { # try_settings ID BINARY ASSETS: every config of ours
 		out=$(timeout 60 "$2" check -c "$c" 2>&1) || { tail -n 3 <<< "$out" >&2; echo "the settings of $id don't work with it" >&2; return 1; }
 	done
 }
-restart_unit() { systemctl reset-failed "$1" 2>/dev/null || true; timeout 120 systemctl restart "$1" 9>&-; }
+restart_unit() { # (Pocket ID says when it's ready: after it changed its database, or 90 seconds after a crash)
+	local t=120; [[ "$1" != vpnsync-pocketid.service ]] || t=330
+	systemctl reset-failed "$1" 2>/dev/null || true; timeout $t systemctl restart "$1" 9>&-
+}
 up() { # up UNIT "PORTS": running, and on its ports
 	local u="$1"
 	# shellcheck disable=SC2086
 	set -- $2
 	systemctl is-active --quiet "$u" || return 1
+	[[ "$u" != vpnsync-pocketid.service ]] || pocketid answers || return 1
 	while [[ $# -ge 2 ]]; do listening "$1" "$2" || return 1; shift 2; done
 }
 came_up() { # came_up UNIT "PORTS": soon, and it stays so
@@ -187,6 +196,7 @@ put_back() {
 	if [[ $swapped -eq 1 ]]; then
 		[[ $rc -ne 0 ]] || rc=70
 		echo "putting $(name_of "$id") ${old:-(none)} back" >&2
+		[[ $id != pocketid ]] || pocketid thaw          # (stopped, and its data as the old one had it)
 		if [[ -e "$bin.vpnsync-old" ]]; then mv -f "$bin.vpnsync-old" "$bin"; fi
 		if [[ $geo -eq 1 ]]; then
 			for f in geoip.dat geosite.dat; do [[ ! -f "$XRAY_SHARE/$f.vpnsync-old" ]] || mv -f "$XRAY_SHARE/$f.vpnsync-old" "$XRAY_SHARE/$f"; done
@@ -217,14 +227,25 @@ apply() {
 	# (not in /tmp: it's small, or nothing can be run from it, on some servers)
 	work=$(mktemp -d /var/tmp/vpn-update.XXXXXX)
 	if [[ $id == xray ]]; then xray_download "$work" >/dev/null || RC=69 die "Xray wasn't updated"; new="$work/x/xray"
+	elif [[ $id == pocketid ]]; then
+		case "$(uname -m)" in x86_64) what=amd64 ;; aarch64) what=arm64 ;; *) die "unsupported CPU" ;; esac
+		new="$work/pocket-id"; gh_download pocket-id/pocket-id "pocket-id_linux_$what" "$new" >/dev/null || RC=69 die "Pocket ID wasn't updated"
 	else sb_download "$work" >/dev/null || RC=69 die "sing-box wasn't updated"; new="$work/sing-box"; fi
 	[[ -f "$new" ]] || die "there's no $(name_of "$id") in that release"
 
 	take_lock 120
 	ours "$id" || RC=66 die "$(name_of "$id") was removed meanwhile"
 	# one that was cut off half way (a power cut) first goes back to where it was
+	# (not a Pocket ID that has run with the new one since: its data from before would lose what was done in the meantime)
+	if [[ $id == pocketid ]] && [[ -e "$bin.vpnsync-old" ]] && systemctl is-active --quiet vpnsync-pocketid.service && pocketid answers; then
+		rm -f /opt/pocket-id/pocket-id.vpnsync-old; pocketid drop
+	fi
 	if [[ -e "$bin.vpnsync-old" ]]; then
+		what=$(systemctl is-active vpnsync-pocketid.service 2>/dev/null || true)
+		[[ $id != pocketid ]] || pocketid thaw
 		mv -f "$bin.vpnsync-old" "$bin"
+		# (that stopped it; unless it was stopped by someone, it runs again before the new one is tried)
+		[[ $id != pocketid || "$what" == inactive ]] || restart_unit vpnsync-pocketid.service || true
 		for f in geoip.dat geosite.dat; do [[ $id != xray || ! -f "$XRAY_SHARE/$f.vpnsync-old" ]] || mv -f "$XRAY_SHARE/$f.vpnsync-old" "$XRAY_SHARE/$f"; done
 	fi
 	old=$(version_of "$id")
@@ -242,6 +263,8 @@ apply() {
 		esac
 	done < <(services "$id")
 
+	# the data first: from here on only this copy is a way back (it's stopped until the new one starts)
+	if [[ $id == pocketid ]]; then swapped=1; pocketid freeze || die "Pocket ID $newest wasn't put in; nothing was changed"; fi
 	# a second name for the old one costs no space
 	[[ ! -e "$bin" ]] || ln -f "$bin" "$bin.vpnsync-old"
 	swapped=1
@@ -261,6 +284,7 @@ apply() {
 	done <<< "$running"
 	swapped=0
 	rm -f "$bin.vpnsync-old" "$XRAY_SHARE"/geo*.dat.vpnsync-old
+	[[ $id != pocketid ]] || pocketid drop
 	while IFS=$'\t' read -r unit what; do
 		[[ -n "$unit" ]] || continue
 		restart_unit "$unit" || true
@@ -279,7 +303,7 @@ status)
 	r=0; ! reboot_needed || r=1
 	printf 'REBOOT\t%s\nSECURITY\t%s\nUPTIME\t%s\nTOOLS\t%s\n' "$r" "$(awk -F'\t' '$1=="LOCAL" {s=$4} END {print s == "" ? "-" : s}' "$UPKEEP" 2>/dev/null || echo -)" "$(cut -d. -f1 /proc/uptime)" "$(tools_version)"
 	awk '/^MemTotal:/ { m = $2 } /^SwapTotal:/ { s = $2 } END { if (m > 0) printf "MEMORY\t%.0f\t%.0f\n", m * 1024, s * 1024 }' "${VPNSYNC_MEMINFO:-/proc/meminfo}" 2>/dev/null || true
-	for id in xray sing-box; do
+	for id in xray sing-box pocketid; do
 		ours "$id" || continue
 		n=$(known "$id"); [[ -z "$n" ]] || line "$id" "$n"
 	done
@@ -290,7 +314,7 @@ check)
 	now=$(date +%s); rc=0
 	at=$(awk -F'\t' '$1=="CHECKED" {print $2}' "$UPKEEP" 2>/dev/null || true)
 	fresh=0; if [[ $# -eq 1 && "$at" =~ ^[0-9]+$ ]] && (( at <= now && now - at < 6 * 3600 )); then fresh=1; fi
-	for id in xray sing-box; do
+	for id in xray sing-box pocketid; do
 		if ! ours "$id"; then upkeep_put $'UPDATE\t'"$id" || true; continue; fi
 		n=$(known "$id")
 		if [[ $fresh -eq 0 || -z "$n" || "$n" == - ]]; then
@@ -308,10 +332,10 @@ security)
 apply)
 	[[ $# -eq 2 ]] || { show_usage >&2; exit 64; }
 	case "$2" in
-	xray|sing-box) apply "$2" ;;
+	xray|sing-box|pocketid) apply "$2" ;;
 	all)
 		rc=0 any=0
-		for id in xray sing-box; do
+		for id in xray sing-box pocketid; do
 			ours "$id" || continue
 			any=1; "$0" apply "$id" || rc=$?
 		done
