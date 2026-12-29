@@ -22,7 +22,8 @@ protocol LinkTunnel: AnyObject {
     func runs(_ profile: String, block: Bool) -> Bool
     func allowed() async -> Bool
     func ask() async throws
-    func up(_ profile: String, options: TunnelOptions) async throws
+    /// `handed` is called as soon as the system has this profile in place of the one before.
+    func up(_ profile: String, options: TunnelOptions, handed: () -> Void) async throws
     /// Ends an `up` that is on its way, which then throws `cancelled`.
     func cancel()
     func down() async throws
@@ -144,6 +145,8 @@ final class ThisDevice: ObservableObject {
     private(set) var wanted: LinkEntry?
     /// Whose profile the system has.
     private var running: LinkEntry?
+    /// Whose is being brought up right now. A new name of its server changes it on the way.
+    private var bringing: LinkEntry?
     /// The system has rules of ours: it may connect by itself.
     private(set) var armed = false
     private var began = Date.distantPast
@@ -318,33 +321,33 @@ final class ThisDevice: ObservableObject {
         }
     }
 
-    private func due(_ p: LinkEntry) -> Bool { wanted == p && holds == 0 }
+    private var due: Bool { wanted == bringing && holds == 0 }
 
     private func bring() async {
         guard let p = wanted, holds == 0 else { return await takeDown() }
-        guard let conf = secrets.get(account(p.server)) else { return await gaveUp(p, .notReadable, kept: tunnel.isUp) }
+        bringing = p
+        defer { bringing = nil }
+        guard let conf = secrets.get(account(p.server)) else { return await gaveUp(.notReadable, kept: tunnel.isUp) }
         do {
             // (the system's questions, the first time)
             if !(await tunnel.allowed()) { try await tunnel.ask() }
-        } catch { return await gaveUp(p, LinkNote(error as? TunnelFailed ?? TunnelFailed(why: .other)), kept: tunnel.isUp) }
-        guard due(p) else { return }
+        } catch { return await gaveUp(LinkNote(error as? TunnelFailed ?? TunnelFailed(why: .other)), kept: tunnel.isUp) }
+        guard due else { return }
         let rules = rules
         let options = TunnelOptions(block: block, onDemand: rules.map(\.system))
         // (only the rules change: what is connected stays as it is shown)
         if !tunnel.runs(conf, block: block) { state = .connecting; since = nil; stats = nil; began = now() }
-        // (written down before: the app may be ended while it comes up, and the tunnel comes up all the same)
-        let before = running
-        holding(p)
-        do { try await tunnel.up(conf, options: options) }
+        // (whose it is is written down as soon as the system has it: the app may be ended then, and the tunnel comes up without it)
+        var handed = false
+        do { try await tunnel.up(conf, options: options) { handed = true; holding(bringing) } }
         catch {
             let f = error as? TunnelFailed ?? TunnelFailed(why: .other)
             guard f.why == .rules else {
-                if !f.handed { holding(before) }
                 // (what is wanted now is next in line, also when it's this one again)
                 if f.why == .cancelled { return }
-                return await gaveUp(p, LinkNote(f), kept: f.kept, waits: f.handed && tunnel.ruled)
+                return await gaveUp(LinkNote(f), kept: f.kept, waits: handed && tunnel.ruled)
             }
-            if due(p) { note = .rulesNotSaved }
+            if due { note = .rulesNotSaved }
         }
         setArmed(tunnel.ruled)
         host = (try? TunnelProfile(conf))?.host
@@ -374,8 +377,8 @@ final class ThisDevice: ObservableObject {
     }
 
     /// Off, and why; not when something else is wanted by now.
-    private func gaveUp(_ p: LinkEntry, _ why: LinkNote, kept: Bool, waits: Bool = false) async {
-        guard due(p) else { return }
+    private func gaveUp(_ why: LinkNote, kept: Bool, waits: Bool = false) async {
+        guard due, let p = bringing else { return }
         // what was up stays, and so does a block that holds, until Disconnect
         if tunnel.isUp, kept || tunnel.blocked {
             keep(running.flatMap { profiles.contains($0) ? $0 : nil } ?? p, why)
@@ -390,7 +393,7 @@ final class ThisDevice: ObservableObject {
         }
         try? await tunnel.down()
         setArmed(tunnel.ruled)
-        guard due(p) else { return }
+        guard due else { return }
         wanted = nil; prefs.set(false, forKey: Key.on)
         state = .off; since = nil; stats = nil; note = armed ? .stillUp : why; blocks = tunnel.blocked
         went(false)
@@ -568,11 +571,9 @@ final class ThisDevice: ObservableObject {
         }
     }
 
-    /// A server has another name now (an import, or renamed here): the same server, so its profile goes along. While something
-    /// is on its way up or down, after that: it's still under way with the old name.
-    func renamed(_ old: String, _ new: String) { serial { [weak self] in self?.rename(old, new) } }
-
-    private func rename(_ old: String, _ new: String) {
+    /// A server has another name now (an import, or renamed here): the same server, so its profile goes along, also while it's
+    /// brought up.
+    func renamed(_ old: String, _ new: String) {
         guard let e = entry(old) else { return }
         if entry(new) == nil, let conf = secrets.get(account(old)) {
             let n = LinkEntry(new, e.device)
@@ -582,6 +583,7 @@ final class ThisDevice: ObservableObject {
             write()
             if running == e { holding(n) }
             if wanted == e { wanted = n }
+            if bringing == e { bringing = n }
             if chosen == e { choice(n) }
         } else {
             forget(old)

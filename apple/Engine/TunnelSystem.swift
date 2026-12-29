@@ -36,8 +36,9 @@ protocol TunnelSystem: AnyObject {
     /// Whether the profile kept under `id` is gone. On the iPhone all of ours go: they can be from before the app was
     /// installed again, under an id nobody knows any more.
     func forgetProfile(_ id: String) async -> Bool
-    /// The Mac: only the part that connects can forget it, and is started for that. So it must be installed and switched on.
-    var startsToForget: Bool { get }
+    /// The Mac: the part that connects keeps the profile. It gets it with the start and not before, and only it can forget it: it's
+    /// started for that, so it must be installed and switched on.
+    var partKeeps: Bool { get }
 
     func start(_ options: [String: NSObject]) throws
     func stop()
@@ -157,12 +158,12 @@ final class AppleTunnel: TunnelSystem {
         }
         return false
     }
-    let startsToForget = true
+    let partKeeps = true
     #else
     private var keeper: ProfileKeeper { ProfileKeeper(group: part?.group) }
     func handOver(_ profile: String, id: String) throws -> [String: NSObject] { try keeper.keep(profile, id: id); return [:] }
     func forgetProfile(_ id: String) async -> Bool { (try? keeper.forgetAll()) != nil }
-    let startsToForget = false
+    let partKeeps = false
     #endif
 
     // MARK: the tunnel

@@ -28,14 +28,15 @@ import NetworkExtension
 
     func allowed() async -> Bool { yes }
     func ask() async throws { log.append("ask"); if let m = meanwhile { meanwhile = nil; await m() }; if let refuses { throw refuses }; yes = true }
-    func up(_ p: String, options: TunnelOptions) async throws {
+    func up(_ p: String, options: TunnelOptions, handed: () -> Void) async throws {
         let to = (try? TunnelProfile(p))?.host ?? "?"
         place = true
+        if fails?.kept != true { handed() }
         if let m = meanwhile { meanwhile = nil; await m() }
         if let f = fails {
             log.append("up \(to) fails")
             if !f.kept { status = .disconnected; blocked = false; profile = p; rules = [.noName, .other].contains(f.why) ? options.onDemand : [] }
-            throw TunnelFailed(why: f.why, kept: f.kept, handed: !f.kept)
+            throw f
         }
         log.append("up \(to)\(options.block ? " block" : "")\(options.onDemand.isEmpty ? "" : " rules")")
         status = .connected; blocked = options.block; if profile != p { answered = nil }; profile = p
@@ -511,6 +512,21 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         let again = f.again(); await again.start()
         check("also when the app is opened again", [again.state == .connected, again.leftOver == nil, again.chosen == osaka], [true, true, true])
     }
+    do {        // the app ends before it's up: the new name is there all the same
+        let f = await Fx.connected(); f.d.disconnect(); await f.go()
+        let left = MemoryPrefs(), kept = MemorySecrets()
+        f.tunnel.meanwhile = { f.d.renamed("Tokyo", "Osaka"); left.all = f.prefs.all; kept.all = f.secrets.all }
+        f.d.connect(); await f.go(1)
+        let again = ThisDevice(tunnel: f.tunnel, prefs: left, secrets: kept, phone: false, now: { f.tunnel.clock })
+        await again.start()
+        check("ended in the middle, the new name stays", [again.entry("Osaka") == osaka, again.entry("Tokyo") == nil, again.leftOver == nil, again.state == .connected, kept.all["this.Osaka"] != nil], [true, true, true, true, true])
+    }
+    do {        // a new name, and then that server is removed, while it comes up
+        let f = await Fx.connected(); f.d.disconnect(); await f.go()
+        f.tunnel.meanwhile = { f.d.renamed("Tokyo", "Osaka"); f.d.forget("Osaka") }
+        f.d.connect(); await f.go(1)
+        check("removed under its new name", [f.d.profiles == [paris], f.secrets.all.count == 1, f.tunnel.isUp, f.tunnel.profile == nil], [true, true, false, true])
+    }
     do {        // and when it then doesn't come up
         let f = await Fx.connected(); f.d.disconnect(); await f.go()
         f.tunnel.fails = TunnelFailed(why: .other)
@@ -585,6 +601,28 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
         d.disconnect(); await d.settled()
         check("rules off before a tunnel that is up is stopped", Array(m.did().suffix(2)), ["save", "stop"])
     }
+    for way in ["the settings can't be saved", "the start is refused", "Disconnect before the start"] {        // the Mac: it never got the new profile
+        let (m, d, _, p, _) = await made()
+        m.partKeeps = true
+        d.setAtStart(true); d.choose(tokyo); d.connect(); await d.settled(); d.disconnect(); await d.settled()
+        switch way {
+        case "the settings can't be saved": m.cantSave = { $0.server == "192.0.2.2" }
+        case "the start is refused": m.startThrows = true
+        default: m.whenSaved = { if $0.server == "192.0.2.2", $0.onDemand.isEmpty { m.whenSaved = nil; d.disconnect() } }
+        }
+        d.choose(paris); d.connect(); await d.settled()
+        check("\(way): it has the one from before", [m.profile?.contains("Tokyo/pixel") == true, p.all["this.running"] as? String == "Tokyo/pixel"], [true, true])
+        check("\(way): no rule connects with that", [m.kept?.onDemand.isEmpty == true, d.armed, d.state == .off, d.note == .waiting], [true, false, true, false])
+        m.cantSave = { _ in false }; m.startThrows = false; m.whenSaved = nil
+        d.forget("Tokyo"); await d.settled()
+        check("\(way): forgetting that server removes its key", [m.profile == nil, d.problem == nil], [true, true])
+    }
+    do {        // the iPhone: it's in the keychain before the start
+        let (m, d, _, p, _) = await made(phone: true)
+        d.setAtStart(true); d.choose(tokyo); d.connect(); await d.settled(); d.disconnect(); await d.settled()
+        m.startThrows = true; d.choose(paris); d.connect(); await d.settled()
+        check("the iPhone has the new one, and the rules", [m.profile?.contains("Paris/pixel") == true, p.all["this.running"] as? String == "Paris/pixel", d.armed, d.note == .waiting], [true, true, true, true])
+    }
     for asked in [true, false] {        // the Mac's installer never answers
         let m = MadeUp(), e = TunnelEngine(system: m, patience: 0.2, pause: { [unowned m] _ in m.step() })
         let d = ThisDevice(tunnel: e, prefs: MemoryPrefs(), secrets: MemorySecrets(), phone: false)
@@ -600,7 +638,7 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
     do {        // one of two servers forgotten: the system's copy of its profile goes too
         for phone in [false, true] {
             let (m, d, _, p, k) = await made(phone: phone)
-            m.startsToForget = !phone
+            m.partKeeps = !phone
             d.choose(tokyo); d.connect(); await d.settled(); _ = m.did()
             d.forget("Paris"); await d.settled()
             check("the other one's is nothing to it", [m.did().isEmpty, m.profile?.contains("Tokyo/pixel") == true], [true, true])
@@ -628,7 +666,7 @@ let tokyo = LinkEntry("Tokyo", "pixel"), paris = LinkEntry("Paris", "pixel")
     do {        // the last one, and Stop Using
         for phone in [false, true] {
             let (m, d, _, _, k) = await made(phone: phone)
-            m.startsToForget = !phone
+            m.partKeeps = !phone
             d.setBlock(true); d.connect(); await d.settled()
             m.forgetFails = true; d.stopUsing(); await d.settled()
             check("Stop Using, but the key stays: so does everything", [m.kept != nil, m.profile != nil, d.profiles.count == 2, k.all.count == 2, d.state == .off], [true, true, true, true, true])

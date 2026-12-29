@@ -261,9 +261,15 @@ func states() {
     /// Rules start the tunnel whenever it's down, as the system's own do.
     var byItself = false
     /// The Mac: the profile can only be forgotten by starting the part that connects, and that may not be allowed.
-    var forgetFails = false, startsToForget = false
+    var forgetFails = false, partKeeps = false
     /// The settings while it's started for that.
     var whenForgetting: TunnelSetup?
+    /// The system refuses to start it at all.
+    var startThrows = false
+    /// Run once: when these settings were saved, and while the tunnel is asked to go on with another profile.
+    var whenSaved: ((TunnelSetup) -> Void)?, whenAsked: (() -> Void)?
+    /// (the Mac's part gets the profile only with the start)
+    private var offered: String?
     /// Settings that can't be written.
     var cantSave: (TunnelSetup) -> Bool = { _ in false }
     var done: [String] = []
@@ -295,17 +301,22 @@ func states() {
         done.append("save\(s.block ? " block" : "")\(s.onDemand.isEmpty ? "" : " rules")")
         kept = s; if status == .invalid { status = .disconnected }
         ruled()
+        if let w = whenSaved { w(s) }
     }
     func remove() async throws { done.append("remove"); kept = nil; status = .invalid }
-    func handOver(_ p: String, id: String) throws -> [String: NSObject] { done.append("hand over"); profile = p; return [:] }
+    func handOver(_ p: String, id: String) throws -> [String: NSObject] { done.append("hand over"); if partKeeps { offered = p } else { profile = p }; return [:] }
     func forgetProfile(_ id: String) async -> Bool { done.append("forget"); whenForgetting = kept; if !forgetFails { profile = nil }; return !forgetFails }
-    func start(_ options: [String: NSObject]) throws { done.append("start"); next = fails == nil ? [.connecting, .connected] : [.connecting, .disconnecting, .disconnected] }
+    func start(_ options: [String: NSObject]) throws {
+        if startThrows { throw NSError(domain: "x", code: 2) }
+        if let offered { profile = offered }
+        done.append("start"); next = fails == nil ? [.connecting, .connected] : [.connecting, .disconnecting, .disconnected]
+    }
     func stop() { done.append("stop"); next = stuck ? [] : [.disconnecting, .disconnected] }
     func lastError() async -> Error? { fails }
     func send(_ m: Data) async -> Data? {
         switch TunnelMessage(m) {
         case .stats: return try? JSONEncoder().encode(TunnelStats(received: 5, sent: 6, answered: answered))
-        case .profile: answered = nil; done.append("go on"); return answers.map { Data([$0]) }
+        case .profile: answered = nil; done.append("go on"); if let w = whenAsked { whenAsked = nil; w() }; return answers.map { Data([$0]) }
         case nil: return nil
         }
     }
@@ -351,7 +362,7 @@ func states() {
         check("nothing left", [m.kept == nil, m.profile == nil], [true, true])
         check("and again", await failure { try await e.forget() }, nil)
         check("only a profile from before is looked for, as on an iPhone where the app was installed again", m.did(), ["forget"])
-        m.startsToForget = true
+        m.partKeeps = true
         check("the Mac", await failure { try await e.forget() }, nil)
         check("nothing to do", m.did(), [])
     }
@@ -401,7 +412,7 @@ func states() {
     }
     do {        // the Mac: it's started once more to forget the profile, which must not block, and only the VPN that is switched on starts
         let (m, e) = made()
-        m.startsToForget = true
+        m.partKeeps = true
         try? await e.ask(); try? await e.up(good, options: TunnelOptions(block: true, onDemand: [NEOnDemandRuleConnect()]))
         m.kept?.enabled = false; m.installed = false; _ = m.did()
         check("forget", await failure { try await e.forget() }, nil)
@@ -432,7 +443,7 @@ func states() {
         check("nothing was touched", m.did(), [])
         for (f, w) in [(TunnelFault.noName, TunnelFailed.Why.noName), (.engine, .other), (.settings, .other), (.profile, .profile(.other))] {
             m.fails = NSError(domain: TunnelFault.errorDomain, code: f.rawValue)
-            check("it ends with \(f)", await failure { try await e.up(good) }, TunnelFailed(why: w, handed: true))
+            check("it ends with \(f)", await failure { try await e.up(good) }, TunnelFailed(why: w))
         }
         m.fails = nil
         try? await e.up(good); _ = m.did()

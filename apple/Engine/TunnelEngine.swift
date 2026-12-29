@@ -41,8 +41,6 @@ struct TunnelFailed: Error, Equatable {
     let why: Why
     /// What was there before is as it was: a tunnel that was up is still up.
     var kept = false
-    /// The system has this profile now, in place of the one before, though it isn't up. With rules (`ruled`) it goes on trying.
-    var handed = false
 }
 
 /// How far the connection is, as the apps show it.
@@ -125,7 +123,9 @@ final class TunnelEngine {
     // MARK: up and down
 
     /// Connects with `profile` (a WireGuard .conf), in place of what is up. Throws TunnelFailed, and nothing else.
-    func up(_ profile: String, options: TunnelOptions = TunnelOptions()) async throws {
+    /// - handed: called as soon as the system has this profile in place of the one before, whatever becomes of it. When it then
+    ///   doesn't come up, and there are rules (`ruled`), the system goes on trying with it.
+    func up(_ profile: String, options: TunnelOptions = TunnelOptions(), handed: () -> Void = {}) async throws {
         let p: TunnelProfile
         do { p = try TunnelProfile(profile); _ = try p.whole(block: options.block) }
         catch { throw TunnelFailed(why: .profile((error as? TunnelProfile.Refused)?.why ?? .other), kept: isUp) }
@@ -135,12 +135,13 @@ final class TunnelEngine {
         s.server = p.host; s.block = options.block; s.enabled = true
 
         // (the same once more would make WireGuard shake hands anew, and count from nothing)
-        if runs(profile, block: options.block) { return try await saveRules(options.onDemand, s) }
+        if runs(profile, block: options.block) { handed(); return try await saveRules(options.onDemand, s) }
         // Up already, with the same block: the tunnel goes on with the new profile, so that nothing gets out in between.
         if was.block == options.block, status == .connected || status == .reasserting, let answer = await system.send(TunnelMessage.profile(profile).data), let code = answer.first {
             if let fault = TunnelFault(rawValue: Int(code)) { throw TunnelFailed(why: Self.why(fault), kept: true) }
             _ = try handOver(profile, s)
             has = profile
+            handed()
             try await saveRules(options.onDemand, s)
             return
         }
@@ -154,18 +155,20 @@ final class TunnelEngine {
         }
         s.onDemand = []
         let start = try handOver(profile, s)
+        var there = !system.partKeeps
+        if there { handed() }
         do {
             // (the block is in there: it's set before the start)
             try await save(s)
             if cancelled { throw TunnelFailed(why: .cancelled) }
             do { try system.start(start) } catch { throw TunnelFailed(why: Self.why(error)) }
+            if !there { there = true; handed() }
             try await started()
         } catch {
-            var f = error as? TunnelFailed ?? TunnelFailed(why: .other)
-            f.handed = true
-            // (what may work later, a rule tries again)
+            let f = error as? TunnelFailed ?? TunnelFailed(why: .other)
+            // (what may work later, a rule tries again. Not when the part that connects still has the profile from before)
             s.onDemand = options.onDemand
-            if f.why == .noName || f.why == .other, !s.onDemand.isEmpty { try? await save(s) }
+            if there, f.why == .noName || f.why == .other, !s.onDemand.isEmpty { try? await save(s) }
             throw f
         }
         has = profile
@@ -210,7 +213,7 @@ final class TunnelEngine {
     func forgetProfile() async throws {
         try await down()
         setup = try await loaded()
-        if system.startsToForget {
+        if system.partKeeps {
             guard var s = setup else { return }
             // (after an update, or when it was switched off, the system doesn't start it: this asks it to)
             if await !partInstalled() { try? await installPart() }
