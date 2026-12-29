@@ -8,7 +8,8 @@
 # with, as a hash); and while something new is tried: untried (it hasn't been up with that yet), restoring/ (the settings from
 # before a restore).
 # In $VAR: data/ (only Pocket ID's user reads it), tls/ (a copy of the certificate and key, for that user); and while
-# something new is tried, the data from before it: data.old (a restore), data.before (an update).
+# something new is tried, the data from before it: data.old (a restore), data.before (an update). damaged-DATE/: data, key and
+# conf of one that couldn't be copied as sound when a restore took its place; only the owner removes that, or uninstall.
 # Besides what every add-on has:
 #   run | started | ended    (its unit) Pocket ID itself, unless it has no user; what is noted once it's up; and when it ends
 #                        by a fault, "failed" below is started, if there's something for it
@@ -19,8 +20,9 @@
 #   failed               (vpnsync-pocketid-failed.service, when its unit fails) only that last one. (Not a renewal: a change of
 #                        name that fails would start the next try by itself, again and again)
 #   sub-on | sub-off     (vpn-sub) the subscriptions take over the certificate and TCP 80, or leave them
-#   save DIR | restore DIR   (vpn-backup) what a backup has of it. save ends with 78 when what's here can't be read for good (then
-#                        there is nothing to lose), else 1; restore with 70 when what was here couldn't be put back either
+#   save DIR | restore DIR [keep]   (vpn-backup) what a backup has of it. save ends with 78 when what's here has no users or is
+#                        damaged, for certain, else 1; restore with 70 when what was here couldn't be put back either. keep:
+#                        there's no copy of what is here, so it goes to damaged-DATE/
 #   settle               (vpn-update) what an update or a restore that was cut off left: finished, or taken back
 #   freeze | thaw | drop     (vpn-update) a copy of its data from before an update; back to that; not needed any more
 #   answers              0 when it answers over HTTPS, and could start again
@@ -105,6 +107,7 @@ env_text() { # env_text [setup]: setup is without a port, on a socket in its own
 	else printf 'HOST=\nPORT=%s\nTLS_CERT_FILE=%s\nTLS_KEY_FILE=%s\n' "$(get port)" "$VAR/tls/cert.pem" "$VAR/tls/key.pem"; fi
 }
 write_env() { ( umask 077; env_text "$@" > "$STATE/env.new" ) && mv "$STATE/env.new" "$STATE/env"; }
+named_env() { ( umask 077; sed "s|^APP_URL=.*|APP_URL=$(url)|" "$STATE/env" > "$STATE/env.new" ) && mv "$STATE/env.new" "$STATE/env"; }          # only the name anew
 unit_text() {
 	local cap=""; (( $(get port) >= 1024 )) || cap=CAP_NET_BIND_SERVICE
 	# (each of these is known to systemd 249 and 252; one that isn't, on an older system, is passed over)
@@ -176,6 +179,7 @@ running() { systemctl is-active --quiet "$UNIT"; }
 stopped() { [[ "$(systemctl is-active "$UNIT" 2>/dev/null || true)" == inactive ]]; }          # (by someone: one that can't run has failed)
 starting() { [[ "$(systemctl show -p SubState --value "$UNIT" 2>/dev/null)" == start* ]]; }          # (that can be a long change of its database)
 loaded() { cat "$STATE/env" "$SYSD/$UNIT" 2>/dev/null | sha256sum | cut -d' ' -f1; }          # what it is started with
+retried() { local n; n=$(systemctl show -p NRestarts --value "$UNIT" 2>/dev/null || true); (( ${n:-0} > 0 )); }          # (it failed, and systemd is at it again: not a first start)
 restart() { systemctl reset-failed "$UNIT" 2>/dev/null || true; timeout 330 systemctl restart "$UNIT" 7>&- 8>&- 9>&-; }
 answers() { # (its certificate is for the name, and this asks at the server itself)
 	local _
@@ -237,11 +241,18 @@ settings_back() {
 }
 # Written anew when they differ (these tools are newer, or a change of name was cut off), and Pocket ID is started again when
 # it runs with others. One that was stopped stays stopped. When it doesn't come up with them it gets back what it had, and
-# isn't tried with the same ones again (each try stops one that works), until they or its program are others
+# isn't tried with the same ones again (each try stops one that works) until they or its program are others, or a week is
+# over: it may have been something that passed. (By any name: a change of it is no reason to try them again)
 settings_again() {
 	local u e want new=0
-	want=$( { unit_text; env_text; stat -c '%s %Y' "$BIN"; } | sha256sum | cut -d' ' -f1)
-	if [[ "$want" == "$(cat "$STATE/refused" 2>/dev/null)" ]]; then write_units others || true; return 0; fi
+	want=$( { unit_text; env_text | grep -v '^APP_URL='; stat -c '%s %Y' "$BIN"; } | sha256sum | cut -d' ' -f1)
+	if [[ "$want" == "$(cat "$STATE/refused" 2>/dev/null)" && -n "$(find "$STATE/refused" -mtime -7)" ]]; then
+		write_units others || true
+		echo "Pocket ID: its new settings are left out until $(date -d "@$(( $(stat -c %Y "$STATE/refused") + 7 * 86400 ))" +%F), as it didn't start with them; it runs with the ones from before"
+		# (a change of name that was cut off is finished with those)
+		if ! grep -qxF "APP_URL=$(url)" "$STATE/env"; then named_env; if running; then restart && answers || return 1; fi; fi
+		return 0
+	fi
 	u=$(cat "$SYSD/$UNIT" 2>/dev/null || true) e=$(cat "$STATE/env")
 	write_units || true
 	env_text | same_or_put "$STATE/env" 600 || true
@@ -282,8 +293,13 @@ ran() {
 	[[ -z "$since" ]] || (( $(date -d "$since" +%s) <= $(stat -c %Y "$UNTRIED") + more ))
 }
 forget_undo() {
-	rm -rf /etc/vpn-sync/addons/pocketid/restored
-	[[ ! -d "$UNDO" ]] || mv "$UNDO" "$STATE/restored" || return 1
+	local k
+	if [[ -d "$UNDO" ]]; then rm -rf /etc/vpn-sync/addons/pocketid/restored; mv "$UNDO" "$STATE/restored" || return 1; fi
+	# (there's no copy of that data: it's kept, with its key. Not when it went back)
+	k=$(cat "$STATE/restored/keep" 2>/dev/null || true)
+	if [[ -n "$k" && -d "$VAR/data.old" ]]; then
+		install -d -m 700 "$k" && cp -p "$STATE/restored/key" "$STATE/restored/conf" "$k/" && mv "$VAR/data.old" "$k/data" || return 1
+	fi
 	rm -rf /etc/vpn-sync/addons/pocketid/restored /var/lib/vpnsync-pocketid/data.old
 }
 # old_data data.old|data.before: Pocket ID is stopped, and has that data again. It may have been up with the new (and not have
@@ -480,7 +496,8 @@ info)
 renew)
 	require_root
 	addon_on "$ID" || exit 0
-	if leftovers || [[ -e "$UNTRIED" ]]; then take_lock 600; settle gently; drop_lock; fi
+	# (when that fails, its certificate is still renewed; nothing else is changed, or started, on what isn't settled)
+	unsettled=0; if leftovers || [[ -e "$UNTRIED" ]]; then take_lock 600; settle gently || unsettled=1; drop_lock; fi
 	# the certificate first, outside the tools' lock, as vpn-sub does: Let's Encrypt can take minutes
 	exec 8>> "$STATE/.renew.lock"; flock -w 600 8 || { echo "another renewal is under way" >&2; exit 75; }
 	rc=0 old=$(get name) name=$(ddns_name)
@@ -498,20 +515,22 @@ renew)
 	addon_on "$ID" || { rm -rf /etc/vpn-sync/addons/pocketid; exit 0; }          # (removed meanwhile: what lego wrote since goes too)
 	rm -rf /var/lib/vpnsync-pocketid/tls.old /etc/vpn-sync/addons/pocketid/conf.old          # (of a change of name that was cut off)
 	if [[ "$name" == "$old" ]]; then put_cert "$name" || rc=1; fi
+	[[ $unsettled -eq 0 ]] || exit 1
 	# (one that's starting may be changing its database: not in the middle of that)
 	! starting || exit $rc
 	if [[ "$name" == "$old" ]]; then settings_again || rc=1; exit $rc; fi
 	# the old name stays until there's a certificate for the new one, so this is tried again (every 15 minutes, by vpn-endpoint-sync)
 	if [[ $rc -ne 0 || "$(ddns_name)" != "$name" ]]; then settings_again || true; exit 1; fi
+	# (new settings first, by themselves: when it doesn't start with those, that is no reason to stay on the old name. Then
+	# only the name is changed)
+	settings_again || true
 	cp -a "$VAR/tls" "$VAR/tls.old"; cp -p "$STATE/conf" "$STATE/conf.old"
 	was=1; running || was=0
-	u=$(cat "$SYSD/$UNIT") e=$(cat "$STATE/env")
-	write_units || true
-	if put_cert "$name" && put name "$name" renamed "$(date +%s)" && write_env && { [[ $was -eq 0 ]] || { restart && answers; }; }; then
+	if put_cert "$name" && put name "$name" renamed "$(date +%s)" && named_env && { [[ $was -eq 0 ]] || { restart && answers; }; }; then
 		logger -t vpn-sync "Pocket ID is on $(url) now; the passkeys made for $old don't work there" 2>/dev/null || true
 		echo "Pocket ID is on $(url) now; the passkeys made for $old don't work there"
 	else
-		rm -rf /var/lib/vpnsync-pocketid/tls; mv "$VAR/tls.old" "$VAR/tls"; mv "$STATE/conf.old" "$STATE/conf"; settings_back "$u" "$e"
+		rm -rf /var/lib/vpnsync-pocketid/tls; mv "$VAR/tls.old" "$VAR/tls"; mv "$STATE/conf.old" "$STATE/conf"; named_env
 		[[ $was -eq 0 ]] || restart || true
 		fail "it didn't start on its new name $name; it's on $old as before"; rc=1
 	fi
@@ -542,8 +561,9 @@ save) # its own export (it can be made while it runs), and what that is encrypte
 	sound users
 	if ! ( umask 077; as_it export -p - > "$d/export.zip" 2> "$log" ) || [[ ! -s "$d/export.zip" ]]; then
 		tail -n 2 "$log" >&2; rm -f "${d:?}/export.zip"
-		! running && ! starting && ! leftovers || exit 1
-		# (one that crashes again and again)
+		# (a first start may be changing its database. One that failed before is held, however long each try takes: when it's
+		# a good one after all, this only makes it start once more)
+		! running && ! leftovers && { ! starting || retried; } || exit 1
 		if ! stopped; then again=1; hold 1; fi
 		# (damage may be why it can't. These are the very files that are copied: nothing writes to them now)
 		sound whole
@@ -581,6 +601,8 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|gz") as t:
 	was=1; ! stopped || was=0
 	# the way back first (see settle): from here on it's there at every moment
 	install -d -m 700 "$UNDO.new"; for f in key conf env; do ln "$STATE/$f" "$UNDO.new/"; done
+	keep=""; [[ "${3:-}" != keep || ! -s "$VAR/data/pocket-id.db" ]] || keep=$VAR/damaged-$(date +%Y%m%d-%H%M%S)
+	[[ -z "$keep" ]] || echo "$keep" > "$UNDO.new/keep"
 	on_disk; mv "$UNDO.new" "$UNDO"
 	back() {
 		local rc=1; trap '' INT TERM HUP PIPE; trap - EXIT; set +e
@@ -607,6 +629,7 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|gz") as t:
 	restart && answers || { journalctl -u "$UNIT" -n 5 --no-pager >&2 || true; exit 1; }
 	trap - EXIT; trap '' INT TERM HUP PIPE
 	forget_undo || true; rm -f "$UNTRIED" "$STATE/links"
+	[[ -z "$keep" ]] || echo "the one that was here couldn't be copied, as its database is damaged or has no users. It's kept in $keep, with its key, until you delete that or remove Pocket ID"
 	[[ "$(val name)" == "$(get name)" ]] || echo "its passkeys were made for $(val name) and don't work on $(get name): everyone needs a new one" ;;
 settle)
 	require_root

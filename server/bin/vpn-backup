@@ -67,7 +67,7 @@ present() {
 
 # ---------------------------------------------------------------- create
 
-uncopied=0          # (what Pocket ID's save ended with: 78 when there's nothing of it that could be lost)
+uncopied=0          # (what Pocket ID's save ended with: 78 when it has no users or is damaged, for certain)
 # collect DIR: the backup's files. The caller holds both locks.
 PART_RE='^[A-Za-z0-9_@+=,.-]{1,120}$'          # what a name in a backup can be (unpack)
 fits() { # fits PATH: it can be in a backup; says so when not
@@ -673,10 +673,11 @@ d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", "")
 			# (one that was here already, on another name: on the new one first)
 			if addon_on pocketid && [[ "$(pocketid_name)" != "$(ddns_name)" ]]; then bash "$ADDON_LIB/pocketid.sh" renew >/dev/null 2>&1 </dev/null || true; fi
 			if ! addon_on pocketid; then echo "! Pocket ID wasn't restored: it couldn't be installed here${out:+ (${out#vpn-addon: })}. Install it (vpn-sync addon) and restore this backup again"
-			# (what people did there since that backup would be gone for good. One that's broken isn't kept for that)
+			# (what people did there since that backup would be gone for good. One that's damaged is replaced, and kept in a
+			# folder of its own)
 			elif [[ $uncopied -ne 0 ]] && { [[ $uncopied -ne 78 ]] || systemctl is-active --quiet vpnsync-pocketid.service; }; then
-				echo "! Pocket ID wasn't restored: the one that's here couldn't be copied first, and what's in it would be lost. It's here as it was; restore this backup again later"
-			elif out=$(take_lock 120; bash "$ADDON_LIB/pocketid.sh" restore "$work/b/addons/pocketid" 2>&1 </dev/null) || { n=$?; false; }; then echo "Pocket ID: restored, on $(pocketid_name)"; [[ -z "$out" ]] || echo "! Pocket ID: $out"
+				echo "! Pocket ID wasn't restored: the one that's here couldn't be copied first, and what's in it would be lost. It's here as it was; restore this backup again later, or stop Pocket ID first, so that its files can be copied"
+			elif out=$(take_lock 120; bash "$ADDON_LIB/pocketid.sh" restore "$work/b/addons/pocketid" "$([[ $uncopied -ne 78 ]] || echo keep)" 2>&1 </dev/null) || { n=$?; false; }; then echo "Pocket ID: restored, on $(pocketid_name)"; [[ -z "$out" ]] || sed 's/^/! Pocket ID: /' <<< "$out"
 			elif [[ $n -eq 70 ]]; then echo "! Pocket ID wasn't restored: ${out##*$'\n'}"
 			else echo "! Pocket ID wasn't restored: ${out##*$'\n'}. It's here as it was; restore this backup again later"; fi
 		fi
