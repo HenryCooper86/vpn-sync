@@ -194,7 +194,8 @@ jobs:
   mac:
     if: github.event_name != 'schedule' && !inputs.wintunnel
     runs-on: macos-26
-    timeout-minutes: 60
+    # (with what connects the Mac and the iPhone by themselves built too, it takes 57 minutes on a good day)
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: The newest Xcode
