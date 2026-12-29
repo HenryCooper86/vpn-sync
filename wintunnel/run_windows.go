@@ -273,8 +273,7 @@ func (a *app) takeBack() {
 }
 
 func (k *keeper) result() (result, bool) {
-	b, _ := os.ReadFile(filepath.Join(k.public, "result"))
-	return readResult(string(b))
+	return readResult(string(read(filepath.Join(k.public, "result"))))
 }
 
 func (a *app) answered() (bool, error) {
@@ -363,6 +362,7 @@ func (a *app) connect(block, start bool) error {
 		return err
 	}
 	var before uint32
+	others := 0
 	for ; a.left(18*time.Second) > 0; time.Sleep(50 * time.Millisecond) {
 		is, err := a.answered()
 		if err != nil {
@@ -374,11 +374,17 @@ func (a *app) connect(block, start bool) error {
 		}
 		now, ok := a.k.status()
 		mine := ok && now.id == a.id && now.pid == st.ProcessId
+		// (the service and its status are two looks, a moment apart: what is up is another's only when it's seen so twice)
+		if st.State == svc.Running && is && !mine {
+			others++
+		} else {
+			others = 0
+		}
 		switch {
 		case st.State == svc.Running && mine && now.since > 0:
 			waitHold(before, 5*time.Second)
 			return nil
-		case st.State == svc.Running && is && !mine:
+		case st.State == svc.Running && is && !mine && others > 1:
 			before = st.ProcessId
 			a.s.Control(svc.Stop) // (what was up said yes to the new one, and makes way for it)
 		case st.State == svc.Stopped:

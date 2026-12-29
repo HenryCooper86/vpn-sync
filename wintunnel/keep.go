@@ -191,6 +191,18 @@ func write(path, text string) error {
 	return err
 }
 
+// read reads what write may be putting there anew just now. Windows refuses that for a moment, and a refusal isn't "there is
+// none": connect took a tunnel that had just come up for another's, and stopped it.
+func read(path string) []byte {
+	for i := 0; ; i++ {
+		b, err := os.ReadFile(path)
+		if err == nil || errors.Is(err, fs.ErrNotExist) || i == 40 {
+			return b
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 func remove(path string) error {
 	err := os.Remove(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -220,8 +232,7 @@ func (k *keeper) answer(id string, err error) {
 }
 
 func (k *keeper) status() (status, bool) {
-	b, _ := os.ReadFile(filepath.Join(k.public, "status"))
-	return readStatus(string(b))
+	return readStatus(string(read(filepath.Join(k.public, "status"))))
 }
 func (k *keeper) say(s status) error { return write(filepath.Join(k.public, "status"), s.text()) }
 
