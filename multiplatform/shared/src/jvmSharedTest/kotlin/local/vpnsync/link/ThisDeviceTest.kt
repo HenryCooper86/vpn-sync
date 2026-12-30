@@ -517,6 +517,21 @@ class ThisDeviceTest : StoreTest() {
         check("off", listOf(t.link, engine.up, t.problem?.startsWith("The disguise was changed")), listOf(LinkState.Off, null, true))
     }
 
+    /** A new strong profile this app can't use (a server newer than the app): the one it has still works, and stays. */
+    @Test fun aDisguiseThatBringsAProfileThatCantBeUsedLeavesTheOldOneUp() = storeTest {
+        val (s, t) = both(); val care = ServerCare()
+        care.loadDisguise("Tokyo", s)
+        val had = engine.up; val real = connector.respondOn
+        connector.respondOn = { c, x ->
+            if ("--device" in x) ok(tars(listOf("WireGuard/pixel.conf" to tokyo.profile("pixel"), "Links/amneziawg/pixel.conf" to tokyo.amneziaProfile("pixel").replace("Jc = 4\n", "Jc = 4\nNewKey = 1\n"))))
+            else real(c, x)
+        }
+        care.changeDisguise("pixel", true, "Tokyo", s); advanceTimeBy(3_000)
+        check("left up", listOf(engine.log, t.link, engine.up), listOf(mutableListOf<String>(), LinkState.Connected, had))
+        check("kept", listOf(disguised("Tokyo"), t.has(tokyoEntry), t.use(tokyoEntry), t.note), listOf(had, setOf(wg, awg), awg, null))
+        check("said", t.problem, "The disguise was changed, but the new profile didn't get here. pixel's profile on Tokyo can't be used here.")
+    }
+
     @Test fun aChosenTypeThatIsGoneCanBeLookedForAgain() = storeTest {
         val (s, t) = both()
         tokyo.amnezia -= "pixel"; t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)

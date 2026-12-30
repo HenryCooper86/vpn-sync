@@ -184,17 +184,20 @@ class ThisDevice(
     /** (Two at once would write over each other.) */
     private val taking = Mutex()
 
-    private suspend fun take(store: Store, e: LinkEntry, again: Boolean, only: Set<LinkType>? = null) =
-        taking.withLock { bring(store, e, again, only) }
+    private suspend fun take(store: Store, e: LinkEntry, again: Boolean, only: Set<LinkType>? = null, must: Boolean = false) =
+        taking.withLock { bring(store, e, again, only, must) }
 
     /**
      * [e]'s profiles are fetched and kept; [taking] is held. With [only], those types alone are brought up to date, and
-     * what is up is put up again only when the one it uses is among them.
+     * what is up is put up again only when the one it uses is among them. With [must], all of those have to come: else it
+     * throws and nothing changes.
      */
-    private suspend fun bring(store: Store, e: LinkEntry, again: Boolean, only: Set<LinkType>?) {
+    private suspend fun bring(store: Store, e: LinkEntry, again: Boolean, only: Set<LinkType>?, must: Boolean = false) {
         fun gone() = store.server(e.server) == null || again && entry(e.server) != e
         val all = fetch(store, e)
         if (gone()) return
+        // (one that can't be used was left out of [all]: that is no sign the server has it no more)
+        if (must && only != null && !all.keys.containsAll(only)) throw StoreError.Failed(tr("%@'s profile on %@ can't be used here.", e.device, e.server))
         // (when that would leave none, everything that did come is taken)
         val part = only?.takeIf { (has(e) - it).isNotEmpty() || all.keys.any { t -> t in it } }
         val found = if (part == null) all else all.filterKeys { it in part }
@@ -262,7 +265,8 @@ class ThisDevice(
             val r = change()
             if (mine == null || entry(server) != mine || r == KeysChange.NotDone) return@direct
             if (r == KeysChange.Done && removes) { forget(server); return@direct }
-            try { take(store, mine, again = true, only = types.takeIf { it != EVERY_TYPE }) } catch (x: CancellationException) { throw x } catch (x: Exception) {
+            // (where the change didn't cut, what is here still works and goes only for a new one of its type)
+            try { take(store, mine, again = true, only = types.takeIf { it != EVERY_TYPE }, must = !cuts) } catch (x: CancellationException) { throw x } catch (x: Exception) {
                 // the one it has is good for nothing now, unless the change left it; not known for sure, it's tried
                 if (r == KeysChange.Done) {
                     // (with a block the old one is put up again, so that the block is)
