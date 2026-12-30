@@ -22,7 +22,7 @@ import local.vpnsync.platform.Prefs
 import local.vpnsync.platform.Secrets
 import local.vpnsync.ssh.ExportedServer
 
-/** A tunnel with nothing to choose about it, as on a TV (the TV's own is link/WireGuardTunnel.kt, the phone's too). */
+/** A tunnel with nothing to choose about it, as on a TV (the TV's own is link/AndroidTunnel.kt, the phone's too). */
 interface TvTunnel : LinkEngine {
     /** Puts [conf] up in place of what's there. Throws [TvTunnelFailed]. */
     suspend fun up(conf: String)

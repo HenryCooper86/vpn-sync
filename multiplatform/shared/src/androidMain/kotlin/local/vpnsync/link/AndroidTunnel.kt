@@ -1,0 +1,188 @@
+package local.vpnsync.link
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.VpnService
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import local.vpnsync.platform.ActivityBridge
+
+/**
+ * The VPN of the phone and the TV: one tunnel at a time, of any of [types], in the app's own library ([Native]) and on its
+ * own VPN service ([TunnelService]). (What blocks is Android itself: LinkOptions.block is nothing here.)
+ *
+ * **Who does what.** Putting up and taking down happen under one lock ([turn]), one after the other and never on the main
+ * thread, and only there does [running] change. So a tunnel is stopped once, and the library never gets a second one while
+ * there is a first. Everything else only reads [running]: looking at the figures, and telling the library of another network,
+ * may come with the number of a tunnel that is gone by then, which the library knows and says.
+ *
+ * **When Android ends it** (another VPN app, its settings, the service going) the word comes on the main thread, at any time.
+ * It isn't waited for there: the service counts it ([TunnelService.ends]), so from that moment [stats] says that there's
+ * no tunnel, and the taking down gets in line for the lock. If it comes while a tunnel is on its way up, that one is made at
+ * a number that is over, and goes the same way right after.
+ *
+ * **protect** is called by the library on the thread that starts the tunnel or tells of another network. It only asks
+ * Android, and waits for nothing of this.
+ */
+class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge) : LinkEngine {
+    override val types: Set<LinkType> get() = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+
+    /** (When Android's answer is yes, another app that is the VPN stops being it at that moment: only asked when connecting comes next.) */
+    override fun allowed(): Boolean = try { VpnService.prepare(app) == null } catch (_: Exception) { false }
+
+    override suspend fun ask(): Boolean {
+        val question = try { VpnService.prepare(app) } catch (_: Exception) { return false } ?: return true
+        bridge.result(question)
+        return allowed()
+    }
+
+    override suspend fun up(profile: String, options: LinkOptions): Unit = up(TypedProfile(LinkType.WireGuard, profile), options)
+
+    override suspend fun up(profile: TypedProfile, options: LinkOptions): Unit = withContext(Dispatchers.IO) {
+        try {
+            // (the name first: it's asked for through what is up, and that stays when it isn't found. The library too: a
+            // tun that nobody reads would take everything and lead nowhere)
+            val ready = ready(profile, options, app.packageName, ::installed)
+            Native.load()
+            turn.withLock {
+                if (VpnService.prepare(app) != null) throw LinkFailed(LinkFailed.Why.NotAllowed)
+                if (running != null) takeDown(app)
+                try { bringUp(ready) } catch (e: Exception) { TunnelService.go(app); throw e }
+            }
+            Log.i(TunnelService.TAG, "up: ${profile.type.id}")
+        } catch (e: CancellationException) { throw e
+        } catch (e: LinkFailed) { Log.w(TunnelService.TAG, "not up: ${profile.type.id}, ${e.why}"); throw e
+        } catch (e: Exception) { throw other(e) } catch (e: LinkageError) { throw other(e) }
+    }
+
+    /** (the kind of thing it was, and not its words: what they quote may be of the profile) */
+    private fun other(e: Throwable): LinkFailed {
+        Log.w(TunnelService.TAG, "not up: ${e.javaClass.simpleName}")
+        return LinkFailed(LinkFailed.Why.Other, e)
+    }
+
+    private suspend fun bringUp(ready: Ready) {
+        val service = TunnelService.come(app) ?: throw LinkFailed(LinkFailed.Why.Other)
+        val at = service.ends
+        val tun = service.tun(ready.tun) ?: throw LinkFailed(LinkFailed.Why.NotAllowed)
+        // (the library's from here on, and closed by it whatever comes)
+        val handle = Native.start(ready.kind, tun.detachFd(), ready.settings, service)
+        if (handle < 0) { Log.w(TunnelService.TAG, "the tunnel didn't start: $handle"); throw LinkFailed(whyOf(handle)) }
+        running = Up(handle, service, at, io.launch { follow(handle) })
+    }
+
+    /**
+     * Down, and the service gone with it. Android ends the service a moment later, and as it goes it ends whatever
+     * tunnel there is then: one put up meanwhile would be that one.
+     */
+    override suspend fun down(): Unit = withContext(Dispatchers.IO) { turn.withLock { if (running != null) takeDown(app) } }
+
+    override suspend fun stats(): LinkStats? = withContext(Dispatchers.IO) {
+        val up = running?.takeIf { !it.over } ?: return@withContext null
+        val figures = LongArray(3)
+        val code = Native.stats(up.handle, figures)
+        if (code == Native.ENDED) turn.withLock { if (running === up) takeDown(app) }
+        if (code == Native.ENDED || code == Native.NONE) return@withContext null
+        LinkStats(figures[0], figures[1], figures[2], keptOn = says { up.service.isAlwaysOn }, blocks = says { up.service.isLockdownEnabled })
+    }
+
+    /** (Before Android 10 there's nothing to ask: it throws, and that's a no.) */
+    private fun says(what: () -> Boolean): Boolean = try { what() } catch (_: Throwable) { false }
+
+    private fun installed(name: String): Boolean = try { app.packageManager.getApplicationInfo(name, 0); true } catch (_: PackageManager.NameNotFoundException) { false }
+
+    // MARK: another network
+
+    /**
+     * Tells the library when the device is on another network, for as long as the tunnel is up. Android itself sends what
+     * a socket outside the VPN sends over the network that is there now; what is missing without this is the word to the server, which
+     * goes on sending to the old address until something comes from the new one. Changes that come together are one. Where new
+     * sockets couldn't be had there are none at all, so that is tried again without waiting for the next change.
+     */
+    private suspend fun follow(handle: Int) {
+        var told: Map<Network, Boolean>? = null
+        networks().collectLatest { now ->
+            delay(QUIET_MS)
+            // (the first is what it was started on)
+            if (told == null) told = now
+            if (now == told || now.isEmpty()) return@collectLatest
+            while (true) {
+                val code = Native.networkChanged(handle)
+                Log.i(TunnelService.TAG, "another network: $code")
+                if (code == 0) told = now
+                if (code == 0 || code == Native.NONE || code == Native.ENDED) break
+                delay(AGAIN_MS)
+            }
+        }
+    }
+
+    /** The networks under the VPN, and whether each leads to the internet as far as Android knows. */
+    private fun networks(): Flow<Map<Network, Boolean>> = callbackFlow {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val there = mutableMapOf<Network, Boolean>()
+        // (Android calls these one after the other, on a thread of its own)
+        val seen = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) = say { there[n] = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+            override fun onLost(n: Network) = say { there.remove(n) }
+            private fun say(what: () -> Unit) { val was = there.toMap(); what(); if (there != was) trySend(there.toMap()) }
+        }
+        // (a request leaves VPNs out unless it asks for them. Without an answer it goes on as it is: see [follow])
+        val asked = try {
+            cm.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), seen); true
+        } catch (e: RuntimeException) { Log.w(TunnelService.TAG, "the networks: ${e.javaClass.simpleName}"); false }
+        awaitClose { if (asked) cm.unregisterNetworkCallback(seen) }
+    }.conflate()
+
+    /** A tunnel that is up. [at]: what [TunnelService.ends] was when it was made. */
+    private class Up(val handle: Int, val service: TunnelService, val at: Int, val following: Job) {
+        val over: Boolean get() = service.ends != at
+    }
+
+    companion object {
+        private const val QUIET_MS = 1_000L
+        private const val AGAIN_MS = 5_000L
+
+        // (the process has one library and one service, so also one of these, whoever makes this class)
+        private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val turn = Mutex()
+        @Volatile private var running: Up? = null
+
+        /** Under [turn], with something [running]. */
+        private suspend fun takeDown(app: Context) {
+            val up = running ?: return
+            up.following.cancel()
+            // (it waits for a word of another network that is under way)
+            val code = Native.stop(up.handle)
+            running = null
+            Log.i(TunnelService.TAG, "down: $code")
+            TunnelService.go(app)
+        }
+
+        /** The service was told that it's no longer the VPN, or is going: see [TunnelService.ends]. On the main thread. */
+        internal fun over() { io.launch { turn.withLock { running?.takeIf { it.over }?.let { takeDown(it.service.applicationContext) } } } }
+
+        /**
+         * [started] is told when Android starts the VPN service by itself (Always-on VPN): the app has to put its tunnel up
+         * then. To be said as the process starts, since Android may start it for just that.
+         */
+        fun onAlwaysOn(started: () -> Unit) { TunnelService.onAlwaysOn = started }
+    }
+}

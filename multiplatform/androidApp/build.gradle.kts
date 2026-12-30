@@ -18,6 +18,10 @@ val releaseKey = System.getenv("VPNSYNC_ANDROID_KEYSTORE")?.takeIf { it.isNotEmp
 val ownIcon = rootProject.file("local.properties").takeIf { it.exists() }
     ?.let { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("vpnsync.icon") } == "mine"
 
+// The VPN itself, built by androidtunnel/build.sh and not kept in git
+val tunnelLibs = rootProject.file("../androidtunnel/out/jniLibs")
+val tunnelAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
 android {
     namespace = "local.vpnsync.android"
     compileSdk {
@@ -29,6 +33,8 @@ android {
         targetSdk = 36
         versionName = vpnSyncVersion
         versionCode = major * 10_000 + minor * 100 + patch
+        // (what androidtunnel/build.sh builds for)
+        ndk { abiFilters += tunnelAbis }
     }
     signingConfigs {
         if (releaseKey != null) create("release") {
@@ -47,17 +53,31 @@ android {
     }
     // (in the build types' resources, which replace the main ones)
     if (ownIcon) for (type in listOf("debug", "release")) sourceSets.getByName(type).res.directories.add("local-icon/res")
+    sourceSets.getByName("main").jniLibs.directories.add(tunnelLibs.path)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
     packaging {
-        // (WireGuard's library brings its command-line tools along, which are GPL: only libwg-go.so is used. .github/apk-libs.sh checks it)
-        jniLibs.excludes += setOf("**/libwg.so", "**/libwg-quick.so")
+        // (WireGuard's library brings its command-line tools along, which are GPL (.github/apk-libs.sh checks it), and its own
+        // tunnel: ours is androidtunnel/, and two libraries written in Go can't be in one process)
+        jniLibs.excludes += setOf("**/libwg.so", "**/libwg-quick.so", "**/libwg-go.so")
+        // (compressed: with every VPN type in it the library is large, and the APK is what people download)
+        jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module")
     }
 }
+
+// (without it the app would be built all the same, and never connect)
+val tunnelIsBuilt = tasks.register("tunnelIsBuilt") {
+    val libs = tunnelAbis.map { tunnelLibs.resolve("$it/libvpnsync-tunnel.so") }       // (a script's own variable can't go in Gradle's configuration cache)
+    doLast {
+        val missing = libs.filter { !it.isFile }
+        if (missing.isNotEmpty()) throw GradleException("The VPN library isn't built: run androidtunnel/build.sh first (missing: ${missing.joinToString()})")
+    }
+}
+tasks.configureEach { if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn(tunnelIsBuilt) }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 

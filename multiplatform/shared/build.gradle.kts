@@ -67,7 +67,8 @@ kotlin {
                 implementation(libs.androidx.biometric)
                 implementation(libs.androidx.core.ktx)
                 implementation(libs.androidx.activity.compose)
-                // (the VPN of the phone and the TV app: link/WireGuardTunnel.kt. The apps leave its command-line tools out of their APKs)
+                // (only what reads a profile: link/TunSpec.kt. The VPN itself is ours, link/AndroidTunnel.kt with androidtunnel/, and
+                // the apps leave this one's service and its native libraries out)
                 implementation(libs.wireguard.tunnel)
             }
         }

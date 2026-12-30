@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import local.vpnsync.link.AndroidAwayAccess
 import local.vpnsync.link.AndroidNets
+import local.vpnsync.link.AndroidTunnel
 import local.vpnsync.link.Away
 import local.vpnsync.ui.link.AwayRow
 import kotlinx.coroutines.flow.drop
@@ -22,7 +23,6 @@ import local.vpnsync.Strings
 import local.vpnsync.link.AndroidApps
 import local.vpnsync.link.AppChoice
 import local.vpnsync.link.ThisDevice
-import local.vpnsync.link.WireGuardTunnel
 import local.vpnsync.link.startedSince
 import local.vpnsync.model.rateUnit
 import local.vpnsync.platform.AndroidPlatform
@@ -54,7 +54,7 @@ object Phone {
         val choice = AppChoice(p.prefs)
         val apps = AndroidApps(app)
         val settings = { runCatching { app.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; Unit }
-        val tunnel = WireGuardTunnel(app, p.bridge)
+        val tunnel = AndroidTunnel(app, p.bridge)
         // (watching for the Wi-Fi it keeps the app alive as a connection does)
         val d = ThisDevice(p.prefs, p.secrets, tunnel, scope, keepAlive = { LinkService.keep(app, it || awayMade?.enabled == true) }, options = choice::options, io = Dispatchers.IO)
         lateinit var watch: AndroidNets
