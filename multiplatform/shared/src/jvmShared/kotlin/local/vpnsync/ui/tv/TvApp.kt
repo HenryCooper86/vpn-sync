@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -66,12 +67,16 @@ import local.vpnsync.tv.TvNote
 import local.vpnsync.tv.TvServers
 import local.vpnsync.tv.TvUpdate
 import local.vpnsync.ui.BackPress
+import local.vpnsync.ui.ForRemote
+import local.vpnsync.ui.REMOTE_EDGES
+import local.vpnsync.ui.RemoteScroll
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.VPNSyncTheme
 import local.vpnsync.ui.backdrop
 import local.vpnsync.ui.devices.QRImage
 import local.vpnsync.ui.link.typeAbout
 import local.vpnsync.ui.palette
+import local.vpnsync.ui.settings.LicencesContent
 import org.jetbrains.compose.resources.painterResource
 
 /** The app. It's always the dusk look: a TV in the evening is no place for a white screen. */
@@ -87,16 +92,20 @@ fun TvApp(m: TvModel, update: TvUpdate? = null, servers: TvServers? = null) {
             val page = servers?.page
             // (gone or never sent: no button)
             val manage = servers?.takeIf { it.any }?.let { s -> { s.enter() } }
+            // (the licences are in the Settings under Manage Servers; a TV that was sent none has them on its first screen)
+            var licences by remember { mutableStateOf(false) }
+            val about = if (servers != null && !servers.any) ({ licences = true }) else null
             // (what's managed has pages that go to the edges, and leaves the room itself)
             if (adding == null && servers != null && page is TvServers.Page.Manage) TvServerPages(servers, page)
+            else if (adding == null && page == null && licences) TvLicences { licences = false }
             else TvScreen {
                 when {
                     adding != null -> { BackPress { m.stopAdding() }; TvAdd(m, adding) }
                     servers != null && page != null -> TvServerPages(servers, page)
                     gone != null -> { BackPress { removing = null }; TvRemove(gone, { m.remove(gone); removing = null }, { removing = null }) }
                     kind != null -> { BackPress { typing = null }; TvTypes(m, kind) { typing = null } }
-                    m.profiles.isEmpty() -> TvWelcome(m, update, manage)
-                    else -> TvHome(m, update, manage, { typing = it }) { removing = it }
+                    m.profiles.isEmpty() -> TvWelcome(m, update, manage, about)
+                    else -> TvHome(m, update, manage, about, { typing = it }) { removing = it }
                 }
             }
         }
@@ -118,19 +127,20 @@ private fun AppPicture(ring: Color, modifier: Modifier) =
     Image(painterResource(Res.drawable.app_picture), null, modifier.border(4.dp, ring, CircleShape).padding(7.dp).clip(CircleShape).testTag("tv-picture"))
 
 @Composable
-private fun TvWelcome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?) {
+private fun TvWelcome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, licences: (() -> Unit)?) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         AppPicture(palette.accentInk, Modifier.size(112.dp))
         Text(tr("Put this TV on your VPN"), Modifier.padding(top = 20.dp), fontSize = 38.sp, fontWeight = FontWeight.Bold)
         Text(tr("Your phone or computer sends the TV its own profile. Nothing to type here."), Modifier.padding(top = 10.dp, bottom = 28.dp), fontSize = 19.sp, color = palette.secondary)
         TvButton(tr("Add from Phone or Computer"), "plus", { m.add() }, Modifier.focusRequester(first()).testTag("tv-add"), main = true, size = 22)
         if (manage != null) TvButton(tr("Manage Servers"), "server", manage, Modifier.padding(top = 14.dp).testTag("tv-manage"), size = 20)
+        if (licences != null) TvButton(tr("Licences"), "file-text", licences, Modifier.padding(top = 14.dp).testTag("tv-licences"), size = 16)
         if (update?.version != null) TvGroup(null, Modifier.padding(top = 22.dp).width(560.dp)) { TvUpdateRow(update, Modifier) }
     }
 }
 
 @Composable
-private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, types: (TvEntry) -> Unit, remove: (TvEntry) -> Unit) {
+private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, licences: (() -> Unit)?, types: (TvEntry) -> Unit, remove: (TvEntry) -> Unit) {
     val chosen = m.chosen ?: return
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
         // left: how it is, and the one button
@@ -203,7 +213,20 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, types: 
                 TvRow({ m.add() }, Modifier.testTag("tv-add")) { LucideIcon("plus", size = 24.dp); TvName(tr("Add from Phone or Computer")) }
                 if (manage != null) TvRow(manage, Modifier.testTag("tv-manage")) { focused -> LucideIcon("server", size = 24.dp); TvName(tr("Manage Servers")); TvEnd("chevron-right", focused) }
                 if (update != null) TvUpdateRow(update, Modifier)
+                if (licences != null) TvRow(licences, Modifier.testTag("tv-licences")) { focused -> LucideIcon("file-text", size = 24.dp); TvName(tr("Licences")); TvEnd("chevron-right", focused) }
             }
+        }
+    }
+}
+
+/** The licences on a TV that has no settings yet: a page of their own, read with the arrows, left with Back. */
+@Composable
+private fun TvLicences(close: () -> Unit) = ForRemote {
+    BackPress { close() }
+    Box(Modifier.fillMaxSize().padding(REMOTE_EDGES), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+            Text(tr("Licences"), Modifier.padding(start = 12.dp, bottom = 8.dp), fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+            RemoteScroll(true, Modifier.weight(1f).fillMaxWidth().testTag("tv-licences-page")) { LicencesContent() }
         }
     }
 }

@@ -183,13 +183,23 @@ internal fun SettingsContent(store: Store) {
                 SettingsRow(tr("Privacy"), icon = "shield-check", onClick = { store.platform.openUrl(websiteUrl("privacy/")) }, trailing = {
                     LucideIcon("external-link", size = 16.dp, tint = MaterialTheme.colorScheme.outline)
                 })
+                if (store.platform.os == "android") {
+                    RowDivider()
+                    LicencesRow(sheets)
+                }
             }
+            // (the TV has no Privacy row: there's no browser to open it in)
+            if (tv) Section { LicencesRow(sheets) }
             if (AppInfo.version.isNotEmpty()) Section {
                 SettingsRow(tr("Version"), icon = "info.circle", trailing = { Text(AppInfo.version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
             }
         }
     }
 }
+
+/** The licences of what's inside the Android apps' VPN connection (the desktop apps don't have it). */
+@Composable
+private fun LicencesRow(sheets: Sheets) = SettingsRow(tr("Licences"), icon = "file-text", onClick = { openLicences(sheets) })
 
 @Composable
 private fun ServersSection(store: Store, sheets: Sheets) {

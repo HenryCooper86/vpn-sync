@@ -145,8 +145,23 @@ val serverTools = tasks.register<Tar>("serverTools") {
     archiveFileName.set(serverToolsFile.name)
 }
 
+// The licences of what is built into the Android apps' VPN library (androidtunnel/LICENSES.txt), as files/licences.txt
+// among the app's resources, for Settings → Licences (made at build time, not kept in git).
+val licencesSource = rootProject.file("../androidtunnel/LICENSES.txt")
+val licencesFile = file("src/commonMain/composeResources/files/licences.txt")
+val licencesText = tasks.register("licencesText") {
+    val src = licencesSource
+    val out = licencesFile
+    inputs.file(src)
+    outputs.file(out)
+    doLast {
+        out.parentFile.mkdirs()
+        src.copyTo(out, overwrite = true)
+    }
+}
+
 compose.resources { packageOfResClass = "local.vpnsync.resources" }
-tasks.configureEach { if (name != "zhStrings" && name != "serverTools" && ("Resource" in name || "resource" in name)) dependsOn(zhStrings, serverTools) }
+tasks.configureEach { if (name != "zhStrings" && name != "serverTools" && name != "licencesText" && ("Resource" in name || "resource" in name)) dependsOn(zhStrings, serverTools, licencesText) }
 
 // The TV's tests press key after key through whole pages. Linux draws each step without a graphics chip there, and the
 // longest take more than the minute a test has otherwise (runComposeUiTest's own testTimeout can't make it longer).
