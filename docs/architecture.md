@@ -407,7 +407,7 @@ and `real` run again on their own:
 | `linux` | Ubuntu | The command (`tests/test_cli.py`, with stand-ins for ssh, the cloud and the Keychain) and the Linux install |
 | `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, a build with the oldest supported Xcode, the Go helper for Reach Home, and the release signing script |
 | `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
-| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app |
+| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app; the Go tests of the Android apps' VPN (`androidtunnel/`) and its library; no APK has a native library that isn't on the list, or another VPN service than the app's |
 | `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`); the `.msi` carries the part that connects, byte for byte as built |
 | `wintunnel` | Windows | What connects the Windows app's computer, for pull requests that change it and with its box ticked: built, installed for a standard account, connected to a server on the same machine, the block, a second account, removed, the app deleted; each defence is taken out of a copy, and a test has to fail; then the app's side drives the same program |
 | `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |

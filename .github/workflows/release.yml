@@ -166,6 +166,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Android 37.2's platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      # The apps' VPN (androidtunnel/), from source in this run and with no cache of Go's or of its own: what is signed
+      # comes from here. Before the release key is there. (A release from before it has no such folder.)
+      - uses: actions/setup-go@v5
+        if: hashFiles('androidtunnel/go.mod') != ''
+        with: { go-version-file: androidtunnel/go.mod, cache: false }
+      - name: The VPN library, tested and then built
+        if: hashFiles('androidtunnel/go.mod') != ''
+        run: |
+          ndk=$(sed -n 's/^NDK=//p' androidtunnel/build.sh)
+          grep -qsx "Pkg.Revision = $ndk" "$ANDROID_HOME/ndk/$ndk/source.properties" \
+            || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+          (cd androidtunnel && go vet ./... && go test ./...)
+          androidtunnel/build.sh
       - name: The release key
         env:
           KEY: ${{ secrets.VPNSYNC_ANDROID_KEYSTORE_BASE64 }}

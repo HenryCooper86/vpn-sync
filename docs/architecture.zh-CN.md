@@ -266,7 +266,7 @@ flowchart LR
 | `linux` | Ubuntu | 命令（`tests/test_cli.py`，用替身代替 ssh、云和钥匙串）以及 Linux 安装 |
 | `mac` | macOS | 再测一遍命令、共享的 Swift、iPhone 应用的逻辑、为 Apple 芯片和 Intel 构建的 Mac 应用、为模拟器构建的 iPhone 应用、用最旧的受支持 Xcode 构建、“访问家里”的 Go 辅助程序，以及发布签名脚本 |
 | `mac-controls (1)`–`(4)` | macOS | 在虚构的服务器上逐个按下 Mac 应用自己的按钮（`tests/app-buttons.txt`）：每个按钮必须恰好运行它那一行写明的命令，菜单也必须一样 |
-| `multiplatform` | Ubuntu | Kotlin 测试、Android 应用、电视应用和桌面应用 |
+| `multiplatform` | Ubuntu | Kotlin 测试、Android 应用、电视应用和桌面应用；安卓应用里 VPN（`androidtunnel/`）的 Go 测试和它的库；每个 APK 里没有清单以外的原生库，也没有应用自己以外的 VPN 服务 |
 | `desktop` | Ubuntu, Windows | 打包、安装并启动桌面应用（`.msi`、`.deb`、`.rpm`、`.tar.gz`）；`.msi` 带有负责连接的组件，与构建出来的逐字节一致 |
 | `wintunnel` | Windows | 让 Windows 应用所在电脑连接 VPN 的部分，在改动它的拉取请求上以及勾选了它时运行：构建、为普通账户安装、连接同一台机器上的服务器、阻止、第二个账户、移除、删掉应用；把每一道防护从一份副本里拿掉，必须有测试因此失败；然后由应用这一侧驱动同一个程序 |
 | `real` | Ubuntu | 每周或按需运行：在 Debian、Ubuntu、AlmaLinux、Rocky、Fedora 和 CentOS Stream 上真实安装，真实的 Reality、AmneziaWG、AdGuard 和证书 |
