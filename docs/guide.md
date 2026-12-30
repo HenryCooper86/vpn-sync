@@ -361,9 +361,11 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   IP, from [DuckDNS](https://www.duckdns.org), a domain of your own on Cloudflare, or a name of your own at any DNS
   provider (below). With DuckDNS or Cloudflare the server moves the name to its new IP at boot and every 15
   minutes, so after an IP change devices keep working with the profiles they have and nothing needs rewriting.
-  Turning either of these on, the server first points the name at itself and waits until this server's resolver and
-  a public one both say so; only then does every profile, link, setup page and subscription address get the name,
-  all of them or none. Devices keep working with the profiles they have until the IP changes, and each needs its
+  Turning either of these on, the server first points the name at itself and waits until a public resolver and
+  this server's own both say so; only then does every profile, link, setup page and subscription address get the
+  name, all of them or none. (The server's own resolver is asked second. When it says nothing at all, as one does
+  that still remembers that the name didn't exist, and the public ones give the server's IP and no other address,
+  the server goes by the public ones and says so.) Devices keep working with the profiles they have until the IP changes, and each needs its
   new profile once. **Off** puts the IP back everywhere (each device again needs its profile once) and leaves the
   name where it points. The token stays on the server, readable by root only. If moving the name fails, the server
   tries again every 15 minutes and alerts you once. On some networks in China duckdns.org names don't always
@@ -371,8 +373,10 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   - **A name of your own** (**Your own name** in the apps; `vpn-sync ddns <server> own vpn.example.com`): a name
     you keep pointed at the server yourself, at any DNS provider (Lightsail's DNS, Route 53, your registrar,
     anything). There is no token, and the server asks nothing of any DNS provider. First give the name an A record
-    for the server's IP: turning it on works only once the name leads to the server, for the server's own resolver
-    and for a public one. It waits up to 3 minutes; else nothing changes, and it says which record to add. After
+    for the server's IP: turning it on works only once the name leads to the server, for a public resolver and for
+    the server's own (as above). It waits up to 3 minutes; else nothing changes, and it says which record to add.
+    Add the record before you turn it on: a resolver that was asked about a name before its record existed can
+    remember "no such name" for up to half an hour. After
     that everything gets the name as above, subscriptions get a Let's Encrypt certificate for it, and each device
     needs its new profile once. The difference is that the server never moves the name. At boot and every 15
     minutes it only looks it up. When the name stops leading to the server (the IP changed, or the record was
@@ -1525,9 +1529,9 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   with a heartbeat fetches the address you gave it every 5 minutes.
   With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and once
   a day, and when you turn it on it asks public DNS resolvers (Cloudflare's and Google's, over HTTPS) whether the
-  name leads to it. With a name of your own, no DNS provider is contacted: the server looks the name up with its
-  own resolver, and asks the public ones only when you turn it on and when its own resolver gives no
-  answer. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org, then
+  name leads to it; later it asks them only when its own resolver gives no answer for the name. With a name of
+  your own, no DNS provider is contacted: the server looks the name up with its own resolver, and asks the public
+  ones only when you turn it on and when its own resolver gives no answer. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org, then
   ipv6.icanhazip.com) for its IPv6 address. With Encrypted DNS on, the server sends the site names its devices look
   up to the service you chose (Quad9, Cloudflare, Mullvad or AliDNS). **Am I Protected?** asks public services
   which address they see, only when you open it: 1.1.1.1 and checkip.amazonaws.com, and for IPv6 Cloudflare and

@@ -4294,9 +4294,9 @@ class Other(CLI_):
         self.assertIn("tokyo can't do this yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
         self.assertFalse(any("vpn-ddns set" in l for l in self.log("ssh")))
         # refused: the server's reason is on the last line, where the Mac app reads it
-        self.ssh([["vpn-ddns set", 70, "vpn-ddns: vpn.example.com doesn't lead to 203.0.113.1 yet (this server's resolver says nothing, public ones nothing); nothing was changed: give it an A record for 203.0.113.1 where you keep your DNS, and try again\n"]])
+        self.ssh([["vpn-ddns set", 70, "vpn-ddns: vpn.example.com doesn't lead to 203.0.113.1 yet (public resolvers say nothing); nothing was changed: give it an A record for 203.0.113.1 where you keep your DNS, and try again (one you have just added can take up to half an hour to be seen)\n"]])
         rc, out = self.run_cli("ddns", "tokyo", "own", "vpn.example.com"); self.assertNotEqual(rc, 0)
-        self.assertTrue(out.rstrip().endswith("dynamic DNS on tokyo is as it was: vpn.example.com doesn't lead to 203.0.113.1 yet (this server's resolver says nothing, public ones nothing); nothing was changed: give it an A record for 203.0.113.1 where you keep your DNS, and try again"), out)
+        self.assertTrue(out.rstrip().endswith("dynamic DNS on tokyo is as it was: vpn.example.com doesn't lead to 203.0.113.1 yet (public resolvers say nothing); nothing was changed: give it an A record for 203.0.113.1 where you keep your DNS, and try again (one you have just added can take up to half an hour to be seen)"), out)
         self.ssh([["vpn-ddns status", 0, on % ("203.0.113.9", "it leads to 203.0.113.9, not to this server's IP 203.0.113.1")]])
         rc, out = self.run_cli("ddns", "tokyo", "status"); self.assertEqual(rc, 0, out)
         self.assertIn("  ! vpn.example.com leads to 203.0.113.9, not the server's IP 203.0.113.1: change its record where you keep your DNS (nothing here moves a name of your own)\n", out)

@@ -20,9 +20,10 @@
 # Exit codes: 0 ok, 64 usage, 65 refused (name or token), 69 no answer, 70 the name doesn't lead here (yet),
 # 75 busy, 1 something else. Nothing has changed when it fails.
 #
-# set first points the name at this server, and waits until it leads here for this server's resolver and a
-# public one. Only then do profiles, links, setup pages and subscriptions get it: all of them or none (a copy
-# is kept, and put back when anything fails). Devices keep working with the profiles they have until the IP
+# set first points the name at this server, and waits until it leads here for a public resolver and for this
+# server's own (asked second, and passed over when it says nothing at all: see wait_here). Only then do profiles,
+# links, setup pages and subscriptions get it: all of them or none (a copy is kept, and put back when anything
+# fails). Devices keep working with the profiles they have until the IP
 # changes; they need the new ones once. The token is read from stdin, and is in no argument, log or output.
 # set own skips the first step: the name is its owner's to point here, and stdin isn't read.
 set -euo pipefail
@@ -128,10 +129,6 @@ cf_push() { # cf_push A|AAAA ADDRESS: the name's record of that type to ADDRESS 
 }
 
 # ---- a name of its owner's own: nothing is asked of a provider
-# own_leads NAME: where it leads for this server's resolver, or for the public ones when that one says nothing (status and
-# update go by the same answer, so the apps never show a name as wrong that the server took for right)
-# (an address of this server's own loopback is its /etc/hosts speaking, as for a server named like the name: no answer)
-own_leads() { local l; l=$(leads "$1" | grep -v '^127\.' || true); [[ -n "$l" ]] || l=$(public_leads "$1"); [[ -z "$l" ]] || printf '%s\n' "$l"; }
 OWN_HOW="change its record where you keep your DNS"
 
 # ---- where the name leads
@@ -147,10 +144,38 @@ for a in (d.get("Answer") or []) if isinstance(d, dict) else []:
     if isinstance(a, dict) and a.get("type") == 1 and re.fullmatch(r"[0-9.]{7,15}", str(a.get("data"))): print(a["data"])' || true
 	done | sort -u
 }
-wait_here() { # wait_here NAME IP: until the name leads to IP for this server and a public resolver, WAIT seconds at most
-	local end=$(( $(date +%s) + WAIT )) said=""
+# seen NAME: where it leads for this server's resolver, or for the public ones when that one says nothing (it may
+# remember for a while that the name didn't exist). Status and update go by the same answer as turning it on did,
+# so the apps never show a name as wrong that the server took for right.
+# (an address of this server's own loopback is its /etc/hosts speaking, as for a server named like the name: no answer)
+seen() { local l; l=$(leads "$1" | grep -v '^127\.' || true); [[ -n "$l" ]] || l=$(public_leads "$1"); [[ -z "$l" ]] || printf '%s\n' "$l"; }
+# A resolver remembers "no such name" for as long as the name's zone says: half an hour at Cloudflare, longer than
+# the wait. This server's own is therefore asked only once a public one has the name, so that it isn't asked in the
+# seconds before a new record is there. When it says nothing all the same (someone asked it earlier), what it
+# remembers is dropped once where that can be done (systemd-resolved), and when it still says nothing on the third
+# look, or when the wait ends, the public ones are gone by: all they say has to be IP then. Another address from
+# this server's resolver is never passed over.
+forget() { ! command -v resolvectl >/dev/null 2>&1 || resolvectl flush-caches >/dev/null 2>&1 || true; }
+# what wait_here heard: PUBLIC from the public resolvers (the last time they said anything), HERE from this server's
+# own (empty while it wasn't asked), BY_PUBLIC=1 when it went by the public ones alone
+HERE="" PUBLIC="" BY_PUBLIC=""
+wait_here() { # wait_here NAME IP: until the name leads to IP for a public resolver and for this server, WAIT seconds at most
+	local end=$(( $(date +%s) + WAIT )) said="" nothing=0 forgot="" p
 	while :; do
-		if has_line "$2" "$(leads "$1")" && has_line "$2" "$(public_leads "$1")"; then return 0; fi
+		p=$(public_leads "$1"); HERE=""
+		[[ -z "$p" ]] || PUBLIC=$p
+		if has_line "$2" "$p"; then
+			HERE=$(leads "$1")
+			if [[ -z "$HERE" && -z "$forgot" ]]; then forgot=1; forget; HERE=$(leads "$1"); fi
+			if has_line "$2" "$HERE"; then return 0; fi
+			if [[ -z "$HERE" && "$p" == "$2" ]]; then
+				nothing=$((nothing + 1))
+				if (( nothing >= 3 || $(date +%s) >= end )); then
+					echo "this server's resolver doesn't have $1 yet (it can remember for a while that a name didn't exist): going by the public ones, which say $2"
+					BY_PUBLIC=1; return 0
+				fi
+			else nothing=0; fi
+		fi
 		(( $(date +%s) < end )) || return 1
 		[[ -n "$said" ]] || { echo "waiting for $1 to lead to $2 (up to $(( (WAIT + 59) / 60 )) minutes)"; said=1; }
 		sleep "$(( WAIT < 10 ? 1 : 10 ))"
@@ -226,7 +251,7 @@ case "${1:-status}" in
 status)
 	name=$(ddns_name)
 	if [[ -z "$name" ]]; then printf 'DDNS\toff\n'; exit 0; fi
-	if [[ "$(conf_get provider)" == own ]]; then to=$(own_leads "$name" | paste -sd, -); else to=$(leads "$name" | paste -sd, -); fi
+	to=$(seen "$name" | paste -sd, -)
 	err=$(state_get error)
 	printf 'DDNS\ton\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(conf_get provider)" "$name" "$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || echo -)" \
 		"${to:--}" "$(state_get at | tr -cd 0-9 | sed 's/^$/0/')" "${err:--}" ;;
@@ -260,13 +285,21 @@ set)
 			echo "$(title) points $name at $ip6 too (IPv6)"
 		fi
 	fi
+	# (a provider needs a moment to serve a new record, and a resolver asked before that remembers "no such name")
+	[[ "$provider" == own ]] || (( WAIT < 10 )) || sleep 5
 	if ! wait_here "$name" "$ip"; then
-		l=$(leads "$name" | paste -sd, -) p=$(public_leads "$name" | paste -sd, -)
+		l=$(paste -sd, - <<< "$HERE") p=$(paste -sd, - <<< "$PUBLIC")
+		if has_line "$ip" "$PUBLIC"; then
+			# the record is there: it is this server that doesn't see it
+			how="try again in a few minutes"
+			# (a server named like the name often has it in /etc/hosts, at a loopback address)
+			[[ ! "$l" =~ (^|,)127\. ]] || how="this server's /etc/hosts gives the name that address: take that line out, and try again"
+			die "$name doesn't lead to $ip for this server yet (its resolver says ${l:-nothing}, public ones $p); nothing was changed: $how" 70
+		fi
 		how="try again in a few minutes"
-		[[ "$provider" != own ]] || how="give it an A record for $ip where you keep your DNS, and try again"
-		# (a server named like the name often has it in /etc/hosts, at a loopback address)
-		[[ "$provider" != own || ! "$l" =~ (^|,)127\. ]] || how="this server's /etc/hosts gives the name that address: take that line out, and try again"
-		die "$name doesn't lead to $ip yet (this server's resolver says ${l:-nothing}, public ones ${p:-nothing}); nothing was changed: $how" 70
+		# (a public resolver that was asked before the record was there can remember that for up to half an hour)
+		[[ "$provider" != own ]] || how="give it an A record for $ip where you keep your DNS, and try again (one you have just added can take up to half an hour to be seen)"
+		die "$name doesn't lead to $ip yet (public resolvers say ${p:-nothing}); nothing was changed: $how" 70
 	fi
 	echo "$name leads here"
 	# drop ddns lock before taking vpn-sync.lock, then re-take ddns lock (order: vpn-sync.lock -> vpn-ddns.lock)
@@ -280,8 +313,11 @@ set)
 	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
 	if [[ "$provider" == own ]]; then
 		echo "$name is yours to keep pointed at this server: nothing here moves it. When the IP changes, $OWN_HOW (an IP that is static never changes)"
-		[[ -z "$ip6" ]] || has_line "$ip6" "$(getent ahostsv6 "$name" 2>/dev/null | awk '{print tolower($1)}' | sort -u)" \
-			|| echo "IPv6 is on: give $name an AAAA record for $ip6 too; until then devices reach it over IPv4"
+		# (a resolver that remembers "no such name" says nothing about its IPv6 record either)
+		if [[ -n "$ip6" && -n "$BY_PUBLIC" ]]; then echo "IPv6 is on: $name needs an AAAA record for $ip6 too (this server can't see yet whether it has one); without it devices reach it over IPv4"
+		elif [[ -n "$ip6" ]] && ! has_line "$ip6" "$(getent ahostsv6 "$name" 2>/dev/null | awk '{print tolower($1)}' | sort -u)"; then
+			echo "IPv6 is on: give $name an AAAA record for $ip6 too; until then devices reach it over IPv4"
+		fi
 	fi
 	after "$ip"
 	exec 8>&-
@@ -299,7 +335,7 @@ update)
 	[[ "$at" =~ ^[0-9]+$ ]] || at=0
 	if [[ "$provider" == own ]]; then
 		# only looked up: said once when it stops leading here (the alerts tell its owner), and when it does again
-		l=$(own_leads "$name")
+		l=$(seen "$name")
 		if has_line "$ip" "$l"; then
 			if [[ "$last" != "$ip" || -n "$err" ]]; then
 				state_put "$ip" "$(date +%s)" "" "" "$ip6"
@@ -317,7 +353,7 @@ update)
 		exit 1
 	fi
 	# (also when the name leads elsewhere: someone changed it)
-	if [[ "$last" == "$ip" && "$last6" == "$ip6" && -z "$err" ]] && (( $(date +%s) - at < 86400 )) && has_line "$ip" "$(leads "$name")"; then exit 0; fi
+	if [[ "$last" == "$ip" && "$last6" == "$ip6" && -z "$err" ]] && (( $(date +%s) - at < 86400 )) && has_line "$ip" "$(seen "$name")"; then exit 0; fi
 	rc=0; why=$(push "$ip") || rc=$?
 	# the IPv6 record when it moved or went, and with the other once a day
 	if [[ $rc -eq 0 ]] && [[ "$last6" != "$ip6" || -n "$ip6" ]]; then why=$(push6 "$ip" "$ip6") || rc=$?; fi

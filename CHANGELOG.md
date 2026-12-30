@@ -1,5 +1,20 @@
 # Release notes
 
+## Unreleased
+
+- **Fixed: turning dynamic DNS on failed for a name whose record was new.** The server asked its own resolver
+  about the name in the second after making the record (or, with a name of your own, before you had added it),
+  and that resolver then remembered "no such name" for as long as the zone says: half an hour at Cloudflare, while
+  the server waits 3 minutes. The message asked for a record that was already there. Now the server gives the
+  provider a few seconds, asks the public resolvers first, and asks its own only once one of them gives the
+  server's IP. When its own still says nothing, it drops what that one remembers where it can, and otherwise goes
+  by the public ones when the server's IP is all they give, and says so. The messages now say which resolver
+  doesn't have the name. For DuckDNS, Cloudflare and a name of your own; in the server tools.
+- Still so: with a name of your own, add its record before you turn dynamic DNS on. A public resolver that was
+  asked before the record existed can remember "no such name" for up to half an hour too, and the message now
+  says that. For up to half an hour after the server went by the public resolvers, its IPv6 check can say that
+  the name doesn't lead to it over IPv6 yet.
+
 ## 1.24.0 (30 December 2026)
 
 - **Dynamic DNS with a name of your own**: a third choice beside DuckDNS and Cloudflare, for a host name you keep
