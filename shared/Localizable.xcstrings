@@ -6002,6 +6002,58 @@
         }
       }
     },
+    "This version of VPN Sync can't read which type was chosen for %@. To connect to it, choose it under Connect through, then a type under Connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 VPN Sync 无法读取为 %@ 选择的连接方式。要连接它，请先在“连接到”中选中它，再在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
+    "This TV was set to %@ for %@, which isn't there any more. To connect to it, choose it under Connect through, then a type under Connect with.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV was set to %1$@ for %2$@, which isn't there any more. To connect to it, choose it under Connect through, then a type under Connect with."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视原本用 %1$@ 连接 %2$@，但这种方式已经没有了。要连接它，请先在“连接到”中选中它，再在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
+    "This version of VPN Sync can't read which type was chosen for %@. The TV is not connected now. Choose a type under Connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 VPN Sync 无法读取为 %@ 选择的连接方式。电视现在未连接。请在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
+    "This TV was set to %@ for %@, which isn't there any more. The TV is not connected now. Choose a type under Connect with.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV was set to %1$@ for %2$@, which isn't there any more. The TV is not connected now. Choose a type under Connect with."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视原本用 %1$@ 连接 %2$@，但这种方式已经没有了。电视现在未连接。请在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
     "This version of VPN Sync can't read which type was chosen for %@. Choose one to connect.": {
       "localizations": {
         "zh-Hans": {

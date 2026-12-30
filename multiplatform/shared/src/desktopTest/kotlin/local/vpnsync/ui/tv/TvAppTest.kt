@@ -160,6 +160,38 @@ class TvAppTest {
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == CONF }
     }
 
+    private fun ComposeUiTest.send(m: TvModel, p: TvProfile) {
+        runOnIdle { m.add() }; waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Waiting }
+        val at = (m.adding as TvModel.Adding.Waiting).at
+        assertEquals(TvSender.Result.Sent, runBlocking(Dispatchers.IO) { TvSender.send(at, p, type = local.vpnsync.link.ProfileCheck.typeOf(p.conf)!!) })
+        waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Got }; waitForIdle()
+    }
+
+    /** New keys drop the type the TV was using: the screen for the profile that brought them doesn't call the TV ready. */
+    @Test fun aTypeThatWentWithTheProfileIsSaidWhereItArrives() = runDesktopComposeUiTest(960, 540) {
+        val m = both()
+        m.keep(TvProfile("Tokyo", "tv", CONF)); m.keep(TvProfile("Tokyo", "tv", awgProfile())); m.useType(m.profiles[0], LinkType.AmneziaWG)
+        setContent { Remote { TvApp(m) } }
+        focus("tv-press"); press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Connected }
+        send(m, TvProfile("Tokyo", "tv", CONF.replace("PrivateKey = ${local.vpnsync.tv.KEY}", "PrivateKey = ${local.vpnsync.link.PRIVATE}")))
+        waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Off }; waitForIdle()
+        onNodeWithText("This TV was set to AmneziaWG for Tokyo, which isn't there any more. The TV is not connected now. Choose a type under Connect with.").assertExists()
+        onNodeWithText("Ready to connect", substring = true).assertDoesNotExist(); onNodeWithTag("tv-connect-now").assertDoesNotExist()
+        keep("tv-got-type-gone")
+        focus("tv-done"); press(Key.DirectionCenter); focus("tv-press"); onNodeWithTag("tv-type").assertExists()
+    }
+
+    @Test fun aChoiceThatCannotBeReadIsSaidWhereAProfileArrives() = runDesktopComposeUiTest(960, 540) {
+        val prefs = MemoryPrefs(); val secrets = MemorySecrets()
+        both(prefs, secrets).keep(TvProfile("Tokyo", "tv", CONF))
+        prefs.setString("tv.types", "not json")
+        val m = both(prefs, secrets)
+        setContent { Remote { TvApp(m) } }
+        focus("tv-press"); send(m, TvProfile("Tokyo", "tv", CONF))
+        onNodeWithText("This version of VPN Sync can't read which type was chosen for Tokyo. The TV is not connected now. Choose a type under Connect with.").assertExists()
+        onNodeWithTag("tv-connect-now").assertDoesNotExist(); focus("tv-done")
+    }
+
     @Test fun aNewVersionIsOneMoreRow() = runDesktopComposeUiTest(960, 540) {
         val dir = java.nio.file.Files.createTempDirectory("tvupdate").toFile()
         val way = local.vpnsync.store.FakeInstall("android-tv").apply { readyAnswer = "Allow VPN Sync to install apps, then press Update again." }
