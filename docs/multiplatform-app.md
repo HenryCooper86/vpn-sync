@@ -60,16 +60,29 @@ has its notification while it's on).
 
 ## Connecting this phone
 
-A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches
-that device's WireGuard profile over SSH and connects with WireGuard's own library (`androidMain/link/WireGuardTunnel.kt`,
-also the TV's). The model is shared and tested without a phone (`link/`): what is wanted against what is up
-(`LinkModel.kt`), this device's profiles (`ThisDevice.kt`), the apps (`AppChoice.kt`, `LinkProfile.kt`) and trusted Wi-Fi
-(`Away.kt`). It lives outside the activity and the app lock: a foreground service (`androidApp/LinkService.kt`), a
-receiver for the phone's start, a quick-settings tile, and Android's Always-on VPN (`VpnSyncApp.kt`). The block is
-Android's **Block connections without VPN**; the app only opens the settings and says what it finds. Android exempts the VPN
-app itself from the block, so the port checks still get out. While the tunnel is up the app's own SSH goes through it;
-**Get Its Profile Again** takes the tunnel down first, so it reaches a server that no longer answers the phone, with the
-block on too.
+A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches that device's
+profiles over SSH and connects with WireGuard or AmneziaWG (`androidMain/link/AndroidTunnel.kt`, also the TV's).
+The model is shared and tested without a phone (`link/`): what is wanted against what is up (`LinkModel.kt`), this
+device's profiles (`ThisDevice.kt`), the apps (`AppChoice.kt`, `LinkProfile.kt`) and trusted Wi-Fi (`Away.kt`). It
+lives outside the activity and the app lock: a foreground service (`androidApp/LinkService.kt`), a receiver for the
+phone's start, a quick-settings tile, and Android's Always-on VPN (`VpnSyncApp.kt`). The block is Android's
+**Block connections without VPN**; the app only opens the settings and says what it finds. Android exempts the VPN
+app itself from the block, so the port checks still get out. While the tunnel is up the app's own SSH goes through
+it; **Get Its Profile Again** takes the tunnel down first, so it reaches a server that no longer answers the phone,
+with the block on too.
+
+**What runs the tunnel.** One library of the app's own, `libvpnsync-tunnel.so`
+([androidtunnel/](../androidtunnel/README.md): Go, with WireGuard's own code and AmneziaWG's), and one `VpnService`
+of its own, `TunnelService` (`shared/`, `androidMain/link/`), for every type. WireGuard's Android library is still
+there, only to read profiles: its service is taken out of the manifest and its native libraries are left out of the
+APK. The libraries are compressed in the APK. They are built for arm64-v8a, armeabi-v7a and x86_64, not 32-bit x86.
+
+**Types** (`link/LinkType.kt`). **Connect with** (`ui/link/TypeRow.kt`) chooses among what the device has on the
+server. A WireGuard profile is kept as the secret `this.<server>`, any other as `this/<type>/<server>` (the TV:
+`tv.<server>/<device>` and `tv/<type>/<server>/<device>`); the setting `this.types` (`tv.types`) holds which types
+there are and which is chosen, and nothing when it's WireGuard alone. A chosen type that the server no longer has
+is never swapped for another. A type other than WireGuard goes straight to its server, not through another one
+first. The Linux and Windows engines have WireGuard only, so their apps show no choice.
 
 Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
 precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type
@@ -329,6 +342,8 @@ servers, ported, with no network: for pictures and for the UI tests.
   `.tar.gz` of the app folder (x64, arm64). The `.msi` also carries what connects the computer, for x64 and ARM64
   ([Connecting this computer](#windows)).
 
+The Android and TV apps need the VPN library built first: `androidtunnel/build.sh` (Go and Android's NDK).
+
 ## Tests
 
 - Unit tests (JVM) for every parser and model, on the same fixtures as the Swift tests (`tests/parity/`, and the
@@ -346,6 +361,8 @@ servers, ported, with no network: for pictures and for the UI tests.
   the driver and both licence files, byte for byte as built (`.github/msi-tunnel.sh`). None of this has run on a real PC, on
   Windows 10 or 11, or on ARM, and a restart is only imitated.
 - A UI test on the desktop in demo mode that opens every screen.
+- The Android VPN library: `go test` in `androidtunnel/`; `tests/server/test_amneziawg.sh` connects its code to a
+  real AmneziaWG server in containers. On an Android device it has only been tried by hand, on emulators.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
 

@@ -45,7 +45,7 @@ the install you have, or makes a new one, and puts every server and device in on
 | **Blocked networks** | Finds out which VPN your network blocks and which one still works. Adds VLESS + Reality, AmneziaWG, Hysteria2, Shadowsocks 2022 or TUIC. |
 | **Server care** | Load, alerts, updates, encrypted backups, add-ons such as AdGuard Home and Pocket ID (sign-in with passkeys), privacy switches and a security audit. Reach Home: folders, a printer or a camera at home, through the VPN. |
 | **Cloud servers** | Create, start, stop, snapshot and delete on AWS Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud, with the data allowance watched. |
-| **Every platform** | Mac, iPhone and iPad, Android, Windows and Linux manage the same servers over SSH, each without the others. On Android, Windows and Linux the app also connects the phone or computer itself, with WireGuard. Shortcuts and Siri on the iPhone. |
+| **Every platform** | Mac, iPhone and iPad, Android, Windows and Linux manage the same servers over SSH, each without the others. On Android, Windows and Linux the app also connects the phone or computer itself, with WireGuard (on Android also AmneziaWG). Shortcuts and Siri on the iPhone. |
 | **Android TV** | Connects the TV itself, with one button. Your phone or computer sends it the profile. With a PIN it manages your servers too. [How](docs/guide.md#send-to-tv) |
 | **Terminal** | The `vpn-sync` command: menus (`vpn-sync tui`), `--json` for scripts, and a small page in your browser (`vpn-sync web`). |
 
@@ -415,7 +415,8 @@ The `vpn-sync` command does what the Mac app does: typed, in scripts, from menus
 ## Connecting devices
 
 VPN Sync runs the servers; each device connects with a free app made for that kind of VPN. An Android phone or a Windows or Linux
-computer with VPN Sync on it needs no other app for WireGuard: [**Use the VPN on This Phone**](docs/guide.md#the-vpn-on-your-android-phone),
+computer with VPN Sync on it needs no other app for WireGuard, and an Android phone needs none for AmneziaWG either:
+[**Use the VPN on This Phone**](docs/guide.md#the-vpn-on-your-android-phone),
 and **Use the VPN on This Computer** ([Windows](docs/guide.md#the-vpn-on-your-windows-computer),
 [Linux](docs/guide.md#the-vpn-on-your-linux-computer)). The Mac and iPhone apps
 [can't connect their own device yet](docs/guide.md#the-vpn-on-your-mac-and-iphone). Send any device a
@@ -426,7 +427,7 @@ for the system it's opened on.
 |---|---|---|---|---|
 | **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | VPN Sync itself, or WireGuard | WireGuard | VPN Sync itself, or WireGuard |
 | **Subscription** (Reality, Hysteria2, Shadowsocks, TUIC) | Streisand, V2Box, Shadowrocket | [Hiddify](https://hiddify.com), V2Box | Hiddify, Streisand, V2Box | Hiddify |
-| **AmneziaWG** | [AmneziaWG](https://amnezia.org) | AmneziaWG | AmneziaWG | AmneziaVPN |
+| **AmneziaWG** | [AmneziaWG](https://amnezia.org) | VPN Sync itself, or AmneziaWG | AmneziaWG | AmneziaVPN |
 | **OpenVPN** | [OpenVPN Connect](https://openvpn.net/client/) | OpenVPN Connect | OpenVPN Connect | OpenVPN Connect, `openvpn` on Linux |
 
 Which to use, TVs, and mainland China's App Store: [the apps page](https://vpnsync.bionicloud.net/apps/).

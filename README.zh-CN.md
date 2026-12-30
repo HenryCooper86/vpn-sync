@@ -43,7 +43,7 @@
 | **被封锁的网络** | 查出你的网络封锁了哪种 VPN、哪种仍然可用。可添加 VLESS + Reality、AmneziaWG、Hysteria2、Shadowsocks 2022 或 TUIC。 |
 | **服务器维护** | 负载、提醒、更新、加密备份、AdGuard Home 和 Pocket ID（用通行密钥登录）等附加组件、隐私开关和安全审计。访问家里：通过 VPN 打开家里的文件夹、打印机或摄像头。 |
 | **云服务器** | 在 AWS Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云和华为云上创建、启动、停止、做快照和删除服务器，并留意流量额度。 |
-| **所有平台** | Mac、iPhone 和 iPad、Android、Windows 和 Linux 通过 SSH 管理同样的服务器，互不依赖。在 Android、Windows 和 Linux 上，应用还能用 WireGuard 让手机或电脑自己连接 VPN。iPhone 上支持快捷指令和 Siri。 |
+| **所有平台** | Mac、iPhone 和 iPad、Android、Windows 和 Linux 通过 SSH 管理同样的服务器，互不依赖。在 Android、Windows 和 Linux 上，应用还能用 WireGuard 让手机或电脑自己连接 VPN（Android 上也可以用 AmneziaWG）。iPhone 上支持快捷指令和 Siri。 |
 | **Android TV** | 让电视自己连接，只有一个按钮。配置由你的手机或电脑发送。输入 PIN 码后还能管理你的服务器。[使用方法](docs/guide.zh-CN.md#发送到电视) |
 | **终端** | `vpn-sync` 命令：菜单（`vpn-sync tui`）、供脚本使用的 `--json`，以及浏览器中的小页面（`vpn-sync web`）。 |
 
@@ -395,13 +395,13 @@ Mac 应用能做的事，`vpn-sync` 命令也能做：直接输入、写进脚�
 
 VPN Sync 管理服务器；每台设备用一个免费的、专门用于这种 VPN 的应用来连接。发给它一个**一次性设置链接**（在设备的菜单里，或者用访客通行证）：在哪个系统上打开，页面就显示那个系统该装的应用和配置。
 
-装了 VPN Sync 的 Android 手机、Windows 或 Linux 电脑使用 WireGuard 时不需要其他应用：[**在这台手机上使用 VPN**](docs/guide.zh-CN.md#在-android-手机上使用-vpn)，以及**在这台电脑上使用 VPN**（[Windows](docs/guide.zh-CN.md#在-windows-电脑上使用-vpn)、[Linux](docs/guide.zh-CN.md#在-linux-电脑上使用-vpn)）。Mac 和 iPhone 应用[还不能连接自己所在的设备](docs/guide.zh-CN.md#在-mac-和-iphone-上使用-vpn)。
+装了 VPN Sync 的 Android 手机、Windows 或 Linux 电脑使用 WireGuard 时不需要其他应用，Android 手机使用 AmneziaWG 时也不需要：[**在这台手机上使用 VPN**](docs/guide.zh-CN.md#在-android-手机上使用-vpn)，以及**在这台电脑上使用 VPN**（[Windows](docs/guide.zh-CN.md#在-windows-电脑上使用-vpn)、[Linux](docs/guide.zh-CN.md#在-linux-电脑上使用-vpn)）。Mac 和 iPhone 应用[还不能连接自己所在的设备](docs/guide.zh-CN.md#在-mac-和-iphone-上使用-vpn)。
 
 | | iPhone、iPad | 安卓 | Mac | Windows、Linux |
 |---|---|---|---|---|
 | **WireGuard** | [WireGuard](https://www.wireguard.com/install/) | VPN Sync 本身，或 WireGuard | WireGuard | VPN Sync 本身，或 WireGuard |
 | **订阅地址**（Reality、Hysteria2、Shadowsocks、TUIC） | Streisand、V2Box、Shadowrocket | [Hiddify](https://hiddify.com)、V2Box | Hiddify、Streisand、V2Box | Hiddify |
-| **AmneziaWG** | [AmneziaWG](https://amnezia.org) | AmneziaWG | AmneziaWG | AmneziaVPN |
+| **AmneziaWG** | [AmneziaWG](https://amnezia.org) | VPN Sync 本身，或 AmneziaWG | AmneziaWG | AmneziaVPN |
 | **OpenVPN** | [OpenVPN Connect](https://openvpn.net/client/) | OpenVPN Connect | OpenVPN Connect | OpenVPN Connect，Linux 上用 `openvpn` |
 
 用哪一种、电视、中国大陆区 App Store：见[应用页面](https://vpnsync.bionicloud.net/zh/apps/)。
