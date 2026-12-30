@@ -1,13 +1,17 @@
 # Release notes
 
-## Unreleased
+## 1.24.0 (30 December 2026)
 
 - **Dynamic DNS with a name of your own**: a third choice beside DuckDNS and Cloudflare, for a host name you keep
   pointed at the server yourself at any DNS provider (**Your own name** in the apps, `vpn-sync ddns <server> own
   <host name>`). There is no token and the server asks nothing of any DNS provider. It needs an A record for the
-  server's IP before you turn it on, and this version's server tools. The server never moves the name: it looks it
+  server's IP before you turn it on, and the server tools of 1.24.0. The server never moves the name: it looks it
   up, and tells you when it stops leading to the server, so it works best with a static IP. Pocket ID can use it
-  too. It has only been tried in test containers, with a stand-in for DNS: not yet with a real name.
+  too. It has been turned on once for real, with a name kept at Cloudflare, and Pocket ID was installed on that
+  name with a Let's Encrypt certificate. A changed IP, IPv6 and a restore have only been tried in test containers.
+- **Known:** a server that looks a name up before its DNS record exists remembers "no such name" for a while (up
+  to 30 minutes at Cloudflare), longer than the 3 minutes that turning dynamic DNS on waits. The message then asks
+  for a record that is already there. Trying again later works. This is so for DuckDNS and Cloudflare too.
 
 ## 1.23.0 (30 December 2026)
 

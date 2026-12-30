@@ -379,8 +379,8 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
     changed), the server's alerts say so once, and once more when it leads there again; `vpn-sync doctor`,
     `vpn-sync ddns <server> status` and the apps say so too. You then change the record where you keep your DNS;
     profiles keep the name meanwhile. So it works best with a static IP (on Lightsail, a static IP attached to the
-    instance is free and never changes). It has only been tried in test containers, with a stand-in for DNS: not
-    yet with a real name.
+    instance is free and never changes). It has been turned on once with a real name, kept at Cloudflare; a
+    changed IP, IPv6 and a restore have only been tried in test containers, with a stand-in for DNS.
 - **IPv6** (**Edit Server…** → IPv6 on the Mac, *server* → IPv6 in the menus, or `vpn-sync ipv6`): off by default.
   Turned on, the server finds its public IPv6 address and checks that it is its own and global, every VPN it has
   listens on IPv6 as well (OpenVPN listens on both; WireGuard, AmneziaWG and the sing-box add-ons already did;
@@ -526,7 +526,8 @@ The **+** next to the services installs more on a server:
     server; after that it can't be reached and its certificate runs out. A backup restored onto a server with another
     name brings back the people and the apps, and their passkeys don't work there.
   - It has been tried with the real program in test containers, with a stand-in for Let's Encrypt and without a
-    browser: not yet with a real name, a real certificate, a real passkey or a real app signing in.
+    browser, and installed once on a real server with a real name and a real certificate: not yet with a real
+    passkey or a real app signing in.
 - **Your own script:** you see it before it runs, as root. VPN Sync then manages the services and ports it added.
 - Removing an add-on takes out what it installed and restores the settings it changed. Packages it
   pulled in may stay. A custom script's files stay too.
