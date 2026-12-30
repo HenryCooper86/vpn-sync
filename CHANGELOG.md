@@ -7,8 +7,9 @@
   The server needs the AmneziaWG add-on. On the phone it's **Connect with** in **This Phone**, for each server;
   **Look for Other Types** is for a phone set up before, and for a chosen type that has come back. If the chosen type is
   gone from the server, the app says so and doesn't switch to WireGuard by itself. Turning on the stronger disguise for
-  this phone leaves it connected until its new profile is there. With AmneziaWG the phone goes straight to the server, not through another one
-  first. The Linux and Windows apps still connect with WireGuard only, and the Mac and iPhone are as they were.
+  this phone leaves it connected until its new profile is there. With AmneziaWG the phone goes straight to the server,
+  not through another one first. The Linux and Windows apps still connect with WireGuard only, and the Mac and iPhone
+  are as they were.
 - **The Android apps run their VPN with a library and service of their own** now, for both types. Always-on VPN,
   Block connections without VPN, the choice of apps, the tile and the notification work as before. The apps are smaller,
   by up to about 9 MB. 32-bit x86 Android devices are no longer supported; arm64, 32-bit ARM and x86_64 are.
