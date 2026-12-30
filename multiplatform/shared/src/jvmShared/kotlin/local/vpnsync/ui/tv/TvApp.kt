@@ -224,6 +224,7 @@ private fun sentence(m: TvModel, chosen: TvEntry): String = when (m.note) {
     TvNote.TakenOver -> tr("Another VPN app took over, or Android ended the connection.")
     TvNote.NotReadable -> tr("This profile can't be read any more. Send it to the TV again.")
     TvNote.Failed -> tr("The connection couldn't be started. Try again.")
+    TvNote.TypeGone -> tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", m.use(chosen).shown, chosen.device, chosen.server)
     null -> when (m.link) {
         TvLink.Off -> tr("This TV uses the internet without %@.", chosen.server)
         TvLink.Connecting -> tr("Asking %@…", chosen.server)

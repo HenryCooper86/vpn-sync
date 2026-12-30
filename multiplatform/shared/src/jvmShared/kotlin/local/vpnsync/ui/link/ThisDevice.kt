@@ -186,6 +186,9 @@ private fun usual(store: Store, t: ThisDevice, server: String): String? = when (
         else tr("Another VPN app took over, or the computer ended the connection.")
     LinkNote.NotReadable -> tr("This profile can't be read any more. Get its profile again.")
     LinkNote.Failed -> tr("The connection couldn't be started. Try again.")
+    LinkNote.TypeGone -> t.entry(server)?.let {
+        tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", t.use(it).shown, store.live[server]?.title(it.device) ?: it.device, server)
+    }
     null -> if (t.link != LinkState.NoAnswer) null
         else if (t.stats?.gone == true && t.blocks) tr("The VPN connection is down. Nothing leaves this computer outside the VPN until it's back or you disconnect.")
         else if (t.stats?.gone == true) tr("The VPN connection is down, so what this computer sends doesn't go through the VPN. If it doesn't come back, press Disconnect, then Connect.")

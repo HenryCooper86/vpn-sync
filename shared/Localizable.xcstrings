@@ -278,6 +278,22 @@
         }
       }
     },
+    "%@ isn't set up for %@ on %@ any more. Choose another type to connect.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ isn't set up for %2$@ on %3$@ any more. Choose another type to connect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%3$@ 上的 %2$@ 已不再支持 %1$@。请选择其他方式连接。"
+          }
+        }
+      }
+    },
     "%@ Mbit/s down": {
       "localizations": {
         "zh-Hans": {
