@@ -52,7 +52,8 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
-        <service android:name="com.wireguard.android.backend.GoBackend$VpnService" tools:node="remove" />
+        <!-- (lint: the class is in WireGuard's library, which only this line takes its service out of) -->
+        <service android:name="com.wireguard.android.backend.GoBackend$VpnService" tools:node="remove" tools:ignore="MissingClass" />
 
         <receiver android:name=".StartReceiver" android:exported="false">
             <intent-filter>
