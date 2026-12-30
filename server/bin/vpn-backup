@@ -661,7 +661,7 @@ d = json.load(open(sys.argv[1])); d["label"] = sys.argv[2] or d.get("label", "")
 			if [[ "$dprov" == own ]]; then echo "dynamic DNS: $dname leads here, and the profiles have it"
 			else echo "dynamic DNS: $dname leads here, and the profiles have it. A server that still has this name on takes it back within 15 minutes: turn its dynamic DNS off, or shut it down"; fi
 		else
-			echo "! dynamic DNS wasn't set up again: $(grep '^vpn-ddns: ' "$work/ddns" | tail -n 1 | cut -c11-200). The profiles have this server's IP, so every device needs its new profile; or turn it on again (vpn-sync ddns), and they work as they are"
+			echo "! dynamic DNS wasn't set up again: $(grep '^vpn-ddns: ' "$work/ddns" | tail -n 1 | cut -c11-330). The profiles have this server's IP, so every device needs its new profile; or turn it on again (vpn-sync ddns), and they work as they are"
 		fi
 	fi
 	# Pocket ID, once there is the name it needs (dynamic DNS just now, or this server's own)

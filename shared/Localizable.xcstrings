@@ -9530,22 +9530,22 @@
         }
       }
     },
-    "Every profile uses %@, a name that follows the server's IP (now %@). From the next check on, devices added, removed or given new profiles are listed here.": {
+    "Every profile uses %@, the server's name instead of its IP (now %@). From the next check on, devices added, removed or given new profiles are listed here.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "所有配置文件都使用 %1$@，这个域名跟随服务器的 IP（现在是 %2$@）。从下次检查起，被添加、移除或换发配置文件的设备会列在这里。"
+            "value": "所有配置文件都使用 %1$@，用这个域名代替服务器的 IP（现在是 %2$@）。从下次检查起，被添加、移除或换发配置文件的设备会列在这里。"
           }
         }
       }
     },
-    "Every profile uses %@, a name that follows the server's IP (now %@); no device was added, removed or given a new profile since your last check.": {
+    "Every profile uses %@, the server's name instead of its IP (now %@); no device was added, removed or given a new profile since your last check.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "所有配置文件都使用 %1$@，这个域名跟随服务器的 IP（现在是 %2$@）；自上次检查以来，没有设备被添加、移除或换发配置文件。"
+            "value": "所有配置文件都使用 %1$@，用这个域名代替服务器的 IP（现在是 %2$@）；自上次检查以来，没有设备被添加、移除或换发配置文件。"
           }
         }
       }

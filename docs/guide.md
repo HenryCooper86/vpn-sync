@@ -628,7 +628,7 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
   it doesn't yet, dynamic DNS is left off there and the restore says so: point the name at the new server, then
   turn it on again.
 - **With IPv6** in the backup, it is turned on again before dynamic DNS, which then gives the name the new
-  server's IPv6 address. A server without a public IPv6 address says so and the restore goes on without it.
+  server's IPv6 address (for a name of your own, that record is yours to change). A server without a public IPv6 address says so and the restore goes on without it.
 - **AmneziaWG** is installed first (about 5 minutes where its module has to be built). On a server that can't
   take it, the rest is restored and it says why; installed later, it gives its devices new profiles.
   **AdGuard Home** gets the backup's settings if it answers with them; else it keeps its own and says so. A backup
@@ -1525,8 +1525,8 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and once
   a day, and when you turn it on it asks public DNS resolvers (Cloudflare's and Google's, over HTTPS) whether the
   name leads to it. With a name of your own, no DNS provider is contacted: the server looks the name up with its
-  own resolver, and asks the public ones only when you turn it on and when its own resolver doesn't say the
-  server's IP. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org, then
+  own resolver, and asks the public ones only when you turn it on and when its own resolver gives no
+  answer. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org, then
   ipv6.icanhazip.com) for its IPv6 address. With Encrypted DNS on, the server sends the site names its devices look
   up to the service you chose (Quad9, Cloudflare, Mullvad or AliDNS). **Am I Protected?** asks public services
   which address they see, only when you open it: 1.1.1.1 and checkip.amazonaws.com, and for IPv6 Cloudflare and

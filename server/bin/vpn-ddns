@@ -128,8 +128,10 @@ cf_push() { # cf_push A|AAAA ADDRESS: the name's record of that type to ADDRESS 
 }
 
 # ---- a name of its owner's own: nothing is asked of a provider
-own_here() { has_line "$2" "$(leads "$1")" || has_line "$2" "$(public_leads "$1")"; }      # own_here NAME IP
-own_why() { local l; l=$(leads "$1" | paste -sd, -); echo "it leads to ${l:-nothing}, not to this server's IP $2"; }
+# own_leads NAME: where it leads for this server's resolver, or for the public ones when that one says nothing (status and
+# update go by the same answer, so the apps never show a name as wrong that the server took for right)
+# (an address of this server's own loopback is its /etc/hosts speaking, as for a server named like the name: no answer)
+own_leads() { local l; l=$(leads "$1" | grep -v '^127\.' || true); [[ -n "$l" ]] || l=$(public_leads "$1"); [[ -z "$l" ]] || printf '%s\n' "$l"; }
 OWN_HOW="change its record where you keep your DNS"
 
 # ---- where the name leads
@@ -224,7 +226,8 @@ case "${1:-status}" in
 status)
 	name=$(ddns_name)
 	if [[ -z "$name" ]]; then printf 'DDNS\toff\n'; exit 0; fi
-	to=$(leads "$name" | paste -sd, -) err=$(state_get error)
+	if [[ "$(conf_get provider)" == own ]]; then to=$(own_leads "$name" | paste -sd, -); else to=$(leads "$name" | paste -sd, -); fi
+	err=$(state_get error)
 	printf 'DDNS\ton\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(conf_get provider)" "$name" "$(cat /var/lib/vpn-sync/endpoint 2>/dev/null || echo -)" \
 		"${to:--}" "$(state_get at | tr -cd 0-9 | sed 's/^$/0/')" "${err:--}" ;;
 set)
@@ -261,6 +264,8 @@ set)
 		l=$(leads "$name" | paste -sd, -) p=$(public_leads "$name" | paste -sd, -)
 		how="try again in a few minutes"
 		[[ "$provider" != own ]] || how="give it an A record for $ip where you keep your DNS, and try again"
+		# (a server named like the name often has it in /etc/hosts, at a loopback address)
+		[[ "$provider" != own || ! "$l" =~ (^|,)127\. ]] || how="this server's /etc/hosts gives the name that address: take that line out, and try again"
 		die "$name doesn't lead to $ip yet (this server's resolver says ${l:-nothing}, public ones ${p:-nothing}); nothing was changed: $how" 70
 	fi
 	echo "$name leads here"
@@ -294,7 +299,8 @@ update)
 	[[ "$at" =~ ^[0-9]+$ ]] || at=0
 	if [[ "$provider" == own ]]; then
 		# only looked up: said once when it stops leading here (the alerts tell its owner), and when it does again
-		if own_here "$name" "$ip"; then
+		l=$(own_leads "$name")
+		if has_line "$ip" "$l"; then
 			if [[ "$last" != "$ip" || -n "$err" ]]; then
 				state_put "$ip" "$(date +%s)" "" "" "$ip6"
 				echo "dynamic DNS: $name leads to $ip"
@@ -302,7 +308,7 @@ update)
 			fi
 			exit 0
 		fi
-		why=$(own_why "$name" "$ip")
+		l=$(paste -sd, - <<< "$l"); why="it leads to ${l:-nothing}, not to this server's IP $ip"
 		if [[ "$err" != "$why" ]]; then
 			state_put "$last" "$at" "$why" "${since:-$(date +%s)}"
 			logger -t vpn-sync -p user.err "dynamic DNS: $name is a name of your own, and $why: $OWN_HOW" 2>/dev/null || true

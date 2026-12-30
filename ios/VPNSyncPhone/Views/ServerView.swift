@@ -684,8 +684,8 @@ struct ServerView: View {
         if let host = c.host {          // dynamic DNS
             let now = c.ip ?? String(localized: "the server's address")
             return c.firstCheck
-                ? String(localized: "Every profile uses \(host), a name that follows the server's IP (now \(now)). From the next check on, devices added, removed or given new profiles are listed here.")
-                : String(localized: "Every profile uses \(host), a name that follows the server's IP (now \(now)); no device was added, removed or given a new profile since your last check.")
+                ? String(localized: "Every profile uses \(host), the server's name instead of its IP (now \(now)). From the next check on, devices added, removed or given new profiles are listed here.")
+                : String(localized: "Every profile uses \(host), the server's name instead of its IP (now \(now)); no device was added, removed or given a new profile since your last check.")
         }
         let ip = c.ip ?? String(localized: "the server's address")
         return c.firstCheck

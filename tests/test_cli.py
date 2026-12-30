@@ -796,6 +796,13 @@ class Servers(CLI_):
                                  ("-", "-", "  !!  dynamic DNS: vpn.example.com, a name of your own, leads to nothing, not its IP 203.0.113.1: change its record where you keep your DNS\n")):
             self.ssh([self.answers(more=on % (leads, err))]); rc, out = self.run_cli("doctor"); self.assertIn(line, out)
             self.assertNotIn("moves it", out); self.assertNotIn("couldn't be moved", out)
+        # IPv6 on and no record for it: a sync wouldn't add one
+        v6 = "IPV6\ton\t2001:db8::9\t2001:db8::9\tvpn.example.com doesn't lead to 2001:db8::9 over IPv6 yet\n"
+        self.ssh([self.answers(more=on % ("203.0.113.1", "-") + v6)]); rc, out = self.run_cli("doctor")
+        self.assertIn("  !!  IPv6: vpn.example.com doesn't lead to 2001:db8::9 over IPv6 yet: give it an AAAA record for 2001:db8::9 where you keep your DNS (a name of your own)\n", out)
+        self.assertNotIn("that follows it", out)
+        self.ssh([self.answers(more="DDNS\ton\tduckdns\ttokyo.duckdns.org\t203.0.113.1\t203.0.113.1\t1700000000\t-\n" + v6.replace("vpn.example.com", "tokyo.duckdns.org"))])
+        self.assertIn("over IPv6 yet: vpn-sync tokyo (that follows it)\n", self.run_cli("doctor")[1])
 
     def test_doctor_and_dynamic_dns(self):
         self.bundle(); self.server("tokyo")
@@ -1628,6 +1635,22 @@ class Sync(CLI_):
         rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
         self.assertIn("  IP changed 203.0.113.1 -> 203.0.113.7: profiles have vpn.example.com, a name of your own: point it at 203.0.113.7 where you keep your DNS, and devices connect again.", out)
         self.assertNotIn("follow by themselves", out)
+        self.assertEqual(self.get(self.conf + "/tokyo.ddns-host"), "vpn.example.com own\n")          # the Mac app reads the mark
+        # with a provider that moves it again: the mark goes
+        same = ["vpn-endpoint-sync", 0, "up to date: all configs use vpn.example.com\nHOST=vpn.example.com\nENDPOINT=203.0.113.7\n"]
+        # no answer about the name: what was known stays
+        self.ssh([same] + rules[1:]); rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertEqual(self.get(self.conf + "/tokyo.ddns-host"), "vpn.example.com own\n")
+        # a new IPv6 address: its record is the owner's to change too
+        self.put(self.conf + "/tokyo.ipv6", "2001:db8::1\n")
+        self.ssh([["vpn-endpoint-sync", 0, "up to date: all configs use vpn.example.com\nIPV6=2001:db8::2\nHOST=vpn.example.com\nENDPOINT=203.0.113.7\n"]] + rules[1:])
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out)
+        self.assertIn("  IPv6 address changed 2001:db8::1 -> 2001:db8::2: profiles have vpn.example.com, a name of your own: change its AAAA record to 2001:db8::2 where you keep your DNS", out)
+        self.assertNotIn("leads to the new one", out)
+        # with a provider that moves it again: the mark goes
+        self.ssh([same, ["vpn-ddns status", 0, "DDNS\ton\tcloudflare\tvpn.example.com\t203.0.113.7\t203.0.113.7\t1700000000\t-\n"]] + rules[1:])
+        rc, out = self.run_cli("tokyo"); self.assertEqual(rc, 0, out); self.assertNotIn("profiles have vpn.example.com now", out)
+        self.assertEqual(self.get(self.conf + "/tokyo.ddns-host"), "vpn.example.com\n")
 
     def test_check_lists_the_vpns(self):
         self.server("tokyo"); self.ssh(self.profiles({"tv": "1"})); self.run_cli("tokyo"); self.ssh(self.profiles({"tv": "2"}))
@@ -4265,6 +4288,15 @@ class Other(CLI_):
         self.assertNotIn("token", out)
         self.assertTrue(any("vpn-endpoint-sync" in l for l in self.log("ssh")), "the profiles are synced")
         self.assertTrue(out.endswith("  dynamic DNS is on (a name of your own): profiles and links have vpn.example.com\n  vpn.example.com leads to 203.0.113.1, the server's IP\n" + on % ("203.0.113.1", "-")), out)
+        # the server's tools are from before this choice: said, and nothing is tried
+        open(self.fake + "/ssh.log", "w").close(); self.ssh([["grep -q 'set own'", 1, ""]])
+        rc, out = self.run_cli("ddns", "tokyo", "own", "vpn.example.com"); self.assertNotEqual(rc, 0)
+        self.assertIn("tokyo can't do this yet: its server tools are too old (run: vpn-sync server install tokyo)", out)
+        self.assertFalse(any("vpn-ddns set" in l for l in self.log("ssh")))
+        # refused: the server's reason is on the last line, where the Mac app reads it
+        self.ssh([["vpn-ddns set", 70, "vpn-ddns: vpn.example.com doesn't lead to 203.0.113.1 yet (this server's resolver says nothing, public ones nothing); nothing was changed: give it an A record for 203.0.113.1 where you keep your DNS, and try again\n"]])
+        rc, out = self.run_cli("ddns", "tokyo", "own", "vpn.example.com"); self.assertNotEqual(rc, 0)
+        self.assertTrue(out.rstrip().endswith("dynamic DNS on tokyo is as it was: vpn.example.com doesn't lead to 203.0.113.1 yet (this server's resolver says nothing, public ones nothing); nothing was changed: give it an A record for 203.0.113.1 where you keep your DNS, and try again"), out)
         self.ssh([["vpn-ddns status", 0, on % ("203.0.113.9", "it leads to 203.0.113.9, not to this server's IP 203.0.113.1")]])
         rc, out = self.run_cli("ddns", "tokyo", "status"); self.assertEqual(rc, 0, out)
         self.assertIn("  ! vpn.example.com leads to 203.0.113.9, not the server's IP 203.0.113.1: change its record where you keep your DNS (nothing here moves a name of your own)\n", out)
@@ -6370,7 +6402,7 @@ class Taken(CLI_):
               "a.action": "restart", "action": "on", "arg(ovpnPort)": "1194", "ovpnProto": "udp", "arg(wgPort)": "51821", "arg(realityPort)": "443", "fbProto": "udp", "arg(fbPort)": "1195",
               "arg(xhPort)": "8448", "siteTyped": "www.microsoft.com", "host": "www.apple.com", "curOVPNPort": "1194", "curOVPNProto": "udp", "curWGPort": "51820", "info.port": "22", "port": "22",
               "a.down": "20", "a.up": "5", "InternetHours(rules: rules).spec": "1-5 07:00-22:00", 'ServerText.clean(text) ?? ""': "Desk", "text": "Desk", 'days > 0 ? String(days) : "off"': "7",
-              "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "provider.rawValue": "vultr", "prov.rawValue": "tencent", "r": "ap-singapore", "region": "ap-singapore", "plan": "bundle_starter_nmc_lin_med2_01"}
+              "name.trimmingCharacters(in: .whitespaces)": "Mine", "clean": "Back at 8", "c": "https://t.me/you", "ip": "203.0.113.9", "p.rawValue": "hetzner", "dns.rawValue": "duckdns", "provider.rawValue": "vultr", "prov.rawValue": "tencent", "r": "ap-singapore", "region": "ap-singapore", "plan": "bundle_starter_nmc_lin_med2_01"}
 
     def test_every_command_line_in_the_app(self):
         """Each list of words the Mac app's code hands to vpn-sync, with an example for what it works out."""

@@ -277,16 +277,28 @@ class Notify(unittest.TestCase):
         self.assertEqual(self.check(), [])
         self.put("ddns.state", "ip=203.0.113.9\nat=3\nerror=\nsince=\n")
         self.assertEqual(self.check(), ["Dynamic DNS works again: vpn.example.com leads to this server."]); self.assertEqual(self.check(), [])
+        # its owner moved it before the server saw the new IP: nothing to do, and it says so
+        self.put("endpoint", "203.0.113.10")
+        self.assertEqual(self.check(), ["The server has a new IP address: 203.0.113.10 (was 203.0.113.9). Profiles have vpn.example.com, a name of your own, which leads to the new address already."])
+        # the name's error is seen a moment before the new address: one alert, not two
+        self.put("ddns.state", "error=it leads to 203.0.113.10, not to this server's IP 203.0.113.11\n")
+        self.assertEqual(self.check(), ["Dynamic DNS: vpn.example.com is a name of your own, and it leads to 203.0.113.10, not to this server's IP 203.0.113.11. Change its record where you keep your DNS."])
+        self.put("endpoint", "203.0.113.11"); self.assertEqual(self.check(), [])
+        self.put("ddns.state", "error=\n"); self.assertEqual(self.check(), ["Dynamic DNS works again: vpn.example.com leads to this server."])
+        self.put("endpoint", "203.0.113.9"); self.put("ddns.state", "ip=203.0.113.9\nat=3\nerror=\nsince=\n"); self.check()
         # the name was changed while the IP stayed
         self.put("ddns.state", "ip=203.0.113.9\nat=3\nerror=it leads to 198.51.100.4, not to this server's IP 203.0.113.9\nsince=4\n")
         self.assertEqual(self.check(), ["Dynamic DNS: vpn.example.com is a name of your own, and it leads to 198.51.100.4, not to this server's IP 203.0.113.9. Change its record where you keep your DNS."])
         self.assertEqual(self.check(), [])
         self.put("ddns.state", "error=\n"); self.check()
         self.put("notify.json", json.dumps({"kind": "webhook", "url": self.url + "/hook", "label": "Tokyo", "lang": "zh-Hans"}))
-        self.put("endpoint", "203.0.113.7")
+        self.put("endpoint", "203.0.113.7"); self.put("ddns.state", "error=it leads to 203.0.113.9, not to this server's IP 203.0.113.7\n")
         self.assertEqual(self.check(), ["服务器的 IP 地址已变为 203.0.113.7（原为 203.0.113.9）。配置文件里是你自己的域名 vpn.example.com：请在你管理 DNS 的地方把它指向 203.0.113.7，设备就能重新连接。"])
+        self.put("ddns.state", "error=\n"); self.assertEqual(self.check(), ["动态 DNS 已恢复：vpn.example.com 指向这台服务器。"])
         self.put("ddns.state", "error=it leads to nothing, not to this server's IP 203.0.113.7\n")
         self.assertEqual(self.check(), ["动态 DNS：vpn.example.com 是你自己的域名，但 it leads to nothing, not to this server's IP 203.0.113.7。请在你管理 DNS 的地方修改它的记录。"])
+        self.put("ddns.state", "error=\n"); self.check(); self.put("endpoint", "203.0.113.8")
+        self.assertEqual(self.check(), ["服务器的 IP 地址已变为 203.0.113.8（原为 203.0.113.7）。配置文件里是你自己的域名 vpn.example.com，它已经指向新地址。"])
 
     def test_memory_once_until_it_recovers(self):
         self.check()

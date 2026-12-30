@@ -919,7 +919,9 @@ final class Model: ObservableObject {
                 let newIP = parts.last ?? "?", oldIP = parts.first ?? "?"
                 Notifier.shared.postInfo(id: "\(s)/ip", title: String(localized: "\(s) has a new IP"),
                     subtitle: newIP,
-                    body: String(localized: "Changed from \(oldIP) to \(newIP). Desktop profiles are updated — re-import them on phones and TVs."),
+                    // (with a name in the profiles nothing is imported again: the name follows, or is its owner's to move)
+                    body: (line.contains("profiles have ") ? Self.syncNotice(line) : nil)
+                        ?? String(localized: "Changed from \(oldIP) to \(newIP). Desktop profiles are updated — re-import them on phones and TVs."),
                     sound: true, cooldown: 0)
             }
             if s == server {

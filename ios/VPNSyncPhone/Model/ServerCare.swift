@@ -163,7 +163,11 @@ final class ServerCare: ObservableObject {
             if let p {
                 let input = p.needsToken ? DynamicDNS.tokenInput(token) : nil
                 guard DynamicDNS.validName(name, p), !p.needsToken || input != nil else { return String(localized: "That name or token can't be used.") }
-                _ = try await store.newTool(server, "vpn-ddns", "set", DynamicDNS.setArguments(p, name), stdin: input, timeout: 420)
+                // (a name of one's own as two words of the command: tools from before it answer with their help, which has no
+                // "vpn-ddns set own", and that is how they are known to be too old)
+                let own = p == .own
+                _ = try await store.newTool(server, "vpn-ddns", own ? "set own" : "set",
+                                            own ? shellQuoted(name.trimmingCharacters(in: .whitespaces)) : DynamicDNS.setArguments(p, name), stdin: input, timeout: 420)
             } else { _ = try await store.newTool(server, "vpn-ddns", "off", timeout: 300) }
         } catch {
             // with its answer lost, it may be done all the same: the server says so once it's done with it

@@ -179,8 +179,8 @@ internal fun ipv6Text(c: ServerLive.CheckResult, v6: String): String =
 internal fun unchangedText(c: ServerLive.CheckResult): String {
     c.host?.let { host ->           // dynamic DNS
         val now = c.ip ?: tr("the server's address")
-        return if (c.firstCheck) tr("Every profile uses %@, a name that follows the server's IP (now %@). From the next check on, devices added, removed or given new profiles are listed here.", host, now)
-        else tr("Every profile uses %@, a name that follows the server's IP (now %@); no device was added, removed or given a new profile since your last check.", host, now)
+        return if (c.firstCheck) tr("Every profile uses %@, the server's name instead of its IP (now %@). From the next check on, devices added, removed or given new profiles are listed here.", host, now)
+        else tr("Every profile uses %@, the server's name instead of its IP (now %@); no device was added, removed or given a new profile since your last check.", host, now)
     }
     val ip = c.ip ?: tr("the server's address")
     return if (c.firstCheck) tr("Every profile uses %@. From the next check on, devices added, removed or given new profiles are listed here.", ip)

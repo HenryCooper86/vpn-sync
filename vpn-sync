@@ -3661,9 +3661,10 @@ sync_server() {
 	if [ -n "$was6" ] && ! [[ "$was6" =~ $IPV6_RE ]]; then info "  ! $S_NAME.ipv6 on this Mac doesn't hold an IPv6 address; taken as none"; was6=""; fi
 	[[ "$ip" =~ $IPV4_RE ]] || { info "  ! server did not report its IP"; return 1; }
 	# with dynamic DNS on, the name in the profiles (the folder keeps the IP's name)
-	local host was_host=""; host=$(printf '%s\n' "$out" | sed -n 's/^HOST=//p' | tail -1)
+	local host was_host="" own="" was_own=""; host=$(printf '%s\n' "$out" | sed -n 's/^HOST=//p' | tail -1)
 	[[ "$host" =~ $HOST_RE ]] && ! [[ "$host" =~ $IPV4_RE ]] || host=""
-	[ ! -f "$CONFIG_DIR/$S_NAME.ddns-host" ] || was_host=$(cat "$CONFIG_DIR/$S_NAME.ddns-host")
+	# (the file's first word; " own" after it marks a name of its owner's own, which nothing moves: the Mac app reads that)
+	[ ! -f "$CONFIG_DIR/$S_NAME.ddns-host" ] || was_host=$(head -1 "$CONFIG_DIR/$S_NAME.ddns-host" | cut -d' ' -f1)
 	if [ -n "$was_host" ] && ! [[ "$was_host" =~ $HOST_RE ]]; then info "  ! $S_NAME.ddns-host on this Mac doesn't hold a name; taken as none"; was_host=""; fi
 
 	# the folder to rename: only when there's none for this IP yet (a leftover one beside it isn't a change)
@@ -3685,6 +3686,10 @@ sync_server() {
 		elif [ -d "$dest" ]; then check_profiles "$dest" || return 1
 		else info "  would create $dest"; fi
 		return 0
+	fi
+	if [ -n "$host" ]; then
+		if [ "$was_host" = "$host" ] && grep -q ' own$' "$CONFIG_DIR/$S_NAME.ddns-host" 2>/dev/null; then was_own=" own"; fi
+		own=$(ddns_own_mark "$was_own")
 	fi
 
 	if [ -n "$opt_add$opt_remove" ]; then
@@ -3779,7 +3784,8 @@ sync_server() {
 		done
 	fi
 	if [ -n "$was6" ] && [ -n "$ip6" ] && [ "$was6" != "$ip6" ]; then
-		if [ -n "$host" ]; then info "  IPv6 address changed $was6 -> $ip6: $host leads to the new one"
+		if [ -n "$host" ] && [ -n "$own" ]; then info "  IPv6 address changed $was6 -> $ip6: profiles have $host, a name of your own: change its AAAA record to $ip6 where you keep your DNS (a device that tries IPv6 first can't connect until then)"
+		elif [ -n "$host" ]; then info "  IPv6 address changed $was6 -> $ip6: $host leads to the new one"
 		else info "  IPv6 address changed $was6 -> $ip6: OpenVPN profiles have the new one; devices that use it need their new profile (the IPv4 address in them still works)"; fi
 	fi
 	if [ -n "$host" ] && [ "$was_host" != "$host" ]; then
@@ -3788,12 +3794,12 @@ sync_server() {
 		info "  profiles have the IP again, not $was_host: give each device its new profile once"
 	fi
 	if [ -n "$old_ip" ] && [ "$old_ip" != "$ip" ]; then
-		if [ -n "$host" ] && ddns_is_own; then info "  IP changed $old_ip -> $ip: profiles have $host, a name of your own: point it at $ip where you keep your DNS, and devices connect again."
+		if [ -n "$host" ] && [ -n "$own" ]; then info "  IP changed $old_ip -> $ip: profiles have $host, a name of your own: point it at $ip where you keep your DNS, and devices connect again."
 		elif [ -n "$host" ]; then info "  IP changed $old_ip -> $ip: devices whose profiles have $host follow by themselves; others need their new profiles."
 		else info "  IP changed $old_ip -> $ip: re-import the WireGuard profiles (or edit Endpoint) on each device."; fi
 	fi
 	echo "$ip" > "$S_STATE"
-	if [ -n "$host" ]; then echo "$host" > "$CONFIG_DIR/$S_NAME.ddns-host"; else rm -f "$CONFIG_DIR/$S_NAME.ddns-host"; fi
+	if [ -n "$host" ]; then echo "$host$own" > "$CONFIG_DIR/$S_NAME.ddns-host"; else rm -f "$CONFIG_DIR/$S_NAME.ddns-host"; fi
 	if [ -n "$ip6" ]; then echo "$ip6" > "$CONFIG_DIR/$S_NAME.ipv6"; else rm -f "$CONFIG_DIR/$S_NAME.ipv6"; fi
 	[ "$opt_failed" -eq 0 ]
 }
@@ -7201,20 +7207,31 @@ ddns_cmd() {
 		status) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>&1) || die "$name: couldn't read its dynamic DNS"
 			ddns_say "$OUT"; return 0 ;;
 		off) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns off" </dev/null 2>&1) || rc=$? ;;
-		own) OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns set own $host" </dev/null 2>&1) || rc=$? ;;
+		own)
+			# (tools from before this choice would answer with all of their help)
+			remote "grep -q 'set own' /usr/local/sbin/vpn-ddns" </dev/null || rc=$?
+			[ $rc -ne 255 ] || die "lost the connection to $name"
+			[ $rc -eq 0 ] || too_old "$name"
+			OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns set own $host" </dev/null 2>&1) || rc=$? ;;
 		# printf is part of bash, so the token is in no list of processes
 		*) OUT=$(printf '%s\n' "$tok" | remote "${sudo}/usr/local/sbin/vpn-ddns set $what $host" 2>&1) || rc=$? ;;
 	esac
 	[ -z "$OUT" ] || printf '%s\n' "$OUT" | sed 's/^vpn-ddns: //; s/^/  server: /'
 	[ $rc -ne 255 ] || die "lost the connection to $name, so it isn't known whether that was done; when it answers: vpn-sync ddns $name status"
-	[ $rc -eq 0 ] || die "dynamic DNS on $name is as it was"
+	# (the server's reason goes on the same line: the Mac app shows the last one)
+	local why; why=$(printf '%s\n' "$OUT" | sed -n 's/^vpn-ddns: //p' | tail -1)
+	[ $rc -eq 0 ] || die "dynamic DNS on $name is as it was${why:+: $why}"
 	"$0" "$name" || info "  ! couldn't sync $name's profiles; run: vpn-sync $name"
 	OUT=$(remote "${sudo}/usr/local/sbin/vpn-ddns status" </dev/null 2>/dev/null) || true
 	ddns_say "$OUT"
 }
-# ddns_is_own: the server's dynamic DNS name is one of its owner's own (vpn-ddns set own), which nothing there moves. Asks the
-# server, so it needs a connection; no answer counts as no
-ddns_is_own() { remote "$(sudo_prefix)/usr/local/sbin/vpn-ddns status" </dev/null 2>/dev/null | awk -F'\t' '$1=="DDNS" && $2=="on" && $3=="own" {f=1} END {exit !f}'; }
+# ddns_own_mark WAS: " own" when the server's dynamic DNS name is one of its owner's own (vpn-ddns set own), which nothing there
+# moves, and nothing when it isn't. Asks the server, so it needs a connection; without an answer it is WAS, what was known before
+ddns_own_mark() {
+	local st; st=$(remote "$(sudo_prefix)/usr/local/sbin/vpn-ddns status" </dev/null 2>/dev/null | grep '^DDNS' | tail -1) || st=""
+	if [ -z "$st" ]; then printf '%s' "$1"; elif [ "$(cut -f2,3 <<< "$st")" = "on	own" ]; then printf ' own'; fi
+}
+ddns_is_own() { [ -n "$(ddns_own_mark "")" ]; }
 # ddns_say OUT: the server's DDNS line, said, and as it is (the apps read it)
 ddns_say() {
 	local line on prov host ip leads err
@@ -7274,7 +7291,8 @@ ipv6_say() {
 		elif [ -n "$(cat "$CONFIG_DIR/$S_NAME.ddns-host" 2>/dev/null)" ]; then info "  its dynamic DNS name leads to both addresses"
 		else info "  OpenVPN profiles have it after the IPv4 address; WireGuard and the links stay on IPv4"; fi
 		if [ -z "$why" ] || [ "$why" = - ]; then :
-		elif [ $own -eq 1 ]; then info "  ! $why: until it has that record, devices reach it over IPv4"
+		elif [ $own -eq 1 ] && [[ "$why" == *"doesn't lead to"* ]]; then info "  ! $why: until it has that record, devices reach it over IPv4"
+		elif [ $own -eq 1 ]; then info "  ! $why"
 		else info "  ! $why (run: vpn-sync $S_NAME, which follows it)"; fi
 	elif [ "$on" = off ]; then
 		if [ -n "$now" ] && [ "$now" != - ]; then info "  IPv6 is off; $S_NAME has the IPv6 address $now (vpn-sync ipv6 $S_NAME on)"
@@ -8266,8 +8284,9 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	done < <(awk -F'\t' '$1=="SERVICE" {print "x\t" $2 "\t" $3 "\tx"} $1=="ADDON" {print "x\t" $2 "\t" $4 "\tx"}' <<< "$out")
 	[ -z "$running" ] || doc_ok "running:$running"
 	line=$(awk -F'\t' '$1=="DDNS" && $2=="on"' <<< "$out" | tail -1)
+	local prov=""          # (the IPv6 check below reads it: none without dynamic DNS)
 	if [ -n "$line" ]; then
-		local prov host ip leads err
+		local host ip leads err
 		IFS=$'\t' read -r _ _ prov host ip leads _ err <<< "$line"
 		if [ "$prov" = own ]; then
 			# a name of its owner's own: nothing moves it, so what can be wrong is where it leads
@@ -8285,7 +8304,8 @@ echo TIME \$(date +%s)" </dev/null 2>/dev/null) || rc=$?
 	if [ -n "$line" ]; then
 		local a6 why6
 		IFS=$'\t' read -r _ _ a6 _ why6 <<< "$line"
-		if [ -n "$why6" ] && [ "$why6" != - ]; then doc_bad "IPv6: $why6: vpn-sync $name (that follows it)"
+		if [ -n "$why6" ] && [ "$why6" != - ] && [ "${prov:-}" = own ] && [[ "$why6" == *"doesn't lead to"* ]]; then doc_bad "IPv6: $why6: give it an AAAA record for $a6 where you keep your DNS (a name of your own)"
+		elif [ -n "$why6" ] && [ "$why6" != - ]; then doc_bad "IPv6: $why6: vpn-sync $name (that follows it)"
 		else doc_ok "IPv6: on, at $a6"; fi
 	fi
 	pct=$(awk '$1=="DISK" {sub(/%/, "", $2); print $2; exit}' <<< "$out")

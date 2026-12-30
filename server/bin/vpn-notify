@@ -57,6 +57,7 @@ TEXT = {
     "ipname": ("The server has a new IP address: {1} (was {0}). Dynamic DNS is on: devices whose profiles have {2} follow by themselves.", "服务器的 IP 地址已变为 {1}（原为 {0}）。动态 DNS 已开启：配置文件里是 {2} 的设备会自动跟上。"),
     "ddns": ("Dynamic DNS: {0} couldn't be moved to this server's IP ({1}). It's tried again every 15 minutes.", "动态 DNS：未能把 {0} 指向这台服务器的 IP（{1}），每 15 分钟重试一次。"),
     "ipown": ("The server has a new IP address: {1} (was {0}). Profiles have {2}, a name of your own: point it at {1} where you keep your DNS, and devices connect again.", "服务器的 IP 地址已变为 {1}（原为 {0}）。配置文件里是你自己的域名 {2}：请在你管理 DNS 的地方把它指向 {1}，设备就能重新连接。"),
+    "ipownok": ("The server has a new IP address: {1} (was {0}). Profiles have {2}, a name of your own, which leads to the new address already.", "服务器的 IP 地址已变为 {1}（原为 {0}）。配置文件里是你自己的域名 {2}，它已经指向新地址。"),
     "ddnsown": ("Dynamic DNS: {0} is a name of your own, and {1}. Change its record where you keep your DNS.", "动态 DNS：{0} 是你自己的域名，但 {1}。请在你管理 DNS 的地方修改它的记录。"),
     "ddnsok": ("Dynamic DNS works again: {0} leads to this server.", "动态 DNS 已恢复：{0} 指向这台服务器。"),
     "memory": ("Memory is {0}% full.", "内存已用 {0}%。"),
@@ -424,11 +425,19 @@ def look(s):
     ip = read(os.environ.get("VPN_REPORT_ENDPOINT", "/var/lib/vpn-sync/endpoint")).strip()
     name, error, own = ddns()
     ip_new = bool(ip and s.get("ip") and ip != s["ip"])
-    if ip_new:
-        new.append(("ipown" if own else "ipname", [s["ip"], ip, name]) if name else ("ip", [s["ip"], ip]))
+    # a name of one's own after a new IP: one alert says what to do, whichever of the two is seen first (the server
+    # writes the name's error a moment before the new address); when its owner moved it already, that it is right
+    if ip_new and not name:
+        new.append(("ip", [s["ip"], ip]))
+    elif ip_new and not own:
+        new.append(("ipname", [s["ip"], ip, name]))
+    elif ip_new and not error:
+        new.append(("ipownok", [s["ip"], ip, name]))
+    elif ip_new and not s.get("ddns"):
+        new.append(("ipown", [s["ip"], ip, name]))
     s["ip"] = ip or s.get("ip")
     if error and not s.get("ddns"):
-        if not (own and ip_new):          # (a name of one's own after a new IP: that alert said what to do)
+        if not (own and ip_new):
             new.append(("ddnsown" if own else "ddns", [name, error]))
     elif s.get("ddns") and not error and name:          # (not when it was turned off)
         new.append(("ddnsok", [name]))

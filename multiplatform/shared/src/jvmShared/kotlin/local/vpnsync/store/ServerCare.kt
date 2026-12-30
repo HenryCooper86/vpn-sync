@@ -446,7 +446,10 @@ class ServerCare {
                 val own = p == DynamicDNS.Provider.own
                 val input = if (own) null else DynamicDNS.tokenInput(token)
                 if (!DynamicDNS.validName(name, p) || (!own && input == null)) return tr("That name or token can't be used.")
-                store.newTool(server, "vpn-ddns", "set", DynamicDNS.setArguments(p, name), stdin = input, timeout = 420)
+                // (a name of the owner's own as two words of the command: tools from before it answer with their help, which has
+                // no "vpn-ddns set own", and that is how they are known to be too old)
+                if (own) store.newTool(server, "vpn-ddns", "set own", shellQuoted(name.trim()), stdin = null, timeout = 420)
+                else store.newTool(server, "vpn-ddns", "set", DynamicDNS.setArguments(p, name), stdin = input, timeout = 420)
             } else store.newTool(server, "vpn-ddns", "off", timeout = 300)
         } catch (e: CancellationException) {
             throw e

@@ -83,15 +83,15 @@ struct DynamicDNSRow: View {
 
     /// Turns it on with the name typed. Pocket ID keeps its own name while dynamic DNS is off: another one is asked about first.
     private func use() async {
-        let p = provider
-        let args = ["ddns", server, p.rawValue, name.trimmingCharacters(in: .whitespaces)]
+        let dns = provider
+        let args = ["ddns", server, dns.rawValue, name.trimmingCharacters(in: .whitespaces)]
         // (nothing on stdin without a token: not even an empty line)
-        let on = { _ = Task { await change(args, String(localized: "Turning on dynamic DNS…"), p.needsToken ? token : nil) } }
+        let on = { _ = Task { await change(args, String(localized: "Turning on dynamic DNS…"), dns.needsToken ? token : nil) } }
         guard hasPocketID else { on(); return }
         working = true
         let (code, out) = await m.runCLI(["addon", server, "domain", "pocketid"], quiet: true)
         working = false
-        let new = DynamicDNS.fullName(args[3], p)
+        let new = DynamicDNS.fullName(args[3], dns)
         if code == 0, let pocket = DynamicDNS.pocketIDName(out), pocket != new {
             leaving = Leaving(title: String(localized: "Use \(new)?"), button: String(localized: "Use This Name"), name: pocket, go: on)
         } else { on() }
