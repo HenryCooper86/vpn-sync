@@ -193,7 +193,7 @@ own service code and its signed driver, `wireguard.dll`.
 For example `vpn-update status` prints, among other lines,
 
 ```
-TOOLS	1.23.0
+TOOLS	1.24.0
 UPDATE	xray	Xray	26.10.2	26.11.9	1	urgent
 ```
 
