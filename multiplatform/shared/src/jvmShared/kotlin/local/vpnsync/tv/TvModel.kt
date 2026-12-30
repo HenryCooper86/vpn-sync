@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import local.vpnsync.link.AmneziaConf
 import local.vpnsync.link.LinkEngine
 import local.vpnsync.link.LinkEntry
 import local.vpnsync.link.LinkFailed
@@ -59,7 +60,9 @@ class TvModel(
      * Keeps [p]. It takes the place of the one of that type for the same server and device; other types stay. The first
      * one for a server and device is what connects. From then on the choice is the TV's own (its Connect with row): one of
      * another type that is sent is kept beside it and doesn't take over, since the Mac and the iPhone can only send
-     * WireGuard, and someone who chose a disguised type may be where that gives them away. False when the TV couldn't.
+     * WireGuard, and someone who chose a disguised type may be where that gives them away. A WireGuard one with another
+     * key than the one kept says the device has new keys on its server: the other types kept for it get no answer any
+     * more, so they go (a chosen one among them stays chosen: [LinkNote.TypeGone]). False when the TV couldn't.
      */
     fun keep(p: TvProfile): Boolean {
         val e = TvEntry(p.server.trim().take(60), p.device.trim().take(60))
@@ -69,11 +72,19 @@ class TvModel(
         val known = e in profiles
         val before = if (known) has(e) else emptySet()
         val use = if (known) use(e) else type
+        val rekeyed = type == LinkType.WireGuard && LinkType.WireGuard in before && try {
+            val old = secrets.get(account(e))
+            old != null && privateKey(old) != privateKey(p.conf)
+        } catch (_: Exception) { false }
+        val after = if (rekeyed) setOf(type) else before + type
         try { writeTypes(e, mapOf(type to p.conf)) } catch (_: Exception) { return false }
-        // (what is up is put up again only when its profile is the one that came)
-        keepTypes(e, before + type, again = use == type)
+        // (what is up is put up again only when its profile is the one that came, or has gone)
+        keepTypes(e, after, again = use == type || use in before && use !in after, later = !rekeyed)
         return true
     }
+
+    /** (Compared, and nothing else: it's a key.) */
+    private fun privateKey(conf: String): String? = AmneziaConf.parse(conf)?.firstOrNull { it.section == "interface" && it.key == "privatekey" }?.value
 
     // MARK: getting one
 

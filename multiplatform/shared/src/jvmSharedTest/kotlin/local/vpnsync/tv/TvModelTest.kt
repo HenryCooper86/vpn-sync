@@ -94,6 +94,27 @@ class TvModelTest {
         assertTrue(f.m.keep(again)); runCurrent(); assertEquals(again.conf, f.tunnel.up)
     }
 
+    private val rekeyed = CONF.replace("PrivateKey = $KEY", "PrivateKey = $PRIVATE")
+
+    @Test fun newKeysSentAsWireGuardDropTheOtherTypes() = runTest {
+        val f = Both(this)
+        f.m.keep(TvProfile("Tokyo", "tv", CONF)); f.m.keep(TvProfile("Tokyo", "tv", awgProfile())); val e = f.m.profiles.single()
+        f.m.useType(e, LinkType.AmneziaWG); f.m.connect(); runCurrent()
+        // the device's keys were replaced on the server: what the TV had for it gets no answer any more
+        assertTrue(f.m.keep(TvProfile("Tokyo", "tv", rekeyed))); runCurrent()
+        assertEquals(setOf(LinkType.WireGuard), f.m.has(e)); assertEquals(LinkType.AmneziaWG, f.m.use(e)); assertNull(f.secrets.values["tv/amneziawg/Tokyo/tv"])
+        assertEquals(LinkState.Off, f.m.link); assertEquals(TvNote.TypeGone, f.m.note); assertNull(f.tunnel.up)
+    }
+
+    @Test fun newKeysWithWireGuardInUseJustDropTheOtherType() = runTest {
+        val f = Both(this)
+        f.m.keep(TvProfile("Tokyo", "tv", CONF)); f.m.keep(TvProfile("Tokyo", "tv", awgProfile())); val e = f.m.profiles.single()
+        f.m.connect(); runCurrent()
+        assertTrue(f.m.keep(TvProfile("Tokyo", "tv", rekeyed))); runCurrent()
+        assertEquals(setOf(LinkType.WireGuard), f.m.has(e)); assertEquals(rekeyed, f.tunnel.up); assertNull(f.prefs.values["tv.types"])
+        assertEquals(setOf("tv.Tokyo/tv"), f.secrets.values.keys)
+    }
+
     @Test fun aDisguisedOneAloneHasNoWireGuard() = runTest {
         val f = Both(this)
         assertTrue(f.m.keep(TvProfile("Tokyo", "tv", awgProfile(STRONGER))))
