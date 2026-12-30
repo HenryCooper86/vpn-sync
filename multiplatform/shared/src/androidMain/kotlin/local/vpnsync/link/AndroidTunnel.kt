@@ -14,10 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -112,26 +110,12 @@ class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge
     // MARK: another network
 
     /**
-     * Tells the library when the device is on another network, for as long as the tunnel is up. Android itself sends what
-     * a socket outside the VPN sends over the network that is there now; what is missing without this is the word to the server, which
-     * goes on sending to the old address until something comes from the new one. Changes that come together are one. Where new
-     * sockets couldn't be had there are none at all, so that is tried again without waiting for the next change.
+     * Tells the library when the device is on another network, for as long as the tunnel is up ([followNetworks] says when).
+     * Android itself sends what a socket outside the VPN sends over the network that is there now; what is missing without
+     * this is the word to the server, which goes on sending to the old address until something comes from the new one.
      */
-    private suspend fun follow(handle: Int) {
-        var told: Map<Network, Boolean>? = null
-        networks().collectLatest { now ->
-            delay(QUIET_MS)
-            // (the first is what it was started on)
-            if (told == null) told = now
-            if (now == told || now.isEmpty()) return@collectLatest
-            while (true) {
-                val code = Native.networkChanged(handle)
-                Log.i(TunnelService.TAG, "another network: $code")
-                if (code == 0) told = now
-                if (code == 0 || code == Native.NONE || code == Native.ENDED) break
-                delay(AGAIN_MS)
-            }
-        }
+    private suspend fun follow(handle: Int) = followNetworks(networks()) {
+        Native.networkChanged(handle).also { Log.i(TunnelService.TAG, "another network: $it") }
     }
 
     /** The networks under the VPN, and whether each leads to the internet as far as Android knows. */
@@ -157,9 +141,6 @@ class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge
     }
 
     companion object {
-        private const val QUIET_MS = 1_000L
-        private const val AGAIN_MS = 5_000L
-
         // (the process has one library and one service, so also one of these, whoever makes this class)
         private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val turn = Mutex()
