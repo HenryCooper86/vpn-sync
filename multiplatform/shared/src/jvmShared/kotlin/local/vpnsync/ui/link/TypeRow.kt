@@ -90,10 +90,11 @@ private fun TypesContent(store: Store, t: ThisDevice, e: LinkEntry, close: () ->
     val shown = use?.shown.orEmpty()
     fun look() {
         looking = true; error = null; none = false
+        val before = has
         store.launchChange {
             try {
                 t.lookForTypes(store, e.server, again = true)
-                none = t.has(e) == setOf(LinkType.WireGuard)
+                none = t.has(e) == before
             } catch (x: CancellationException) { throw x } catch (x: Exception) { error = said(x) } finally { looking = false }
         }
     }
@@ -105,7 +106,8 @@ private fun TypesContent(store: Store, t: ThisDevice, e: LinkEntry, close: () ->
                 else tr("With %@, this computer goes straight to %@, not through %@ first.", shown, e.server, through),
         ) {
             for (type in LinkType.entries.filter { it in has }) row { TypeChoice(type, type == use, "this-type-${type.id}") { t.useType(e, type) } }
-            if (has == setOf(LinkType.WireGuard) && use == LinkType.WireGuard) {
+            // (with the chosen one gone, the server may have it again by now)
+            if (has == setOf(LinkType.WireGuard) && use == LinkType.WireGuard || use !in has && (t.types - has).isNotEmpty()) {
                 row {
                     if (looking || t.fetching == e.server) ProgressRow(tr("Getting its profile…"))
                     else ActionRow(tr("Look for Other Types"), "arrow.clockwise") { look() }

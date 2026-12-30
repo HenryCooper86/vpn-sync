@@ -367,7 +367,8 @@ class ThisDeviceCardTest {
         says("AmneziaWG isn't set up for pixel on Tokyo any more. Choose another type to connect.")
         assertNull(x.engine.up)
         onNodeWithText("Choose Type…").performClick(); waitForIdle()
-        onNodeWithText("Look for Other Types").assertDoesNotExist()
+        // (the server may have it again by now)
+        onNodeWithText("Look for Other Types").assertExists()
         onNodeWithTag("this-type-wireguard").performClick(); later(x)
         x.sheets.close(); waitForIdle()
         onNodeWithText("Choose Type…").assertDoesNotExist()
@@ -386,6 +387,25 @@ class ThisDeviceCardTest {
         says("This version of VPN Sync can't read which type was chosen for Tokyo. Choose one to connect.")
         assertNull(x.engine.up)
         onNodeWithText("Choose Type…").assertExists()
+    }
+
+    @Test fun aGoneTypeThatIsBackIsFoundByLooking() = card(both) { x ->
+        x.gives()
+        x.setUp("Tokyo")
+        x.t.useType(x.tokyo, LinkType.AmneziaWG)
+        x.gives(amnezia = null)
+        x.scope.backgroundScope.launch { x.t.getAgain(x.store, "Tokyo") }
+        later(x)
+        show(x)
+        onNodeWithText("Connect").performClick(); later(x)
+        onNodeWithText("Choose Type…").performClick(); waitForIdle()
+        x.gives()
+        onNodeWithText("Look for Other Types").performClick(); later(x)
+        onNodeWithTag("this-type-amneziawg").assertIsSelected()
+        x.sheets.close(); waitForIdle()
+        onNodeWithText("Choose Type…").assertDoesNotExist()
+        onNodeWithText("Connect").performClick(); later(x)
+        assertEquals(disguised, x.engine.up)
     }
 
     @Test fun otherTypesAreLookedFor() = card(both) { x ->

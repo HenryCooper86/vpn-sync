@@ -503,6 +503,23 @@ class ThisDeviceTest : StoreTest() {
         check("off", listOf(t.link, engine.up, t.problem?.startsWith("The disguise was changed")), listOf(LinkState.Off, null, true))
     }
 
+    @Test fun aChosenTypeThatIsGoneCanBeLookedForAgain() = storeTest {
+        val (s, t) = both()
+        tokyo.amnezia -= "pixel"; t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)
+        check("gone", t.note to t.has(tokyoEntry), LinkNote.TypeGone to setOf(wg))
+        val plain = kept("Tokyo")
+        // still not there
+        log.clear(); t.lookForTypes(s, "Tokyo", again = true); check("asked", log, mutableListOf("fetched pixel"))
+        check("as it was", listOf(t.use(tokyoEntry), t.has(tokyoEntry), t.note), listOf(awg, setOf(wg), LinkNote.TypeGone))
+        // back on the server: kept, and what is here already isn't written again
+        tokyo.amnezia += "pixel"; extra = "# written another way\n"
+        t.lookForTypes(s, "Tokyo"); check("not by itself", disguised("Tokyo"), null)
+        t.lookForTypes(s, "Tokyo", again = true); advanceTimeBy(3_000)
+        check("back", listOf(t.use(tokyoEntry), t.has(tokyoEntry), disguised("Tokyo"), kept("Tokyo")), listOf(awg, setOf(wg, awg), tokyo.amneziaProfile("pixel"), plain))
+        check("and can be used", t.note to t.link, null to LinkState.Off)
+        t.connect(); advanceTimeBy(3_000); check("connects", engine.up, tokyo.amneziaProfile("pixel"))
+    }
+
     @Test fun getItsProfileAgainDropsATypeThatIsGone() = storeTest {
         val (s, t) = both()
         tokyo.amnezia -= "pixel"

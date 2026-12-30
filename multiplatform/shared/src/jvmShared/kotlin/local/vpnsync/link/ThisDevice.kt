@@ -94,13 +94,15 @@ class ThisDevice(
     /**
      * For a set-up from before there were types, or one that had only WireGuard: what else this device has on [server] is
      * fetched and added. Nothing goes down, and the profile in use isn't written again. Once while the app runs, unless
-     * the person asks [again]. Throws what to show.
+     * the person asks [again]. With the chosen type gone, asking [again] looks for what isn't here, that one among it.
+     * Throws what to show.
      */
     suspend fun lookForTypes(store: Store, server: String, again: Boolean = false) = taking.withLock {
         val e = entry(server) ?: return@withLock
         // (anything but WireGuard alone says they have been looked for)
-        if (has(e) != setOf(LinkType.WireGuard) || use(e) != LinkType.WireGuard) return@withLock
-        val others = tunnel.types - LinkType.WireGuard
+        val gone = use(e) !in has(e)
+        if (!(again && gone) && (has(e) != setOf(LinkType.WireGuard) || use(e) != LinkType.WireGuard)) return@withLock
+        val others = if (gone) tunnel.types - has(e) else tunnel.types - LinkType.WireGuard
         if (others.isEmpty() || !again && e in looked) return@withLock
         bring(store, e, again = true, only = others)
         looked += e
@@ -199,7 +201,9 @@ class ThisDevice(
         try { withContext(io) { write(e, found) } } catch (x: CancellationException) { throw x } catch (x: Exception) { throw StoreError.Failed(tr("Couldn't save the profile: %@", said(x))) }
         // (forgotten while it was being written)
         if (gone()) { val added = found.keys + has(e); withContext(io) { removeTypes(e, added) }; return }
-        if (part == null) keepTypes(e, found.keys) else keepTypes(e, has(e) - part + found.keys, reconnect = use(e)?.let { it in part } == true)
+        if (part == null) keepTypes(e, found.keys)
+        // (up again only when the profile in use is one that was brought, or one that went)
+        else keepTypes(e, has(e) - part + found.keys, reconnect = use(e)?.let { it in part && (it in has(e) || it in found) } == true)
     }
 
     /** All of [found] or nothing: when the store fails part way, what was there before is put back, as far as it lets that. */
