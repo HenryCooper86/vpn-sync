@@ -310,7 +310,10 @@ WireGuard or AmneziaWG. A device's profile gets there without typing a key with 
   "as" the device, "with AmneziaWG", when that is the one. The other types still need their own apps.
 - The TV connects with the type of the first profile it gets for a server. After that you switch it on the TV: sending a
   profile again, from the Mac for example, refreshes that type and leaves the TV on the one it uses. A WireGuard
-  profile with new keys (after **Replace Keys…**, say) also removes the old AmneziaWG one from the TV.
+  profile with new keys (after **Replace Keys…**, say) also removes the old AmneziaWG one, if the TV also has a
+  WireGuard one for it. If that was the type in use, the TV disconnects and says to choose another.
+- While the TV is set to AmneziaWG for a server, a profile for another device of that server is added to the list but
+  isn't switched to: choose it under **Connect through**.
 - The TV takes only profiles written the way the servers write them. One you edited by hand to add settings is
   refused.
 - **Licences**, the open-source code inside the app's VPN, is on the TV's first screen, or in **Settings** under

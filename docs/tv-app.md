@@ -45,8 +45,15 @@ Nobody wants to type a private key with a remote. The TV shows a code; the sende
 
 The TV tells the type from the profile's text. A profile of a type it doesn't use for that server is kept beside the
 one it does and doesn't take over, since some senders only have WireGuard. A WireGuard profile with another private key
-than the one kept means the device has new keys, so the other types kept for it are removed. It keeps one profile of
-each type for a server and device, and takes
+than the one kept means the device has new keys, so the other types kept for it are removed, if the TV also has a
+WireGuard one for it to compare with. When the type in use goes that way, the TV disconnects, and the screen for the
+profile that arrived says to choose one.
+
+While the chosen device of a server is on another type than WireGuard (or one that can't be read), a profile for another
+device name there is added but not chosen, also with the TV disconnected; the screen says which device the TV is still
+set to connect as.
+
+It keeps one profile of each type for a server and device, and takes
 only the sections and keys that the servers write (`link/ProfileCheck.kt`): a profile edited by hand with other
 settings is refused.
 

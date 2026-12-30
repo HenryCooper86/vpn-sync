@@ -14,7 +14,8 @@
   by up to about 9 MB. 32-bit x86 Android devices are no longer supported; arm64, 32-bit ARM and x86_64 are.
 - **AmneziaWG goes to a TV too**, from the Android, Windows and Linux app, which let you choose when the device has both
   types. A TV that has both has its own **Connect with** row, and that is where its type is switched: sending a profile
-  again, from the Mac too, doesn't switch it. The Mac app, the command and the iPhone send WireGuard for now. A TV with
+  again, from the Mac too, doesn't switch it. While it is set to AmneziaWG for a server, a profile for another device of
+  that server is added but not switched to. The Mac app, the command and the iPhone send WireGuard for now. A TV with
   an older VPN Sync says it is too old for AmneziaWG.
 - **The TV takes only profiles written the way the servers write them** now. One with settings added by hand is refused.
 - **Licences**: a page in the Android apps with the licences of the open-source code inside their VPN. On the phone in
