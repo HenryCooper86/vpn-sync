@@ -461,12 +461,16 @@ func TestClosedWhileItIsUsed(t *testing.T) {
 // Android takes the tun away when another VPN app is started.
 func TestATunThatGoesAway(t *testing.T) {
 	for _, k := range []Kind{WireGuard, AmneziaWG} {
-		fd, _ := newPair(t)
+		p, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fd := p[0]
 		c, err := Start(k, fd, settings(newKeys(t), newKeys(t), "", 0, freePort(t), "0.0.0.0/0"), yes)
 		if err != nil {
 			t.Fatal(err)
 		}
-		unix.Shutdown(fd, unix.SHUT_RD) // (reading it ends from here on, as when the tun is gone)
+		unix.Close(p[1]) // (reading the other end fails from here on, as when the tun is gone)
 		for i := 0; ; i++ {
 			if _, err = c.Stats(); err != nil || i == 100 {
 				break
