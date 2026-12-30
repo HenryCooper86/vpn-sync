@@ -207,7 +207,8 @@ sequenceDiagram
 
 - **维护：** `vpn-update check`（每天）和 `vpn-update apply`（你点**更新**时）：新的 Xray 或 sing-box 发布版会被下载，用 GitHub 的 SHA-256 校验，先试用，无法启动就回滚。安全更新来自系统的软件包管理器。
 - **备份：** 服务器上用 `vpn-backup`；命令在你的电脑上加密这份副本（AES-256 配合 HMAC-SHA256，密钥由口令经 PBKDF2 得出），也可以每小时自动做一次。
-- **动态 DNS**（DuckDNS、Cloudflare）、**IPv6**、**第二个 SSH 端口**、**安全审计**（`vpn-audit`、`--harden`）和**服务器互相监视**，各自是服务器上的一个工具。
+- **动态 DNS**（DuckDNS、Cloudflare、自己的域名）、**IPv6**、**第二个 SSH 端口**、**安全审计**（`vpn-audit`、`--harden`）和**服务器互相监视**，各自是服务器上的一个工具。
+  用自己的域名时（`vpn-ddns set own`），`/etc/vpn-sync/ddns.conf` 里没有令牌，`update` 只查询域名，域名没指向服务器时以状态 1 退出。这时 `vpn-notify` 发送 `ddnsown` 提醒，IP 刚变化时则发送 `ipown`；域名重新指向服务器时再说一次。
 - **隐私**（`vpn-privacy`）：隔离设备、阻止访问云服务商元数据地址的防火墙规则，通过 TLS 转发的 DNS，以及系统日志保留多久。各自是一个开关，都可以撤销。
 - **访问家里**（`vpn-home`）：一个单独的 WireGuard 接口（`wghome`），由家里的设备主动连接；代表共享设备的地址（10.80-111.77.0/24）；只让指定的设备通过、不允许反向连接的防火墙规则；以及只向这些设备回答 `.home` 名字的解析器。家里那一端：Linux 上是一个脚本，Mac 应用里是 `homegate/`（把 WireGuard 和网络栈放进一个程序，不需要 root），或路由器自带的 WireGuard。
 - **两台服务器串联**（`vpn-relay`）：第一台服务器把设备的 WireGuard 数据包转发到第二台的端口，自己没有密钥；设备的配置文件写的是第一台的地址和第二台的密钥。域名指向变化时，一分钟内跟上。

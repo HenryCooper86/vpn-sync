@@ -25,7 +25,8 @@ The iPhone app's set, screen for screen:
   - **Server care** (a card under Upkeep): Privacy & Protection (the four switches of `vpn-privacy`, and as its second tab the security audit: `vpn-audit`, each check ok, warning or problem, and
     **Apply Safe Hardening** behind a question, `vpn-audit --harden`); the server's own alerts (`vpn-notify`: ntfy,
     Telegram or a webhook, their language, a test, off, and a heartbeat); dynamic DNS (`vpn-ddns`: DuckDNS or
-    Cloudflare, off; the token goes over stdin, the command may take minutes, and a lost answer is read back);
+    Cloudflare, or your own name, which has no token; or off; a token goes over stdin, the command may take
+    minutes, and a lost answer is read back);
     and an encrypted backup (`vpn-backup create`, sealed here with a passphrase typed twice into the file
     `vpn-sync backup` makes and opened again before it's handed out; Android shares or saves it, a computer saves it
     where you pick). In the data allowance card, the **overage guard** (`vpn-usage guard`): a switch, a sheet to tick

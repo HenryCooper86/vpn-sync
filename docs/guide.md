@@ -137,8 +137,9 @@ check looks at how the device is set up now; it can't tell what a browser with a
   client can try the second when the first doesn't answer. Older profiles keep working.
 - **Alerts from the server** (Settings → Alerts): each server can message you by itself through ntfy,
   Telegram or a webhook, also while your Mac, iPhone and iPad are off: a VPN that failed or works again, a
-  restart, a new IP, memory or disk over 90%, devices at 80% and 100% of a limit, or at their last day, a device that moved from
-  one VPN to another (the first may be blocked where it is), and subscriptions that
+  restart, a new IP, a dynamic DNS name that couldn't be moved to a new IP, or a name of your own that no longer
+  leads to the server, memory or disk over 90%, devices at 80% and 100% of a limit, or at their last day, a device
+  that moved from one VPN to another (the first may be blocked where it is), and subscriptions that
   stopped or whose certificate isn't renewed, and a device in use from more places than its limit or a person with more
   devices in use than theirs: "pixel-8 is in use from 3 places at once. Its limit is 2." or "Alex has 3 devices in use at
   once. The limit is 2.", with "It's paused for at least an hour." or "It's paused until midnight at the earliest."
@@ -356,32 +357,49 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   a sync would change; it is in the button's right-click menu and in **Tools → Check** (⇧⌘R).
 - **A new IP:** the server rewrites its own profiles at boot and every 15 minutes. The Mac pulls
   fresh copies and fixes OpenVPN Connect. With a Lightsail key, it finds the new IP by itself.
-- **Dynamic DNS** (**Edit Server…** on the Mac, or `vpn-sync ddns`): profiles and links get a name instead of
-  the IP, from [DuckDNS](https://www.duckdns.org) or a domain of your own on Cloudflare. The server moves the name
-  to its new IP at boot and every 15 minutes, so after an IP change devices keep working with the profiles they
-  have and nothing needs rewriting. Turning it on, the server first points the name at itself and waits until
-  this server's resolver and a public one both say so; only then does every profile, link, setup page and
-  subscription address get the name, all of them or none. Devices keep working with the profiles they have
-  until the IP changes, and each needs its new profile once. **Off** puts the IP back everywhere (each device
-  again needs its profile once) and leaves the name where it points. The token stays on the server, readable by
-  root only. If moving the name fails, the server tries again every 15 minutes and alerts you once. On some
-  networks in China duckdns.org names don't always resolve; a domain of your own is more reliable there.
+- **Dynamic DNS** (**Edit Server…** on the Mac, or `vpn-sync ddns`): profiles and links get a name instead of the
+  IP, from [DuckDNS](https://www.duckdns.org), a domain of your own on Cloudflare, or a name of your own at any DNS
+  provider (below). With DuckDNS or Cloudflare the server moves the name to its new IP at boot and every 15
+  minutes, so after an IP change devices keep working with the profiles they have and nothing needs rewriting.
+  Turning either of these on, the server first points the name at itself and waits until this server's resolver and
+  a public one both say so; only then does every profile, link, setup page and subscription address get the name,
+  all of them or none. Devices keep working with the profiles they have until the IP changes, and each needs its
+  new profile once. **Off** puts the IP back everywhere (each device again needs its profile once) and leaves the
+  name where it points. The token stays on the server, readable by root only. If moving the name fails, the server
+  tries again every 15 minutes and alerts you once. On some networks in China duckdns.org names don't always
+  resolve; a domain of your own is more reliable there.
+  - **A name of your own** (**Your own name** in the apps; `vpn-sync ddns <server> own vpn.example.com`): a name
+    you keep pointed at the server yourself, at any DNS provider (Lightsail's DNS, Route 53, your registrar,
+    anything). There is no token, and the server asks nothing of any DNS provider. First give the name an A record
+    for the server's IP: turning it on works only once the name leads to the server, for the server's own resolver
+    and for a public one. It waits up to 3 minutes; else nothing changes, and it says which record to add. After
+    that everything gets the name as above, subscriptions get a Let's Encrypt certificate for it, and each device
+    needs its new profile once. The difference is that the server never moves the name. At boot and every 15
+    minutes it only looks it up. When the name stops leading to the server (the IP changed, or the record was
+    changed), the server's alerts say so once, and once more when it leads there again; `vpn-sync doctor`,
+    `vpn-sync ddns <server> status` and the apps say so too. You then change the record where you keep your DNS;
+    profiles keep the name meanwhile. So it works best with a static IP (on Lightsail, a static IP attached to the
+    instance is free and never changes). It has only been tried in test containers, with a stand-in for DNS: not
+    yet with a real name.
 - **IPv6** (**Edit Server…** → IPv6 on the Mac, *server* → IPv6 in the menus, or `vpn-sync ipv6`): off by default.
-  Turned on, the server finds its public IPv6 address and checks that it is its own and global, every VPN it
-  has listens on IPv6 as well (OpenVPN listens on both; WireGuard, AmneziaWG and the sing-box add-ons already
-  did; Xray/Reality is changed to listen on all addresses), and its firewall opens the VPN ports for IPv6. On
-  Lightsail, VPN Sync opens the same ports in Lightsail's separate IPv6 firewall too, and closes them again
-  with **Off**. **Without dynamic DNS**, OpenVPN profiles get the IPv6 address as a second `remote` line, tried
-  after the IPv4 one, and each device needs its new OpenVPN profile once. WireGuard profiles and the VLESS,
-  Hysteria2, TUIC, Shadowsocks and AmneziaWG links hold one address only, so they stay on IPv4. **With dynamic
-  DNS** the name gets an IPv6 (AAAA) record next to its IPv4 one, kept up to date, and no profile changes: the
-  name leads to both, so every profile and link can use either. Turning it on restarts OpenVPN and Xray once,
-  so connected devices reconnect. All or none: if a step fails, everything is put back. **Off** undoes all of
-  it: the AAAA record is removed, OpenVPN listens as before and the profiles are IPv4 only again. A server
-  without a public IPv6 address can't turn it on and keeps working as before. If the server's IPv6 address
-  changes, it rewrites its profiles (or the AAAA record) by itself every 15 minutes, like it does for IPv4, and
-  `vpn-sync doctor` says when IPv6 is on but the address no longer matches. The provider's firewall must allow
-  IPv6 for the VPN ports; VPN Sync does it on Lightsail, elsewhere it's yours to open.
+  Turned on, the server finds its public IPv6 address and checks that it is its own and global, every VPN it has
+  listens on IPv6 as well (OpenVPN listens on both; WireGuard, AmneziaWG and the sing-box add-ons already did;
+  Xray/Reality is changed to listen on all addresses), and its firewall opens the VPN ports for IPv6. On Lightsail,
+  VPN Sync opens the same ports in Lightsail's separate IPv6 firewall too, and closes them again with **Off**.
+  **Without dynamic DNS**, OpenVPN profiles get the IPv6 address as a second `remote` line, tried after the IPv4
+  one, and each device needs its new OpenVPN profile once. WireGuard profiles and the VLESS, Hysteria2, TUIC,
+  Shadowsocks and AmneziaWG links hold one address only, so they stay on IPv4. **With dynamic DNS** the name gets
+  an IPv6 (AAAA) record next to its IPv4 one, kept up to date, and no profile changes: the name leads to both, so
+  every profile and link can use either. With a name of your own the server can't add or remove that record:
+  turning IPv6 on says which AAAA record to add (until then devices reach the server over IPv4), and before turning
+  IPv6 off, take the record away, or a device that tries IPv6 first can't connect. Turning IPv6 on restarts OpenVPN
+  and Xray once, so connected devices reconnect. All or none: if a step fails, everything is put back. **Off**
+  undoes all of it: the AAAA record it made is removed, OpenVPN listens as before and the profiles are IPv4 only
+  again. A server without a public IPv6 address can't turn it on and keeps working as before. If the server's IPv6
+  address changes, it rewrites its profiles (or the AAAA record) by itself every 15 minutes, like it does for IPv4
+  (the record of a name of your own you change yourself), and `vpn-sync doctor` says when IPv6 is on but the
+  address no longer matches. The provider's firewall must allow IPv6 for the VPN ports; VPN Sync does it on
+  Lightsail, elsewhere it's yours to open.
 - **China direct** (**Make China-Direct Profiles…** in a device's menu, or `vpn-sync split`): a WireGuard and
   an OpenVPN profile that send most Chinese addresses (about 90%) past the VPN, from the Mac's country table.
   They're files, too big for a QR code, and a sync keeps them current. With the WireGuard one, other private
@@ -474,10 +492,12 @@ The **+** next to the services installs more on a server:
 - **Pocket ID** ([pocket-id.org](https://pocket-id.org)) is a sign-in service of your own: apps you run yourself
   (Nextcloud, Immich, Jellyfin, anything that knows OpenID Connect) let you in with a passkey instead of a password.
   VPN Sync doesn't sign in with it, and a VPN connection can't.
-  - **It needs dynamic DNS** on that server: a passkey belongs to a name, and an IP address can't have one. It also
-    needs TCP 80, for a Let's Encrypt certificate: the one subscriptions have when they're on, else one of its own, and
-    you accept Let's Encrypt's terms as for subscriptions. It answers on TCP 8449, which is open to the internet, as
-    the apps that sign in with it must reach it; they need TLS 1.3.
+  - **It needs dynamic DNS** on that server: a passkey belongs to a name, and an IP address can't have one. A name
+    of your own counts, and is the better choice here: passkeys belong to the name, and a domain of your own
+    doesn't depend on duckdns.org resolving. It also needs TCP 80, for a Let's Encrypt certificate: the one
+    subscriptions have when they're on, else one of its own, and you accept Let's Encrypt's terms as for
+    subscriptions. It answers on TCP 8449, which is open to the internet, as the apps that sign in with it must
+    reach it; they need TLS 1.3.
   - **Where it is:** like every add-on, it's installed and removed on the Mac or with the command.
   - **Getting in:** once it's installed there's a **one-time sign-in link**: on the Mac in Pocket ID's entry in the
     **+** (**Open Sign-In Link**, or copy it); in the iPhone and iPad app and the Android, Windows and Linux app on the
@@ -582,12 +602,12 @@ vpn-sync backup tokyo ~/tokyo.vpnbackup
 vpn-sync restore osaka ~/tokyo.vpnbackup
 ```
 
-- **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2,
-  Shadowsocks 2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, Pocket ID's people, passkeys and apps, the server alerts with the
-  servers watched and the heartbeat, dynamic DNS with its token, whether IPv6 is on, whether each device's data on
-  Hysteria2, Shadowsocks and TUIC is counted, and the limits (of places and devices at once
-  too), last days, pauses and usage.
-  Security updates, fail2ban, BBR and Netdata are installed again.
+- **In it:** OpenVPN's certificates, WireGuard's peers, the devices' profiles, Reality, Hysteria2, Shadowsocks
+  2022, TUIC and AmneziaWG with their users, AdGuard Home's settings, Pocket ID's people, passkeys and apps, the
+  server alerts with the servers watched and the heartbeat, dynamic DNS with its token (a name of your own has
+  none: the backup holds the name), whether IPv6 is on, whether each device's data on Hysteria2, Shadowsocks and
+  TUIC is counted, and the limits (of places and devices at once too), last days, pauses and usage. Security
+  updates, fail2ban, BBR and Netdata are installed again.
 - **Not in it:** subscription addresses (they have the server's address in them), your own scripts, the
   24-hour report, and AdGuard Home's statistics and query log. It says what you had, so you can set it up again.
 - **The passphrase** isn't kept on the server or in the file (the Mac's Keychain has it if you use Settings).
@@ -599,11 +619,14 @@ vpn-sync restore osaka ~/tokyo.vpnbackup
 - **Devices just reconnect** if the new server gets the old static IP (as on Lightsail or EC2), or their
   profiles have a host name that you point at it (within a week). Otherwise they need their new profiles.
   If the IP is set on the server's own network interface, move it before you restore.
-- **With dynamic DNS** in the backup, the new server takes the name over as the last step of the restore (a
-  few minutes), and devices reconnect with the profiles they have. Turn dynamic DNS off on the old server, or
-  shut it down: while it has the name on, it takes it back within 15 minutes. If the name can't be moved, the
-  profiles get the new IP and the restore says so; turned on again with the same name, the devices' profiles
-  work as they are.
+- **With dynamic DNS** in the backup (DuckDNS or Cloudflare), the new server takes the name over as the last step
+  of the restore (a few minutes), and devices reconnect with the profiles they have. Turn dynamic DNS off on the
+  old server, or shut it down: while it has the name on, it takes it back within 15 minutes. If the name can't be
+  moved, the profiles get the new IP and the restore says so; turned on again with the same name, the devices'
+  profiles work as they are.
+- **With a name of your own** in the backup, the restore only checks whether the name leads to the new server. When
+  it doesn't yet, dynamic DNS is left off there and the restore says so: point the name at the new server, then
+  turn it on again.
 - **With IPv6** in the backup, it is turned on again before dynamic DNS, which then gives the name the new
   server's IPv6 address. A server without a public IPv6 address says so and the restore goes on without it.
 - **AmneziaWG** is installed first (about 5 minutes where its module has to be built). On a server that can't
@@ -1052,13 +1075,14 @@ profiles use the current IP and what changed since last time.
 - **Settings** links to the website, how VPN Sync works, and the privacy page (what the apps keep, and whom they
   talk to).
 - **Guest Pass** is in the server's **…** menu, and **Lost Device — Revoke & Re-issue…** in the device's menu.
-- **Server care** (a card on the server's page; servers whose tools are older than 1.12.0 say so and need Set Up on the Mac):
-  the **security audit** (`vpn-audit`: each check as ok, warning or problem, and **Apply Safe Hardening**, which tightens
-  the secret files' permissions, turns SSH passwords off when a key login exists, and turns MPTCP off); **server
-  alerts** (ntfy, Telegram or a webhook, in English or Chinese, a test, off, and the heartbeat address); **dynamic DNS**
-  (DuckDNS or Cloudflare, or off); and **Backup**, an encrypted file made with a passphrase typed twice (without the
-  passphrase it is of no use), handed to the share sheet or Files. It is the file `vpn-sync backup` makes. Restoring
-  stays on the computer. The tokens and addresses go to the server over SSH, are never shown again and are not kept on the phone.
+- **Server care** (a card on the server's page; servers whose tools are older than 1.12.0 say so and need Set Up on
+  the Mac): the **security audit** (`vpn-audit`: each check as ok, warning or problem, and **Apply Safe
+  Hardening**, which tightens the secret files' permissions, turns SSH passwords off when a key login exists, and
+  turns MPTCP off); **server alerts** (ntfy, Telegram or a webhook, in English or Chinese, a test, off, and the
+  heartbeat address); **dynamic DNS** (DuckDNS, Cloudflare or your own name, or off); and **Backup**, an encrypted
+  file made with a passphrase typed twice (without the passphrase it is of no use), handed to the share sheet or
+  Files. It is the file `vpn-sync backup` makes. Restoring stays on the computer. The tokens and addresses go to
+  the server over SSH, are never shown again and are not kept on the phone.
 - The **Overage guard** switch is in the data allowance card: turning it on asks which devices to keep (the phone has no
   pins), and each reading of the allowance tells the server what the provider says is used.
 - The server list shows the total speed, how long each server takes to answer, and a "Best right now" line.
@@ -1161,7 +1185,7 @@ vpn-sync update <server> status | check [--now] | apply xray|sing-box|all | secu
 vpn-sync reality <server> status | site HOST | xhttp on [port] | off
 vpn-sync reality <server> sites [HOST...] [--json]    which sites Reality could look like, tried from the server, quickest first
 vpn-sync ssh-port <server> status | on [port] | off
-vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | off    a name that follows the IP
+vpn-sync ddns <server> status | duckdns <name> | cloudflare <host name> | own <host name> | off    a name instead of the IP
 vpn-sync ipv6 <server> status | on | off     also reachable over the server's IPv6 address
 vpn-sync sub <server> invite <device> [--hours N] | uninvite <device> | invites
 vpn-sync sub <server> sites <device> [everything | but ITEM... | only ITEM... | server]    which sites use the VPN on it
@@ -1498,12 +1522,15 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   and GitHub. Subscriptions and Pocket ID use Let's Encrypt. The Mac refreshes the country table from GitHub about once a month.
   A server you set up to watch another connects to that server's SSH port every minute (nothing is sent), and one
   with a heartbeat fetches the address you gave it every 5 minutes.
-  With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and
-  once a day, and when you turn it on it asks public DNS resolvers (Cloudflare's and Google's, over HTTPS) whether
-  the name leads to it. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org,
-  then ipv6.icanhazip.com) for its IPv6 address. With Encrypted DNS on, the server sends the site names its devices look up
-  to the service you chose (Quad9, Cloudflare, Mullvad or AliDNS). **Am I Protected?** asks public services which address
-  they see, only when you open it: 1.1.1.1 and checkip.amazonaws.com, and for IPv6 Cloudflare and api6.ipify.org.
+  With dynamic DNS on, the server talks to its provider (DuckDNS or Cloudflare's API) when its IP changes and once
+  a day, and when you turn it on it asks public DNS resolvers (Cloudflare's and Google's, over HTTPS) whether the
+  name leads to it. With a name of your own, no DNS provider is contacted: the server looks the name up with its
+  own resolver, and asks the public ones only when you turn it on and when its own resolver doesn't say the
+  server's IP. With IPv6 on, the server also asks a public address service over IPv6 (api6.ipify.org, then
+  ipv6.icanhazip.com) for its IPv6 address. With Encrypted DNS on, the server sends the site names its devices look
+  up to the service you chose (Quad9, Cloudflare, Mullvad or AliDNS). **Am I Protected?** asks public services
+  which address they see, only when you open it: 1.1.1.1 and checkip.amazonaws.com, and for IPv6 Cloudflare and
+  api6.ipify.org.
 - **A newer VPN Sync:** once a day while the Mac app is open, it asks GitHub's public list of releases
   (api.github.com) for the number of the newest one, so that it can say when one is out. Nothing is sent but that
   request: no account, no token, nothing about you or your servers. **Settings → General → Check for new versions**
@@ -1600,13 +1627,14 @@ profile files are kept on the server in `/root/vpn-sync-backups/`.
   it again (its panel is then on port 3001). **Pocket ID** needs TCP 80 the same way.
 - **OpenVPN speeds** update once a minute, with its status file. Connects show within seconds.
 - **A WireGuard device** counts as connected while its last handshake is under 3 minutes old.
-- **Phones and TVs** can't be updated remotely: after an IP change they need their profile again, unless
-  dynamic DNS is on and their profile has the name.
+- **Phones and TVs** can't be updated remotely: after an IP change they need their profile again, unless dynamic
+  DNS is on and their profile has the name (a name of your own, once you have pointed it at the new IP).
 - **IPv6 and profiles:** without dynamic DNS only OpenVPN profiles hold the IPv6 address (as a second one, after
   the IPv4 address). WireGuard profiles and the links stay on IPv4.
 - **Idle auto-stop** saves no money: providers bill a stopped server, and a Lightsail server without a static IP
-  gets a new address when it starts again, unless it has dynamic DNS. It only counts time this Mac watched the
-  server without a break, so a night of sleep or a lost connection starts the count again.
+  gets a new address when it starts again, unless it has dynamic DNS with DuckDNS or Cloudflare. It only counts
+  time this Mac watched the server without a break, so a night of sleep or a lost connection starts the count
+  again.
 - **Cloud providers:** only Lightsail has run with a real account. Hetzner, DigitalOcean, Vultr, Tencent Cloud,
   Alibaba Cloud and Huawei Cloud were built from their documentation and tested against stand-ins, so check the
   provider's console after a change there.

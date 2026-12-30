@@ -312,8 +312,11 @@ The web root keeps files under the SHA-256 of each token, not the token, and no 
   Security updates come from the system's package manager.
 - **Backups:** `vpn-backup` on the server; the command encrypts the copy on your computer (AES-256 with
   HMAC-SHA256, the key from your passphrase with PBKDF2), and can do it every hour by itself.
-- **Dynamic DNS** (DuckDNS, Cloudflare), **IPv6**, a **second SSH port**, a **security audit** (`vpn-audit`,
-  `--harden`) and **servers watching each other** are each one tool on the server.
+- **Dynamic DNS** (DuckDNS, Cloudflare, a name of your own), **IPv6**, a **second SSH port**, a **security audit**
+  (`vpn-audit`, `--harden`) and **servers watching each other** are each one tool on the server.
+  With a name of one's own (`vpn-ddns set own`), `/etc/vpn-sync/ddns.conf` holds no token and `update` only looks
+  the name up, with exit status 1 while it doesn't lead to the server. `vpn-notify` then sends the alert `ddnsown`,
+  or `ipown` after a new IP, and says once when the name leads there again.
 - **Privacy** (`vpn-privacy`): firewall rules that keep devices apart and block the cloud's metadata address, a DNS
   forwarder over TLS, and how long the system's logs are kept. Each is its own switch and can be taken back.
 - **Reach Home** (`vpn-home`): a WireGuard interface of its own (`wghome`) that something at home calls, addresses that

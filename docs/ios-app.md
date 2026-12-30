@@ -32,8 +32,8 @@ only, never run, and in no build that is handed out ([what it needs](apple-relea
     so (`toolsTooOld`). Privacy: `vpn-privacy`, read by `ServerPrivacy` in shared/ (Views/PrivacyViews.swift). Security audit: `vpn-audit`, read by `SecurityAudit`/`AuditFinding` in shared/, **Apply Safe Hardening**
     is `vpn-audit --harden` behind a confirmation. Server alerts: `vpn-notify status|set|test|off|heartbeat`; the settings are
     JSON on stdin (`AlertsSetup`), never in a command line, never kept or shown again. Dynamic DNS: `vpn-ddns status|set|off`,
-    the token on stdin. Backup: `vpn-backup create` sealed on the phone (`BackupSeal`, CommonCrypto + Compression, no
-    new dependency) in the file `vpn-sync backup` makes (format in `shared/BackupFile.swift`; opened again before it is
+    the token on stdin (DuckDNS and Cloudflare; your own name, `set own`, has none). Backup: `vpn-backup create`
+    sealed on the phone (`BackupSeal`, CommonCrypto + Compression, no new dependency) in the file `vpn-sync backup` makes (format in `shared/BackupFile.swift`; opened again before it is
     handed to the share sheet; the temporary file is deleted when the sheet closes); restoring stays on the computer.
   - Overage guard: a switch in the data allowance card. The phone has no pins, so turning it on asks which devices to
     keep (`--keep`); after each allowance reading `vpn-usage guard used BYTES YYYY-MM` is passed on while it is on.
