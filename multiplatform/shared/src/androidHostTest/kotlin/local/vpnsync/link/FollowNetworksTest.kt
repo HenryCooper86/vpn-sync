@@ -71,6 +71,30 @@ class FollowNetworksTest {
         assertEquals(listOf(3_000L, 8_000L, 13_000L, 18_000L), calls)
     }
 
+    // (without new sockets nothing goes out, also on the network that the library was last told of)
+    @Test fun afterAFailureTheNetworkItWasToldOfBeforeIsToldOfAgain() = follow(-5) {
+        now(wifi); after(2_000)
+        now(bad); after(1_000)
+        now(wifi); after(60_000)
+        assertEquals(listOf(3_000L, 4_000L), calls)
+    }
+
+    @Test fun theTryingGoesOnWhenThatOneFailsToo() = follow(-1, -1, -1) {
+        now(wifi); after(2_000)
+        now(bad); after(2_000)
+        now(wifi); after(60_000)
+        assertEquals(listOf(3_000L, 5_000L, 10_000L, 15_000L), calls)
+    }
+
+    @Test fun afterAFailureWithNoNetworkInBetweenItIsTriedWhenOneIsBack() = follow(-1) {
+        now(wifi); after(2_000)
+        now(mobile); after(1_000)
+        now(emptyMap()); after(60_000)
+        assertEquals(listOf(3_000L), calls)
+        now(wifi); after(60_000)
+        assertEquals(listOf(3_000L, 64_000L), calls)
+    }
+
     @Test fun noCallAfterTheTunnelIsDown() = follow(-1) {
         now(wifi); after(2_000)
         now(mobile); after(1_000)

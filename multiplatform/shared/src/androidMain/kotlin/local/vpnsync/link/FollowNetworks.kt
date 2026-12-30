@@ -18,15 +18,19 @@ internal const val AGAIN_MS = 5_000L
  */
 internal suspend fun <N> followNetworks(networks: Flow<Map<N, Boolean>>, changed: suspend () -> Int) {
     var told: Map<N, Boolean>? = null
+    // (the last try left no sockets: then also the network that was told of before is news, and a try that a change cuts off
+    // isn't forgotten)
+    var failed = false
     networks.collectLatest { now ->
         delay(QUIET_MS)
         // (the first is what it was started on)
         if (told == null) told = now
-        if (now == told || now.isEmpty()) return@collectLatest
+        if (now.isEmpty() || (now == told && !failed)) return@collectLatest
         while (true) {
             val code = changed()
             if (code == 0) told = now
-            if (code == 0 || code == Native.NONE || code == Native.ENDED) break
+            failed = code != 0 && code != Native.NONE && code != Native.ENDED
+            if (!failed) break
             delay(AGAIN_MS)
         }
     }
