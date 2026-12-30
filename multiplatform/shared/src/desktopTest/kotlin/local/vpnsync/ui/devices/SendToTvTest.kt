@@ -205,7 +205,7 @@ class SendToTvTest {
             // a device without WireGuard, and one that isn't there: the TV isn't asked at all
             sends = 0
             val old = SendToTvModel(f.store, "Tokyo", "old", send = { _, _ -> sends++; TvSender.Result.Sent }); old.at = m.at; old.code = m.code; old.go()
-            assertEquals("old has no WireGuard profile, which is what the TV connects with.", old.error)
+            assertEquals("old has no profile that the TV can connect with.", old.error)
             f.connector.answers["vpn-export-profiles --device 'gone'"] = ok("", 65, "no such device: gone")
             val gone = SendToTvModel(f.store, "Tokyo", "gone", send = { _, _ -> sends++; TvSender.Result.Sent }); gone.at = m.at; gone.code = m.code; gone.go()
             assertTrue("no such device" in gone.error!!); assertEquals(0, sends)

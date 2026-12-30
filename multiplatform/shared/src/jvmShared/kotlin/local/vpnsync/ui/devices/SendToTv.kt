@@ -138,7 +138,7 @@ internal class SendToTvModel(
         job = store.launchChange {
             try {
                 val all = profiles(s, d)
-                if (all.isEmpty()) { error = tr("%@ has no WireGuard profile, which is what the TV connects with.", live?.title(d) ?: d); return@launchChange }
+                if (all.isEmpty()) { error = tr("%@ has no profile that the TV can connect with.", live?.title(d) ?: d); return@launchChange }
                 if (closed) return@launchChange
                 found = all.keys
                 // (there is something to choose that the person hasn't seen: it's shown, and nothing goes yet)

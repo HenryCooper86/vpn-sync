@@ -278,6 +278,16 @@
         }
       }
     },
+    "%@ has no profile that the TV can connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有电视可以用来连接的配置。"
+          }
+        }
+      }
+    },
     "%@ is in use from %lld places at once. Its limit is %lld.": {
       "localizations": {
         "zh-Hans": {
