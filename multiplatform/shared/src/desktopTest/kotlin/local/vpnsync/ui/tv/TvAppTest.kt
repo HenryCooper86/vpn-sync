@@ -192,6 +192,19 @@ class TvAppTest {
         onNodeWithTag("tv-connect-now").assertDoesNotExist(); focus("tv-done")
     }
 
+    @Test fun anotherDeviceNameDoesNotTakeOverFromAChosenType() = runDesktopComposeUiTest(960, 540) {
+        val m = both()
+        m.keep(TvProfile("Tokyo", "tv", awgProfile()))
+        setContent { Remote { TvApp(m) } }
+        focus("tv-press"); send(m, TvProfile("Tokyo", "tv2", CONF))
+        onNodeWithText("This TV is still set to connect as tv, with AmneziaWG. To use tv2, choose it under Connect through.").assertExists()
+        onNodeWithText("Ready to connect", substring = true).assertDoesNotExist(); onNodeWithTag("tv-connect-now").assertDoesNotExist()
+        keep("tv-got-held")
+        focus("tv-done"); press(Key.DirectionCenter); focus("tv-press")
+        assertEquals("tv", m.chosen?.device)
+        press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == awgProfile() }
+    }
+
     @Test fun aNewVersionIsOneMoreRow() = runDesktopComposeUiTest(960, 540) {
         val dir = java.nio.file.Files.createTempDirectory("tvupdate").toFile()
         val way = local.vpnsync.store.FakeInstall("android-tv").apply { readyAnswer = "Allow VPN Sync to install apps, then press Update again." }

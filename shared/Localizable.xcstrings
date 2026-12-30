@@ -6002,6 +6002,38 @@
         }
       }
     },
+    "This TV is still set to connect as %@. To use %@, choose it under Connect through.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV is still set to connect as %1$@. To use %2$@, choose it under Connect through."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视仍设为以 %1$@ 的身份连接。要使用 %2$@，请在“连接到”中选择它。"
+          }
+        }
+      }
+    },
+    "This TV is still set to connect as %@, with %@. To use %@, choose it under Connect through.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV is still set to connect as %1$@, with %2$@. To use %3$@, choose it under Connect through."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视仍设为以 %1$@ 的身份、使用 %2$@ 连接。要使用 %3$@，请在“连接到”中选择它。"
+          }
+        }
+      }
+    },
     "This version of VPN Sync can't read which type was chosen for %@. To connect to it, choose it under Connect through, then a type under Connect with.": {
       "localizations": {
         "zh-Hans": {

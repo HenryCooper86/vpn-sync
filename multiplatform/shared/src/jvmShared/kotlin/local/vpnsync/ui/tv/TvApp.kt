@@ -258,6 +258,9 @@ private fun TvUpdateRow(u: TvUpdate, modifier: Modifier) {
 /** The type the TV is to use for [e] isn't there, or can't be read: nothing connects until one is chosen. */
 private fun lost(m: TvModel, e: TvEntry): Boolean = m.use(e).let { it == null || it !in m.has(e) }
 
+/** The chosen one, where it is another device name on [e]'s server and not on WireGuard. */
+private fun heldBy(m: TvModel, e: TvEntry): TvEntry? = m.chosen?.takeIf { it != e && it.server == e.server && m.use(it) != LinkType.WireGuard }
+
 /** What is said of a profile that has just come. */
 private fun arrived(m: TvModel, a: TvModel.Adding.Got): String {
     val elsewhere = m.on && m.chosen != a.entry
@@ -272,6 +275,13 @@ private fun arrived(m: TvModel, a: TvModel.Adding.Got): String {
             use != null -> sentences(stays, tr("This TV was set to %@ for %@, which isn't there any more. To connect to it, choose it under Connect through, then a type under Connect with.", use.shown, server))
             else -> sentences(stays, tr("This version of VPN Sync can't read which type was chosen for %@. To connect to it, choose it under Connect through, then a type under Connect with.", server))
         }
+    }
+    // (another device name on the same server doesn't take over from a chosen type: TvModel.keep)
+    val held = heldBy(m, a.entry)
+    if (held != null) {
+        val type = m.use(held)
+        return if (type != null) tr("This TV is still set to connect as %@, with %@. To use %@, choose it under Connect through.", held.device, type.shown, a.entry.device)
+            else tr("This TV is still set to connect as %@. To use %@, choose it under Connect through.", held.device, a.entry.device)
     }
     val how = if (elsewhere) stays
         else when (m.link) { TvLink.Connected -> tr("It's connected as %@.", a.entry.device); TvLink.Off -> tr("Ready to connect as %@.", a.entry.device); else -> tr("Connecting…") }
@@ -379,7 +389,8 @@ private fun TvAdd(m: TvModel, a: TvModel.Adding) {
             }
         }
         is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), arrived(m, a)) {
-            if (lost(m, a.entry)) TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), main = true, size = 22)
+            // (held: no Connect here, since it would be read as connecting as the one that came)
+            if (lost(m, a.entry) || heldBy(m, a.entry) != null) TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), main = true, size = 22)
             else if (m.on && m.chosen != a.entry) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), size = 22)
                 TvButton(tr("Connect"), "power", { m.stopAdding(); m.choose(a.entry); if (!m.on) m.connect() }, Modifier.testTag("tv-connect-now"), main = true, size = 22)

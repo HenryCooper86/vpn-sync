@@ -123,6 +123,33 @@ class TvModelTest {
         f.m.connect(); runCurrent(); assertEquals(awgProfile(STRONGER), f.tunnel.up)
     }
 
+    @Test fun anotherDeviceNameDoesNotTakeOverFromAChosenType() = runTest {
+        val f = Both(this)
+        f.m.keep(TvProfile("Tokyo", "tv", awgProfile())); val e = f.m.profiles.single()
+        // off, so a sent profile would otherwise be the chosen one, and Connect would go out as plain WireGuard
+        assertTrue(f.m.keep(TvProfile("Tokyo", "tv2", CONF)))
+        assertEquals(2, f.m.profiles.size); assertEquals(e, f.m.chosen); assertEquals("Tokyo/tv", f.prefs.values["tv.chosen"])
+        // sent once more
+        assertTrue(f.m.keep(TvProfile("Tokyo", "tv2", CONF))); assertEquals(e, f.m.chosen)
+        f.m.connect(); runCurrent(); assertEquals(awgProfile(), f.tunnel.up)
+        f.m.disconnect(); runCurrent()
+        // the person's own choice is theirs, and from WireGuard a sent one takes over as before
+        val other = f.m.profiles[1]
+        f.m.choose(other); assertEquals(other, f.m.chosen)
+        f.m.keep(TvProfile("Tokyo", "tv3", CONF)); assertEquals("tv3", f.m.chosen?.device)
+        // another server isn't held back
+        f.m.choose(e); f.m.keep(TvProfile("Paris", "tv", CONF)); assertEquals("Paris", f.m.chosen?.server)
+    }
+
+    @Test fun aChoiceThatCannotBeReadIsNotTakenOverEither() = runTest {
+        val f = Both(this)
+        f.m.keep(TvProfile("Tokyo", "tv", CONF))
+        f.prefs.setString("tv.types", "not json")
+        val g = Both(this, f.prefs, f.secrets)
+        assertNull(g.m.use(g.m.profiles[0]))
+        g.m.keep(TvProfile("Tokyo", "tv2", CONF)); assertEquals("tv", g.m.chosen?.device)
+    }
+
     @Test fun aTvThatCannotDoItKeepsNothing() = runTest {
         val f = Fx(this)
         assertTrue(!f.m.keep(TvProfile("Tokyo", "tv", awgProfile()))); assertTrue(!f.m.keep(TvProfile("Tokyo", "tv", "vless://x")))

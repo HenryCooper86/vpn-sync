@@ -63,6 +63,10 @@ class TvModel(
      * WireGuard, and someone who chose a disguised type may be where that gives them away. A WireGuard one with another
      * key than the one kept says the device has new keys on its server: the other types kept for it get no answer any
      * more, so they go (a chosen one among them stays chosen: [LinkNote.TypeGone]). False when the TV couldn't.
+     *
+     * With the chosen device of a server on another type than WireGuard (or one that can't be read), a profile of another
+     * device name there is kept and doesn't become the chosen one either: connecting would be as that other type. That
+     * holds for a new device, and for one already here that would connect with WireGuard.
      */
     fun keep(p: TvProfile): Boolean {
         val e = TvEntry(p.server.trim().take(60), p.device.trim().take(60))
@@ -77,9 +81,10 @@ class TvModel(
             old != null && privateKey(old) != privateKey(p.conf)
         } catch (_: Exception) { false }
         val after = if (rekeyed) setOf(type) else before + type
+        val stays = chosen?.let { it != e && it.server == e.server && use(it) != LinkType.WireGuard && (!known || use == LinkType.WireGuard) } == true
         try { writeTypes(e, mapOf(type to p.conf)) } catch (_: Exception) { return false }
         // (what is up is put up again only when its profile is the one that came, or has gone)
-        keepTypes(e, after, again = use == type || use in before && use !in after, later = !rekeyed)
+        keepTypes(e, after, again = use == type || use in before && use !in after, later = !rekeyed, stays = stays)
         return true
     }
 

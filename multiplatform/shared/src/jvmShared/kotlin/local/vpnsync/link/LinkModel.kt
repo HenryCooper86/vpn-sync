@@ -543,13 +543,16 @@ open class LinkModel(
 
     // MARK: profiles
 
-    /** [e]'s profile is kept now ([account]), in place of one that was there: it's in the list, and what is up gets it. */
-    protected fun took(e: LinkEntry, again: Boolean = true) {
+    /**
+     * [e]'s profile is kept now ([account]), in place of one that was there: it's in the list, and what is up gets it.
+     * With the tunnel off it's the chosen one from now on, unless [stays].
+     */
+    protected fun took(e: LinkEntry, again: Boolean = true, stays: Boolean = false) {
         val i = profiles.indexOfFirst { account(it) == account(e) }
         val old = profiles.getOrNull(i)
         if (old != e) { if (old == null) profiles.add(e) else { profiles[i] = e; setKinds(old.id, PLAIN) }; write() }
         quiet()
-        if (chosen == null || chosen == old || !on) { chosen = e; prefs.setString(kept + CHOSEN, e.id) }
+        if (chosen == null || chosen == old || !on && !stays) { chosen = e; prefs.setString(kept + CHOSEN, e.id) }
         if (again && on && wanted == (old ?: e)) want(e)          // (its new keys)
         changed()
     }
@@ -578,10 +581,11 @@ open class LinkModel(
      * WireGuard gives them away. A new entry gets WireGuard, or else the first there is. [like] is for an entry that takes
      * another's place: its choice comes along. Not [reconnect]: for an entry whose profile in use is as it was, when only
      * the other types were brought up to date. It isn't [took] then, so what is up stays up. Not [again]: it is [took], and
-     * what is up stays up all the same. Not [later]: a type only a later version knows goes too.
+     * what is up stays up all the same. Not [later]: a type only a later version knows goes too. [stays] is [took]'s.
      */
     protected fun keepTypes(
         e: LinkEntry, types: Set<LinkType>, reconnect: Boolean = true, like: LinkEntry? = null, again: Boolean = true, later: Boolean = true,
+        stays: Boolean = false,
     ) {
         val before = profiles.firstOrNull { account(it) == account(e) }
         val old = (like ?: before)?.let(::kindsOf)
@@ -592,7 +596,7 @@ open class LinkModel(
         val stale = before?.let { has(it) - types }.orEmpty()
         // (said first: what is read meanwhile is then not there, and isn't taken for unreadable)
         setKinds(e.id, Kinds(chosenType, types.map { it.id }.toSet() + unknown, old?.was))
-        if (reconnect) took(e, again)
+        if (reconnect) took(e, again, stays)
         removeTypes(e, stale)
         for (type in gone) try { secrets.remove(account(e, type)) } catch (_: Exception) {}
     }
