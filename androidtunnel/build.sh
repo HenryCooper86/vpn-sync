@@ -61,19 +61,31 @@ for f in "$root"/src/runtime/*linux*.s "$root"/src/runtime/*linux*.go "$root"/sr
 done
 printf '{"Replace":{%s}}\n' "$json" > "$here/build/overlay.json"
 
-for abi in "$@"; do
-	case "$abi" in
-		arm64-v8a) arch=arm64 cc=aarch64-linux-android ;;
-		armeabi-v7a) arch=arm cc=armv7a-linux-androideabi ;;
-		x86_64) arch=amd64 cc=x86_64-linux-android ;;
-	esac
-	to=$here/out/jniLibs/$abi
-	mkdir -p "$to"
+tunnel() { # tunnel MORE...: go build for $abi, as $arch and $cc have it, with MORE of its flags
 	# (nothing of git's, of this computer's folders or of the time in it: the same source makes the same bytes)
 	GOOS=android GOARCH=$arch GOARM=7 GOARM64=v8.0 GOAMD64=v1 CGO_ENABLED=1 CC="$bin/$cc$API-clang" \
 		CGO_CFLAGS="-O2 -Wall -Wextra -Werror" CGO_CPPFLAGS="" CGO_LDFLAGS="-Wl,-soname,libvpnsync-tunnel.so" \
 		go build -overlay "$here/build/overlay.json" -buildmode=c-shared -trimpath -buildvcs=false \
-		-ldflags "-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384" -o "$here/build/$abi.so" .
+		-ldflags "-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384" -o "$here/build/$abi.so" "$@" .
+}
+
+for abi in "$@"; do
+	case "$abi" in
+		arm64-v8a) arch=arm64 cc=aarch64-linux-android copies=sys_linux_arm64.s ;;
+		armeabi-v7a) arch=arm cc=armv7a-linux-androideabi copies=sys_linux_arm.s ;;
+		x86_64) arch=amd64 cc=x86_64-linux-android copies="sys_linux_amd64.s time_linux_amd64.s" ;;
+	esac
+	to=$here/out/jniLibs/$abi
+	mkdir -p "$to"
+	# Go says nothing when a path in the overlay matches none of its files: it would build with the clock that stands
+	# still. So it's asked first what it is going to do (-n: nothing is built; -a: all of it is said), and there each copy
+	# for this processor has to be what gets assembled.
+	plan=$here/build/$abi.plan
+	tunnel -a -n 2>&1 | tr -d '"' > "$plan" || { tail -n 20 "$plan" >&2; exit 1; }
+	for f in $copies; do
+		grep -qF -- "/${f%.s}.o $clock/$f" "$plan" || { echo "Go doesn't build with the copy of runtime/$f: the clock would be the one that stands still while the phone sleeps" >&2; exit 1; }
+	done
+	tunnel
 	mv "$here/build/$abi.so" "$to/libvpnsync-tunnel.so"          # (never half a one; and without the header that comes with it)
 	echo "built: $to/libvpnsync-tunnel.so ($(wc -c < "$to/libvpnsync-tunnel.so" | tr -d ' ') bytes)"
 done
