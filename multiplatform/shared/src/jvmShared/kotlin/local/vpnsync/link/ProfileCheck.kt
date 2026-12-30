@@ -23,6 +23,14 @@ object ProfileCheck {
         LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks, LinkType.OpenVPN -> WireGuardConf.Problem.NotAProfile
     }
 
+    /**
+     * [problem] for a profile that came from someone else over the home network (a TV takes one). A WireGuard one then has,
+     * like a disguised one, only the keys the server writes: WireGuard's library takes more than that, among them which
+     * apps use the VPN.
+     */
+    fun problemFromOutside(p: TypedProfile): WireGuardConf.Problem? = problem(p)
+        ?: if (p.type == LinkType.WireGuard && AmneziaConf.parse(p.text)?.let(::strange) != false) WireGuardConf.Problem.NotAProfile else null
+
     /** "203.0.113.7:443", for the screen. */
     fun endpoint(p: TypedProfile): String? = when (p.type) {
         LinkType.WireGuard, LinkType.AmneziaWG -> WireGuardConf.endpoint(p.text)
@@ -34,12 +42,14 @@ object ProfileCheck {
     private fun amnezia(text: String): WireGuardConf.Problem? {
         val lines = AmneziaConf.parse(text) ?: return WireGuardConf.Problem.NotAProfile
         if (lines.any { it.key in PROGRAMS }) return WireGuardConf.Problem.Programs
-        val strange = lines.any { l ->
-            if (l.key == null) l.value.isNotEmpty() && l.section !in ALLOWED else l.key !in ALLOWED[l.section].orEmpty()
-        }
-        if (strange) return WireGuardConf.Problem.NotAProfile
+        if (strange(lines)) return WireGuardConf.Problem.NotAProfile
         val split = AmneziaConf.split(text) ?: return WireGuardConf.Problem.NotAProfile
         return WireGuardConf.problem(split.plain)
+    }
+
+    /** Whether there's a section or a key in [lines] that the server doesn't write. */
+    private fun strange(lines: List<AmneziaConf.Line>): Boolean = lines.any { l ->
+        if (l.key == null) l.value.isNotEmpty() && l.section !in ALLOWED else l.key !in ALLOWED[l.section].orEmpty()
     }
 
     private val PROGRAMS = setOf("preup", "postup", "predown", "postdown")

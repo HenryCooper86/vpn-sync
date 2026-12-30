@@ -34,6 +34,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import local.vpnsync.Strings
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.awgProfile
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
 import local.vpnsync.tv.CONF
@@ -63,6 +65,9 @@ class TvAppTest {
     }
     private fun ComposeUiTest.press(k: Key, vararg more: Any) { for (x in listOf(k) + more.map { it as Key }) { onRoot().performKeyInput { pressKey(x) }; waitForIdle() } }
     private fun ComposeUiTest.focus(tag: String) = waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag(tag).assertIsFocused() }.isSuccess }
+
+    private fun ComposeUiTest.keep(name: String) =
+        javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", java.io.File("build/snapshots/$name.png").apply { parentFile.mkdirs() })
 
     /** The app's own picture is on the screen, which is kept to be looked at. */
     private fun ComposeUiTest.picture(name: String) {
@@ -99,6 +104,44 @@ class TvAppTest {
         waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Got }; focus("tv-done")
         onNodeWithText("The TV stays connected to Tokyo until you change it.").assertExists(); assertEquals("Tokyo", m.chosen?.server)
         press(Key.DirectionRight); focus("tv-connect-now"); press(Key.DirectionCenter); waitForIdle(); assertEquals("Paris", m.chosen?.server); assertTrue(m.on)
+    }
+
+    private fun both(prefs: MemoryPrefs = MemoryPrefs(), secrets: MemorySecrets = MemorySecrets()) =
+        TvModel(prefs, secrets, TvModelTest.BothTunnel(tunnel), scope, { InetAddress.getByName("127.0.0.1") })
+
+    @Test fun connectWithIsThereOnlyWithTwoTypes() = runDesktopComposeUiTest(960, 540) {
+        val m = both()
+        m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m) } }
+        focus("tv-press"); onNodeWithTag("tv-type").assertDoesNotExist(); onNodeWithText("as tv", useUnmergedTree = true).assertExists()
+        runOnIdle { m.keep(TvProfile("Tokyo", "tv", awgProfile())) }; waitForIdle()
+        onNodeWithText("as tv, with AmneziaWG", useUnmergedTree = true).assertExists(); onNodeWithTag("tv-type").assertExists()
+        keep("tv-types-home")
+        // under the servers, over the switch
+        press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp); focus("tv-server-Tokyo/tv")
+        press(Key.DirectionDown); focus("tv-type"); press(Key.DirectionDown); focus("tv-start"); press(Key.DirectionUp); focus("tv-type")
+        // the focus starts on the one in use
+        press(Key.DirectionCenter); focus("tv-type-amneziawg"); keep("tv-types")
+        press(Key.DirectionDown); focus("tv-type-cancel"); press(Key.DirectionCenter); focus("tv-press")
+        assertEquals(LinkType.AmneziaWG, m.use(m.profiles[0]))
+        press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter); focus("tv-type-amneziawg")
+        press(Key.DirectionUp); focus("tv-type-wireguard"); press(Key.DirectionCenter); focus("tv-press")
+        assertEquals(LinkType.WireGuard, m.use(m.profiles[0])); onNodeWithText("as tv", useUnmergedTree = true).assertExists()
+        press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == CONF }
+    }
+
+    @Test fun aGoneTypeIsSaidAndLeadsToTheChoice() = runDesktopComposeUiTest(960, 540) {
+        val prefs = MemoryPrefs(); val secrets = MemorySecrets()
+        both(prefs, secrets).keep(TvProfile("Tokyo", "tv", CONF))
+        prefs.setString("tv.types", """{"Tokyo/tv":{"use":"amneziawg","has":["wireguard"]}}""")
+        val m = both(prefs, secrets)
+        setContent { Remote { TvApp(m) } }
+        focus("tv-press"); press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.note != null }
+        onNodeWithTag("tv-sentence", useUnmergedTree = true).assertTextEquals("AmneziaWG isn't set up for tv on Tokyo any more. Choose another type to connect.")
+        onNodeWithTag("tv-type").assertExists(); keep("tv-type-gone")
+        press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown); focus("tv-type")
+        press(Key.DirectionCenter); focus("tv-type-wireguard"); press(Key.DirectionCenter); focus("tv-press")
+        onNodeWithTag("tv-type").assertDoesNotExist()
+        press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == CONF }
     }
 
     @Test fun aNewVersionIsOneMoreRow() = runDesktopComposeUiTest(960, 540) {

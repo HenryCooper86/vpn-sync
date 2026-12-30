@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import local.vpnsync.Strings
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.awgProfile
 import local.vpnsync.platform.Platforms
 import local.vpnsync.store.exported
 import local.vpnsync.store.importExported
@@ -103,6 +106,62 @@ class SendToTvTest {
             assertEquals("", m.code)
             assertTrue(f.store.profilesDir.listFiles().isNullOrEmpty())
             assertTrue(f.platform.prefs.keys().none { "PrivateKey" in (f.platform.prefs.string(it) ?: "") })
+        } finally { tv.close() }
+    }
+
+    /** A device with both types, and one with AmneziaWG alone. */
+    private fun StoreFixture.disguised() {
+        connector.answers["vpn-export-profiles --device 'two'"] = ok(tar("WireGuard/two.conf" to CONF, "Links/amneziawg/two.conf" to awgProfile()))
+        connector.answers["vpn-export-profiles --device 'awg'"] = ok(tar("Links/amneziawg/awg.conf" to awgProfile()))
+    }
+
+    @Test fun theTypeIsAskedOnlyWithTwo() = fixture { f ->
+        f.disguised()
+        val got = mutableListOf<String>()
+        fun model(device: String) = SendToTvModel(f.store, "Tokyo", device, send = { _, p -> got += (p as TvProfile).conf; TvSender.Result.Sent }).also { it.at = "192.168.1.20"; it.code = "7K2M9QXA4TBE" }
+        english {
+            val m = model("two")
+            show(m)
+            onNodeWithText("Connect with").assertExists(); onNodeWithTag("tv-send-type-wireguard").assertIsSelected()
+            onNodeWithText("WireGuard in disguise, for networks that block WireGuard.").assertExists()
+            onNodeWithTag("tv-send-type-amneziawg").performScrollTo().performClick(); waitForIdle(); onNodeWithTag("tv-send-type-amneziawg").assertIsSelected()
+            onNodeWithTag("tv-send-go").performScrollTo().performClick(); waitForIdle()
+            assertTrue(m.sent, m.error)
+            // one type, whichever it is: nothing to choose, and it's the one that goes (tv's AmneziaWG one here is
+            // not whole, so it isn't one to send)
+            val one = model("tv"); runBlocking { one.look() }; assertEquals(emptyList(), one.choices); one.go()
+            val awg = model("awg"); runBlocking { awg.look() }; assertEquals(emptyList(), awg.choices); awg.go()
+            // not looked up in time: the usual one
+            model("two").go()
+        }
+        assertEquals(listOf(awgProfile(), CONF, awgProfile(), CONF), got)
+    }
+
+    @Test fun aChosenTypeThatIsGoneIsNotSwappedForAnother() = fixture { f ->
+        f.disguised()
+        var sends = 0
+        val m = SendToTvModel(f.store, "Tokyo", "two", send = { _, _ -> sends++; TvSender.Result.Sent }); m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
+        english {
+            runBlocking { m.look() }; m.useType(LinkType.AmneziaWG)
+            f.connector.answers["vpn-export-profiles --device 'two'"] = ok(tar("WireGuard/two.conf" to CONF))
+            m.go(); assertEquals(0, sends); assertEquals("AmneziaWG isn't set up for two on Tokyo any more. Choose another type to connect.", m.error)
+            assertEquals(listOf(LinkType.WireGuard), m.choices)
+            m.useType(LinkType.WireGuard); assertNull(m.error); m.go(); assertEquals(1, sends)
+        }
+    }
+
+    @Test fun anOldTvIsSaidToBeTooOld() = fixture { f ->
+        f.disguised()
+        // (an old TV's receiver knew WireGuard alone)
+        val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { TvReceiver.OK }, ended = {})
+        val real = tv.start()
+        try {
+            val m = SendToTvModel(f.store, "Tokyo", "awg", send = { _, p -> sendToTv(real, p) }); m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
+            english {
+                m.go()
+                assertTrue(!m.sent)
+                assertEquals("The TV's VPN Sync is too old for this. Update it there first.", m.error)
+            }
         } finally { tv.close() }
     }
 

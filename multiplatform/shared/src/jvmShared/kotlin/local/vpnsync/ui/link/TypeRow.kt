@@ -44,7 +44,7 @@ import local.vpnsync.ui.devices.RowPadding
 import local.vpnsync.ui.devices.Tick
 
 /** What each type is, in a line. */
-private fun about(type: LinkType) = when (type) {
+internal fun typeAbout(type: LinkType) = when (type) {
     LinkType.WireGuard -> tr("The usual one. Fast, and easy on the battery.")
     LinkType.AmneziaWG -> tr("WireGuard in disguise, for networks that block WireGuard.")
     LinkType.Reality -> tr("Looks like a visit to an ordinary website. For strict networks.")
@@ -103,19 +103,7 @@ private fun TypesContent(store: Store, t: ThisDevice, e: LinkEntry, close: () ->
                 else if (store.phone) tr("With %@, this phone goes straight to %@, not through %@ first.", use.shown, e.server, through)
                 else tr("With %@, this computer goes straight to %@, not through %@ first.", use.shown, e.server, through),
         ) {
-            for (type in LinkType.entries.filter { it in has }) row {
-                Row(
-                    Modifier.fillMaxWidth().selectable(type == use, role = Role.RadioButton) { t.useType(e, type) }
-                        .testTag("this-type-${type.id}").heightIn(min = 48.dp).then(RowPadding),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Tick(type == use)
-                    Column(Modifier.weight(1f)) {
-                        Text(type.shown, fontSize = 16.sp)
-                        Text(about(type), fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            for (type in LinkType.entries.filter { it in has }) row { TypeChoice(type, type == use, "this-type-${type.id}") { t.useType(e, type) } }
             if (has == setOf(LinkType.WireGuard) && use == LinkType.WireGuard) {
                 row {
                     if (looking || t.fetching == e.server) ProgressRow(tr("Getting its profile…"))
@@ -125,5 +113,20 @@ private fun TypesContent(store: Store, t: ThisDevice, e: LinkEntry, close: () ->
             }
         }
         FormError(error)
+    }
+}
+
+/** One type to choose: its name, what it is, and whether it's the one. */
+@Composable
+internal fun TypeChoice(type: LinkType, chosen: Boolean, tag: String, enabled: Boolean = true, choose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(chosen, enabled = enabled, role = Role.RadioButton, onClick = choose).testTag(tag).heightIn(min = 48.dp).then(RowPadding),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Tick(chosen)
+        Column(Modifier.weight(1f)) {
+            Text(type.shown, fontSize = 16.sp)
+            Text(typeAbout(type), fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

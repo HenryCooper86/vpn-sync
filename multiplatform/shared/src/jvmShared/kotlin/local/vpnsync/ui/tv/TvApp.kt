@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import local.vpnsync.link.LinkType
 import local.vpnsync.model.formatBytes
 import local.vpnsync.model.formatLasted
 import local.vpnsync.resources.Res
@@ -69,6 +70,7 @@ import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.VPNSyncTheme
 import local.vpnsync.ui.backdrop
 import local.vpnsync.ui.devices.QRImage
+import local.vpnsync.ui.link.typeAbout
 import local.vpnsync.ui.palette
 import org.jetbrains.compose.resources.painterResource
 
@@ -78,8 +80,10 @@ fun TvApp(m: TvModel, update: TvUpdate? = null, servers: TvServers? = null) {
     VPNSyncTheme(darkTheme = true) {
         Surface(Modifier.fillMaxSize().backdrop(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
             var removing by remember { mutableStateOf<TvEntry?>(null) }
+            var typing by remember { mutableStateOf<TvEntry?>(null) }
             val adding = m.adding
             val gone = removing
+            val kind = typing?.takeIf { it in m.profiles }
             val page = servers?.page
             // (gone or never sent: no button)
             val manage = servers?.takeIf { it.any }?.let { s -> { s.enter() } }
@@ -90,8 +94,9 @@ fun TvApp(m: TvModel, update: TvUpdate? = null, servers: TvServers? = null) {
                     adding != null -> { BackPress { m.stopAdding() }; TvAdd(m, adding) }
                     servers != null && page != null -> TvServerPages(servers, page)
                     gone != null -> { BackPress { removing = null }; TvRemove(gone, { m.remove(gone); removing = null }, { removing = null }) }
+                    kind != null -> { BackPress { typing = null }; TvTypes(m, kind) { typing = null } }
                     m.profiles.isEmpty() -> TvWelcome(m, update, manage)
-                    else -> TvHome(m, update, manage) { removing = it }
+                    else -> TvHome(m, update, manage, { typing = it }) { removing = it }
                 }
             }
         }
@@ -125,7 +130,7 @@ private fun TvWelcome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?) {
 }
 
 @Composable
-private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove: (TvEntry) -> Unit) {
+private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, types: (TvEntry) -> Unit, remove: (TvEntry) -> Unit) {
     val chosen = m.chosen ?: return
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
         // left: how it is, and the one button
@@ -170,7 +175,8 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove:
                                 else Box(Modifier.padding(2.dp).size(20.dp).border(2.dp, LocalContentColor.current.copy(alpha = 0.4f), CircleShape))
                                 Column(Modifier.weight(1f)) {
                                     Text(e.server, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(tr("as %@", e.device), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
+                                    val type = m.use(e)
+                                    Text(if (type == LinkType.WireGuard) tr("as %@", e.device) else tr("as %@, with %@", e.device, type.shown), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
                                 }
                             }
                             TvPress({ remove(e) }, Modifier.testTag("tv-remove-${e.id}"), fill = Color.Transparent, edge = false) { focused ->
@@ -178,6 +184,13 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, remove:
                             }
                         }
                     }
+                }
+                // (only where there is something to choose, or the chosen type is gone)
+                if (m.has(chosen).size > 1 || m.use(chosen) !in m.has(chosen)) TvRow({ types(chosen) }, Modifier.testTag("tv-type")) { focused ->
+                    LucideIcon("shield", size = 24.dp)
+                    TvName(tr("Connect with"))
+                    Text(m.use(chosen).shown, fontSize = 17.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
+                    TvEnd("chevron-right", focused)
                 }
                 TvRow({ m.connectAtStart(!m.atStart) }, Modifier.testTag("tv-start"), Role.Switch) {
                     LucideIcon("tv", size = 24.dp)
@@ -261,6 +274,34 @@ private fun TvRemove(e: TvEntry, yes: () -> Unit, no: () -> Unit) {
             TvButton(tr("Cancel"), null, no, Modifier.focusRequester(first()).testTag("tv-remove-no"), size = 20)
             TvPress(yes, Modifier.testTag("tv-remove-yes"), fill = palette.dangerFill, ink = Color.White) { Text(tr("Remove"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
         }
+    }
+}
+
+/** Which of the types kept for [e] it connects with; the focus starts on the one it is. */
+@Composable
+private fun TvTypes(m: TvModel, e: TvEntry, close: () -> Unit) {
+    val has = LinkType.entries.filter { it in m.has(e) }
+    val use = m.use(e)
+    val start = first()
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(tr("Connect with"), fontSize = 36.sp, fontWeight = FontWeight.Bold)
+        Text(e.server, Modifier.padding(top = 8.dp), fontSize = 19.sp, color = palette.secondary)
+        TvGroup(null, Modifier.padding(top = 24.dp).width(640.dp)) {
+            for (type in has) TvRow(
+                { m.useType(e, type); close() },
+                Modifier.then(if (type == (use.takeIf { it in has } ?: has.firstOrNull())) Modifier.focusRequester(start) else Modifier)
+                    .semantics { selected = type == use }.testTag("tv-type-${type.id}"),
+                Role.RadioButton,
+            ) { focused ->
+                if (type == use) LucideIcon("circle-check", size = 24.dp, tint = if (focused) LocalContentColor.current else palette.online)
+                else Box(Modifier.padding(2.dp).size(20.dp).border(2.dp, LocalContentColor.current.copy(alpha = 0.4f), CircleShape))
+                Column(Modifier.weight(1f)) {
+                    Text(type.shown, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text(typeAbout(type), fontSize = 15.sp, lineHeight = 19.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
+                }
+            }
+        }
+        TvButton(tr("Cancel"), null, close, Modifier.padding(top = 24.dp).testTag("tv-type-cancel"), size = 20)
     }
 }
 

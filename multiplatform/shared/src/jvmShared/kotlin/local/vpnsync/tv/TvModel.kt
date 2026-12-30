@@ -17,6 +17,7 @@ import local.vpnsync.link.LinkNote
 import local.vpnsync.link.LinkOptions
 import local.vpnsync.link.LinkState
 import local.vpnsync.link.LinkStats
+import local.vpnsync.link.ProfileCheck
 import local.vpnsync.platform.Prefs
 import local.vpnsync.platform.Secrets
 import local.vpnsync.ssh.ExportedServer
@@ -48,15 +49,23 @@ class TvModel(
     /** Keeps servers that were sent; false when the TV couldn't. */
     private val takeServers: suspend (List<ExportedServer>) -> Boolean = { false },
 ) : LinkModel(prefs, secrets, tunnel, scope, "tv.", now, keepAlive) {
+    private val types = tunnel.types
+
     /** [connectAgain], after the TV started or Android started the app's process again. */
     fun resume(tvStarted: Boolean) = connectAgain(tvStarted)
 
-    /** Keeps [p], in place of the one with the same server and device; false when the TV couldn't. */
+    /**
+     * Keeps [p] and connects with its type from now on. It takes the place of the one of that type for the same server and
+     * device; other types stay. False when the TV couldn't.
+     */
     fun keep(p: TvProfile): Boolean {
         val e = TvEntry(p.server.trim().take(60), p.device.trim().take(60))
         if (e.server.isEmpty() || e.device.isEmpty() || (e.server + e.device).any { it < ' ' || it == '/' }) return false
-        try { secrets.set(account(e), p.conf) } catch (_: Exception) { return false }
-        took(e)
+        val type = ProfileCheck.typeOf(p.conf)?.takeIf { it in types } ?: return false
+        // (what isn't in the list yet has nothing kept, though [has] says WireGuard for it)
+        val before = if (e in profiles) has(e) else emptySet()
+        try { writeTypes(e, mapOf(type to p.conf)) } catch (_: Exception) { return false }
+        keepTypes(e, before + type, use = type)
         return true
     }
 
@@ -98,7 +107,7 @@ class TvModel(
                 // (servers: their own part of the app shows what's next, TvServers.take)
                 adding = if (why == TvReceiver.End.Taken) got?.let { Adding.Got(it) } else Adding.Over
             }
-        })
+        }, types = types)
         val at = try { r.start() } catch (_: IOException) { adding = Adding.NoNetwork; return }
         receiver = r
         adding = Adding.Waiting(at)

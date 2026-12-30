@@ -10,6 +10,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.ProfileCheck
+import local.vpnsync.link.TypedProfile
 import local.vpnsync.model.BackupSeal
 
 /**
@@ -22,6 +25,8 @@ class TvReceiver(
     val code: String = TvCode.make(),
     private val taken: (TvHandOver) -> String,
     private val ended: (End) -> Unit,
+    /** The kinds of VPN this TV can connect with: a profile of another is refused. */
+    private val types: Set<LinkType> = setOf(LinkType.WireGuard),
 ) {
     enum class End { Taken, TooManyTries, Failed }
 
@@ -75,11 +80,22 @@ class TvReceiver(
         if (closed) return null
         val answer = when {
             p == null -> NOT_A_PROFILE
-            p is TvProfile -> WireGuardConf.problem(p.conf)?.name ?: taken(p)
+            p is TvProfile -> refusal(p.conf) ?: taken(p)
             else -> taken(p)
         }
         try { Http.answer(c.getOutputStream(), 200, TvSeal.reply(body, answer, code)) } catch (e: IOException) { if (answer != OK) throw e }
         return if (answer == OK) End.Taken else null
+    }
+
+    /**
+     * Why this TV doesn't take [conf], or null. Looked at before anything of it is kept. Its type is told from the text
+     * itself, so a sender says nothing about it.
+     */
+    private fun refusal(conf: String): String? {
+        val type = ProfileCheck.typeOf(conf) ?: return NOT_A_PROFILE
+        // (the answers a sender from before there were types knows)
+        if (type !in types) return if (type == LinkType.AmneziaWG) WireGuardConf.Problem.Disguised.name else NOT_A_PROFILE
+        return ProfileCheck.problemFromOutside(TypedProfile(type, conf))?.name
     }
 
     companion object {

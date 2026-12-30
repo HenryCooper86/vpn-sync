@@ -12,6 +12,13 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import local.vpnsync.link.LinkEngine
+import local.vpnsync.link.LinkOptions
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.PRIVATE
+import local.vpnsync.link.STRONGER
+import local.vpnsync.link.TypedProfile
+import local.vpnsync.link.awgProfile
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
 
@@ -33,6 +40,54 @@ class TvModelTest {
         }
         override suspend fun down() { up = null; log += "down" }
         override suspend fun stats(): TvStats? { if (up == null) return null; if (answers) answered = now(); return TvStats(1, 2, answered) }
+    }
+
+    /** A tunnel that can AmneziaWG too. */
+    class BothTunnel(val inner: FakeTunnel) : LinkEngine by inner {
+        override val types = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+        override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text)
+    }
+
+    private class Both(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {
+        val tunnel = FakeTunnel { scope.testScheduler.currentTime + 1_800_000_000_000L }
+        val m = TvModel(prefs, secrets, BothTunnel(tunnel), scope.backgroundScope, { null }, tunnel.now)
+    }
+
+    @Test fun profilesAreKeptByType() = runTest {
+        val f = Both(this)
+        val wg = TvProfile("Tokyo", "tv", CONF); val awg = TvProfile("Tokyo", "tv", awgProfile())
+        assertTrue(f.m.keep(wg)); val e = f.m.profiles.single()
+        assertNull(f.prefs.values["tv.types"])
+        f.m.connect(); runCurrent(); assertEquals(CONF, f.tunnel.up)
+        // another type for the same: both are kept, and the one just sent is used, also by what is up
+        assertTrue(f.m.keep(awg)); runCurrent()
+        assertEquals(listOf(e), f.m.profiles.toList()); assertEquals(setOf(LinkType.WireGuard, LinkType.AmneziaWG), f.m.has(e)); assertEquals(LinkType.AmneziaWG, f.m.use(e))
+        assertEquals(awg.conf, f.tunnel.up); assertEquals("203.0.113.7:51821", f.m.endpoint)
+        assertEquals(CONF, f.secrets.values["tv.Tokyo/tv"]); assertEquals(awg.conf, f.secrets.values["tv/amneziawg/Tokyo/tv"])
+        assertTrue(f.prefs.values.none { PRIVATE in it.value })
+        // sent again, WireGuard takes the place of the one before and is used
+        assertTrue(f.m.keep(wg.copy(conf = "$CONF# new\n"))); runCurrent()
+        assertEquals("$CONF# new\n", f.tunnel.up); assertEquals(LinkType.WireGuard, f.m.use(e)); assertEquals(2, f.m.has(e).size)
+        f.m.useType(e, LinkType.AmneziaWG); runCurrent()
+        val g = Both(this, f.prefs, f.secrets)
+        assertEquals(setOf(LinkType.WireGuard, LinkType.AmneziaWG), g.m.has(e)); assertEquals(LinkType.AmneziaWG, g.m.use(e))
+        g.m.connect(); runCurrent(); assertEquals(awg.conf, g.tunnel.up)
+        g.m.remove(e); runCurrent()
+        assertTrue(g.secrets.values.isEmpty()); assertNull(g.prefs.values["tv.types"])
+    }
+
+    @Test fun aDisguisedOneAloneHasNoWireGuard() = runTest {
+        val f = Both(this)
+        assertTrue(f.m.keep(TvProfile("Tokyo", "tv", awgProfile(STRONGER))))
+        val e = f.m.profiles.single()
+        assertEquals(setOf(LinkType.AmneziaWG), f.m.has(e)); assertEquals(LinkType.AmneziaWG, f.m.use(e)); assertNull(f.secrets.values["tv.Tokyo/tv"])
+        f.m.connect(); runCurrent(); assertEquals(awgProfile(STRONGER), f.tunnel.up)
+    }
+
+    @Test fun aTvThatCannotDoItKeepsNothing() = runTest {
+        val f = Fx(this)
+        assertTrue(!f.m.keep(TvProfile("Tokyo", "tv", awgProfile()))); assertTrue(!f.m.keep(TvProfile("Tokyo", "tv", "vless://x")))
+        assertTrue(f.m.profiles.isEmpty()); assertTrue(f.secrets.values.isEmpty()); assertTrue(f.prefs.values.isEmpty())
     }
 
     private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {

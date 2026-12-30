@@ -32901,6 +32901,22 @@
         }
       }
     },
+    "as %@, with %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "as %1$@, with %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作为 %1$@，使用 %2$@"
+          }
+        }
+      }
+    },
     "Another VPN app is on": {
       "localizations": {
         "zh-Hans": {
