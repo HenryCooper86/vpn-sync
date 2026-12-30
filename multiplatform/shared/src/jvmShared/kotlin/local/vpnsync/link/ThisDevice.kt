@@ -243,16 +243,19 @@ class ThisDevice(
      * through that server, the command would cut off its own way there: so it's disconnected first, then the change is made,
      * then the new profile is fetched and it's connected again; or the profile is forgotten. The person may press Disconnect
      * meanwhile, or choose another server, and that's then how it is. When it isn't connected, only the profile is seen to.
-     * A change to some [types] alone (a disguise) leaves a connection with another one up, and only fetches.
+     * A change to some [types] alone (a disguise) leaves a connection with another one up, and only fetches. So does one
+     * that doesn't [cuts] the profile in use off (the stronger disguise is added beside the standard one): it runs through
+     * the VPN, and the connection goes over to the new profile once that is here.
      */
     suspend fun around(
-        store: Store, server: String, devices: List<String>, removes: Boolean, types: Set<LinkType> = EVERY_TYPE, change: suspend () -> KeysChange,
+        store: Store, server: String, devices: List<String>, removes: Boolean, types: Set<LinkType> = EVERY_TYPE, cuts: Boolean = true,
+        change: suspend () -> KeysChange,
     ) {
         // (a chosen type the server stopped having may be back with the change)
         val mine = entry(server)?.takeIf { it.device in devices && (has(it) + listOfNotNull(use(it))).any { t -> t in types } }
         val up = wanted
         // (with two servers in a row the profile is one server's and goes in through the other)
-        val cut = up != null && up.device in devices && use(up) in types && (up.server == server || goesInThrough(store, server))
+        val cut = cuts && up != null && up.device in devices && use(up) in types && (up.server == server || goesInThrough(store, server))
         // (a block stays when this device is removed: the change goes through the tunnel then, which it may cut itself)
         val held = tunnel.blocked()
         direct(cut && !(held && removes), Unit) {
@@ -260,15 +263,17 @@ class ThisDevice(
             if (mine == null || entry(server) != mine || r == KeysChange.NotDone) return@direct
             if (r == KeysChange.Done && removes) { forget(server); return@direct }
             try { take(store, mine, again = true, only = types.takeIf { it != EVERY_TYPE }) } catch (x: CancellationException) { throw x } catch (x: Exception) {
-                // the one it has is good for nothing now; not known for sure, it's tried
+                // the one it has is good for nothing now, unless the change left it; not known for sure, it's tried
                 if (r == KeysChange.Done) {
                     // (with a block the old one is put up again, so that the block is)
-                    if (wanted == mine && use(mine) in types && !held) disconnect()
+                    if (cuts && wanted == mine && use(mine) in types && !held) disconnect()
                     val what = if (types == EVERY_TYPE) tr("The keys were replaced, but the new profile didn't get here.")
                         else tr("The disguise was changed, but the new profile didn't get here.")
                     problem = sentences(what, said(x))
                 }
             }
+            // (where it stayed up meanwhile, it goes over to the new profile now: what comes next waits for that)
+            if (!cuts) withTimeoutOrNull(PATIENCE_MS) { settled() }
         }
     }
 
@@ -320,8 +325,9 @@ private val EVERY_TYPE = LinkType.entries.toSet()
 
 /** [ThisDevice.around] where the app connects by itself; else just [change]. */
 internal suspend fun Store.changingKeys(
-    server: String, devices: List<String>, removes: Boolean, types: Set<LinkType> = EVERY_TYPE, change: suspend () -> KeysChange,
+    server: String, devices: List<String>, removes: Boolean, types: Set<LinkType> = EVERY_TYPE, cuts: Boolean = true,
+    change: suspend () -> KeysChange,
 ) {
     val t = thisDevice
-    if (t == null) change() else t.around(this, server, devices, removes, types, change)
+    if (t == null) change() else t.around(this, server, devices, removes, types, cuts, change)
 }

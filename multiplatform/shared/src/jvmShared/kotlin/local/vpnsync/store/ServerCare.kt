@@ -310,7 +310,8 @@ class ServerCare {
 
     /** Which of the two a device uses. */
     suspend fun changeDisguise(device: String, stronger: Boolean, server: String, store: Store) =
-        disguiseStep(device, (if (stronger) "use " else "not ") + shellQuoted(device), server, store) { now ->
+        // (the stronger one is added beside the standard one, and what a device has goes on working until it has the new one)
+        disguiseStep(device, (if (stronger) "use " else "not ") + shellQuoted(device), server, store, cuts = !stronger) { now ->
             now.devices.firstOrNull { it.name == device }?.stronger == stronger
         }
 
@@ -318,14 +319,17 @@ class ServerCare {
     suspend fun renewDisguise(server: String, store: Store) = disguiseStep(RENEWING, "renew", server, store) { !it.old }
 
     /** [who] is busy meanwhile; [done]: what the server has is what was asked for. */
-    private suspend fun disguiseStep(who: String, args: String, server: String, store: Store, done: (ServerDisguise) -> Boolean): Unit = withContext(store.main) {
+    private suspend fun disguiseStep(
+        who: String, args: String, server: String, store: Store, cuts: Boolean = true, done: (ServerDisguise) -> Boolean,
+    ): Unit = withContext(store.main) {
         val was = disguise ?: return@withContext
         if (disguiseBusy != null) return@withContext
         disguiseBusy = who; disguiseFailed = null; disguiseSaid = null; disguiseChanges++
         try {
-            // (this device may be one of them, and connected with AmneziaWG: the change makes its profile another)
+            // (this device may be one of them, and connected with AmneziaWG: the change makes its profile another, and may
+            // end the one it has)
             val devices = if (who == RENEWING) was.devices.filter { it.stronger }.map { it.name } else listOf(who)
-            store.changingKeys(server, devices, removes = false, types = setOf(LinkType.AmneziaWG)) {
+            store.changingKeys(server, devices, removes = false, types = setOf(LinkType.AmneziaWG), cuts = cuts) {
                 var result = KeysChange.Done
                 try {
                     disguise = askDisguise(server, store, args, 300)

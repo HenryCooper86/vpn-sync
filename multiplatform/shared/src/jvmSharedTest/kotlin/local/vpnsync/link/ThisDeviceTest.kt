@@ -40,6 +40,8 @@ class ThisDeviceTest : StoreTest() {
         val amnezia = mutableSetOf<String>(); val noWireGuard = mutableSetOf<String>()
         /** How often AmneziaWG's disguise was made: a profile of one from before gets nothing through. */
         var disguise = 1
+        /** A disguise whose profile still gets through: one that was only given the stronger one keeps its place on the other. */
+        var before: Int? = null
         fun amneziaProfile(d: String): String = profile(host, mark = "$d@$host #${devices[d]} ~d$disguise;").replace("[Interface]\n", "[Interface]\nJc = 4\nJmin = 40\nJmax = 70\n")
     }
     private val tokyo = Server(TOKYO); private val paris = Server(PARIS)
@@ -56,7 +58,7 @@ class ThisDeviceTest : StoreTest() {
     private val slow = 20_000L
 
     private fun works(conf: String?): Boolean = conf == null && !walled || conf != null && listOf(tokyo, paris).any { s ->
-        s.devices.any { (d, n) -> "$d@${s.host} #$n" in conf } && ("~d" !in conf || "~d${s.disguise};" in conf) && (!relayed || s !== paris || "pixel" in tokyo.devices)
+        s.devices.any { (d, n) -> "$d@${s.host} #$n" in conf } && ("~d" !in conf || "~d${s.disguise};" in conf || "~d${s.before};" in conf) && (!relayed || s !== paris || "pixel" in tokyo.devices)
     }
 
     /** Several files in one, as the server sends a device that has more than one type. */
@@ -91,7 +93,7 @@ class ThisDeviceTest : StoreTest() {
                         )))
                     }
                 "vpn-addon" -> {
-                    if (words[2] != "status") { did("disguise"); s.disguise++; if (!works(engine.up)) throw SSHError.Timeout }
+                    if (words[2] != "status") { did("disguise"); s.before = s.disguise.takeIf { words[2] == "use" }; s.disguise++; if (!works(engine.up)) throw SSHError.Timeout }
                     ok("STRONG\t51831\nDEVICE\tpixel\tstronger\t0\t0\t0\nDEVICE\ttv\tstandard\t0\t0\t0\n")
                 }
                 "vpn-rekey" -> { did("new keys"); s.devices[words[1]] = s.devices[words[1]]!! + 1; if (!works(engine.up)) throw SSHError.Timeout; ok("REKEYED=${words[1]}\n") }
@@ -472,10 +474,22 @@ class ThisDeviceTest : StoreTest() {
     @Test fun aChangedDisguiseBringsTheNewProfile() = storeTest {
         val (s, t) = both(); val care = ServerCare()
         care.loadDisguise("Tokyo", s)
+        // the stronger one is beside the standard one: what the phone has goes on working, so it stays up until the new one is here
         care.changeDisguise("pixel", true, "Tokyo", s); advanceTimeBy(3_000)
-        check("off first, then fetched", log, mutableListOf("disguise on Tokyo, VPN off", "fetched pixel"))
+        check("through the VPN", log, mutableListOf("disguise on Tokyo, VPN on", "fetched pixel"))
+        check("one reconnect", engine.log, mutableListOf("down $TOKYO", "up $TOKYO"))
         check("the new one", disguised("Tokyo") to engine.up, tokyo.amneziaProfile("pixel") to tokyo.amneziaProfile("pixel"))
         check("connected", listOf(t.link, t.problem, care.disguiseFailed, care.disguiseBusy), listOf(LinkState.Connected, null, null, null))
+        // the new profile doesn't get here: the old one stays up, and that is said
+        val had = engine.up
+        fails = { if ("--device" in it) SSHError.Timeout else null }
+        log.clear(); engine.log.clear(); care.changeDisguise("pixel", true, "Tokyo", s); advanceTimeBy(3_000)
+        check("left up", listOf(engine.log, t.link, engine.up), listOf(mutableListOf<String>(), LinkState.Connected, had))
+        check("said", t.problem?.startsWith("The disguise was changed, but the new profile didn't get here. "), true)
+        fails = { null }; t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)
+        // back to the standard one ends the place it is on
+        log.clear(); care.changeDisguise("pixel", false, "Tokyo", s); advanceTimeBy(3_000)
+        check("off first", listOf(log.first(), engine.up, t.link), listOf("disguise on Tokyo, VPN off", tokyo.amneziaProfile("pixel"), LinkState.Connected))
         log.clear(); care.renewDisguise("Tokyo", s); advanceTimeBy(3_000)
         check("renewed too", listOf(log.first(), engine.up, t.link), listOf("disguise on Tokyo, VPN off", tokyo.amneziaProfile("pixel"), LinkState.Connected))
         // another device's disguise is nothing to this one
