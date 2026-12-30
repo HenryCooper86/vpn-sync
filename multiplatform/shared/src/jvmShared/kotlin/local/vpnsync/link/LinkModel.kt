@@ -608,6 +608,8 @@ open class LinkModel(
         profiles.remove(e); write()
         for (type in gone) try { secrets.remove(account(e, type)) } catch (_: Exception) {}
         setKinds(e.id, PLAIN)
+        // (with no profile left there is no choice to guard: what couldn't be read goes, and set up anew it is read again)
+        if (profiles.isEmpty() && garbled) { garbled = false; kinds.clear(); prefs.setString(kept + KINDS, null) }
         if (chosen == e) { chosen = profiles.firstOrNull(); prefs.setString(kept + CHOSEN, chosen?.id); changed() }
     }
 

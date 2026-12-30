@@ -358,6 +358,21 @@ class LinkTypesTest {
         assertEquals(wg, g.m.use(g.tokyo)); assertNull(g.m.use(paris))
     }
 
+    @Test fun withEveryProfileRemovedTextThatCannotBeReadGoes() = runTest {
+        val broken = """{"Tokyo/phone":{"use":"amnez"""
+        val f = found(broken)
+        // while one is left, it stays
+        f.m.remove(f.tokyo); runCurrent()
+        assertEquals(broken, f.prefs.values["x.types"])
+        f.m.remove(paris); runCurrent()
+        assertNull(f.prefs.values["x.types"])
+        // set up anew, and read the same after the next start
+        f.m.fetched("Tokyo", "phone", wg to f.plain, awg to f.disguised); f.m.useType(f.tokyo, awg)
+        f.m.fetched("Paris", "phone", wg to profile(PARIS))
+        val g = Fx(this, f.prefs, f.secrets)
+        assertEquals(awg, g.m.use(g.tokyo)); assertEquals(wg, g.m.use(paris))
+    }
+
     @Test fun removingClearsEveryType() = test { f ->
         f.all(); f.m.useType(f.tokyo, awg); f.m.connect(); runCurrent()
         f.m.remove(f.tokyo); runCurrent()
