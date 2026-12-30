@@ -74,7 +74,7 @@ private fun ThisDevice.connectedNotice(server: String, figures: Boolean, clock: 
     val lines = listOfNotNull(
         if (v == null) tr("Received %@", received) else tr("Received %@, %@ now", received, formatRate(v.received)),
         if (v == null) tr("Sent %@", sent) else tr("Sent %@, %@ now", sent, formatRate(v.sent)),
-        chosen?.let { tr("As %@", it.device) },
+        chosen?.let { tr("This phone is %@", it.device) },
         since?.let { tr("Connected since %@", clock(it)) },
     )
     return LinkNotice(title, "↓ $received  ↑ $sent", since, lines.joinToString("\n"))

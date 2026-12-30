@@ -85,14 +85,15 @@ class LinkService : Service() {
             var said: Any? = null
             // (and whether Disconnect belongs under it. The figures aren't news: they are seen to below)
             snapshotFlow { Triple(d.phoneNotice(figures = false) ?: Phone.away(this@LinkService).notice(), d.on, d.keptOn) to lit }.collectLatest { (news, on) ->
-                // (the screen going off is none either; coming on, the figures are fetched up at once)
-                if (on || news != said) {
+                if (news != said) {
                     said = news
                     val says = says(d)
                     // (refused from now on, the notification can't be changed any more: it goes, with the service, and doesn't
                     // stay saying what was. What brings the permission back starts the service anew)
                     if (says != null && !show(says)) { running = null; saying = null; stopSelf(); all.cancel(); return@collectLatest }
                 }
+                // (the screen going off is no news; coming on, the figures are fetched up at once)
+                else if (on) figures(d)
                 while (on && d.link == LinkState.Connected) { delay(FIGURES_MS); figures(d) }
             }
         }

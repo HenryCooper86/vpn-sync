@@ -116,11 +116,11 @@ class LinkAwayTest {
         a.engine.received = 1_288_490_189; a.engine.sent = 356_515_840; a.d.connect(); runCurrent()
         // one look: totals, and no speed yet
         assertEquals(
-            LinkNotice("Connected through Lab", "↓ 1.2 GB  ↑ 340 MB", a.d.since, "Received 1.2 GB\nSent 340 MB\nAs phone\nConnected since at 0"),
+            LinkNotice("Connected through Lab", "↓ 1.2 GB  ↑ 340 MB", a.d.since, "Received 1.2 GB\nSent 340 MB\nThis phone is phone\nConnected since at 0"),
             a.d.phoneNotice(clock = clock),
         )
         a.engine.received += 358_400; a.engine.sent += 2_048; advanceTimeBy(LinkModel.LOOK_MS + 1)
-        assertEquals("Received 1.2 GB, 350 KB/s now\nSent 340 MB, 2 KB/s now\nAs phone\nConnected since at 0", a.d.phoneNotice(clock = clock)!!.more)
+        assertEquals("Received 1.2 GB, 350 KB/s now\nSent 340 MB, 2 KB/s now\nThis phone is phone\nConnected since at 0", a.d.phoneNotice(clock = clock)!!.more)
         // nothing went either way since the last look
         advanceTimeBy(LinkModel.LOOK_MS)
         assertTrue(a.d.phoneNotice()!!.more!!.startsWith("Received 1.2 GB, 0 B/s now\n"))

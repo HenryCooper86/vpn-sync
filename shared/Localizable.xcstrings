@@ -5670,16 +5670,6 @@
         }
       }
     },
-    "As %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作为 %@"
-          }
-        }
-      }
-    },
     "Asked of %@ just now: %@.": {
       "localizations": {
         "zh-Hans": {
@@ -34781,6 +34771,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Android 已不再允许 VPN Sync 作为 VPN，所以它不会自动连接。请按“连接”，并在系统询问时选择同意。"
+          }
+        }
+      }
+    },
+    "This phone is %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机是 %@"
           }
         }
       }

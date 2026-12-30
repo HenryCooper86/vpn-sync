@@ -269,7 +269,7 @@ open class LinkModel(
     protected fun leave() {
         watching?.cancel(); watching = null
         wanted = null; running = null; pressed = false
-        link = LinkState.Off; since = null; stats = null; endpoint = null; note = null; detail = null; keptOn = false; blocks = false
+        link = LinkState.Off; since = null; stats = null; speed = null; endpoint = null; note = null; detail = null; keptOn = false; blocks = false
         prefs.setBool(kept + WAS_ON, false)
         keepAlive(false)
     }
@@ -285,7 +285,7 @@ open class LinkModel(
     /** Has the worker look at what's wanted. */
     private fun begin() {
         link = if (wanted == null) LinkState.Off else LinkState.Connecting
-        since = null; stats = null
+        since = null; stats = null; speed = null
         asked++
         work.trySend(Unit)
     }
@@ -376,7 +376,7 @@ open class LinkModel(
         wanted = e; running = e; pressed = false
         chosen = e; prefs.setString(kept + CHOSEN, e.id); prefs.setBool(kept + WAS_ON, true)
         keepAlive(true)
-        link = LinkState.Connecting; since = null; stats = null; note = why; detail = said
+        link = LinkState.Connecting; since = null; stats = null; speed = null; note = why; detail = said
         if (!isUp) { isUp = true; turns++ }
         scope.launch { conf(e)?.let { if (wanted == e) endpoint = WireGuardConf.endpoint(it) } }
         // (an answer from a while ago counts, and without one it says so at once)
@@ -435,7 +435,7 @@ open class LinkModel(
         if (!due(p)) return
         // (what may work the next time is tried again when the device starts the next time)
         wanted = null; prefs.setBool(kept + WAS_ON, why == LinkNote.NoName || why == LinkNote.Failed)
-        link = LinkState.Off; since = null; stats = null; endpoint = null; note = why; detail = said; keptOn = false; blocks = false
+        link = LinkState.Off; since = null; stats = null; speed = null; endpoint = null; note = why; detail = said; keptOn = false; blocks = false
         keepAlive(false)
     }
 
