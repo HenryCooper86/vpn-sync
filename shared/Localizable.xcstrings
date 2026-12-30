@@ -258,6 +258,16 @@
         }
       }
     },
+    "%@ has no profile that VPN Sync can connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有 VPN Sync 可以用来连接的配置。"
+          }
+        }
+      }
+    },
     "%@ is in use from %lld places at once. Its limit is %lld.": {
       "localizations": {
         "zh-Hans": {
@@ -22763,6 +22773,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "TCP 拥塞控制：%@"
+          }
+        }
+      }
+    },
+    "The disguise was changed, but the new profile didn't get here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装方式已更改，但没有取到新的配置。"
           }
         }
       }

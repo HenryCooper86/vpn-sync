@@ -549,16 +549,17 @@ open class LinkModel(
      * has no more are removed. The type that was chosen stays chosen, also when it is one of those: connecting is then
      * refused ([LinkNote.TypeGone]) until another is chosen, since someone who chose a disguised type may be where plain
      * WireGuard gives them away. A new entry gets WireGuard, or else the first there is. [use] is for a choice that comes
-     * along from somewhere else.
+     * along from somewhere else. Not [reconnect]: for an entry whose profile in use is as it was, when only the other types
+     * were brought up to date. It isn't [took] then, so what is up stays up.
      */
-    protected fun keepTypes(e: LinkEntry, types: Set<LinkType>, use: LinkType? = null) {
+    protected fun keepTypes(e: LinkEntry, types: Set<LinkType>, use: LinkType? = null, reconnect: Boolean = true) {
         val before = profiles.firstOrNull { account(it) == account(e) }
         val chosenType = use ?: before?.let { use(it) }
             ?: if (LinkType.WireGuard in types) LinkType.WireGuard else types.minOrNull() ?: LinkType.WireGuard
         val stale = before?.let { has(it) - types }.orEmpty()
         // (said first: what is read meanwhile is then not there, and isn't taken for unreadable)
         setKinds(e.id, Kinds(chosenType, types.toSet()))
-        took(e)
+        if (reconnect) took(e)
         removeTypes(e, stale)
     }
 

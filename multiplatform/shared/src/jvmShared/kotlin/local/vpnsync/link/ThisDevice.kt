@@ -18,7 +18,7 @@ import local.vpnsync.platform.Prefs
 import local.vpnsync.platform.Secrets
 import local.vpnsync.store.Store
 import local.vpnsync.store.said
-import local.vpnsync.store.wireGuardProfile
+import local.vpnsync.store.deviceProfiles
 import local.vpnsync.tr
 import local.vpnsync.tv.WireGuardConf
 
@@ -30,7 +30,8 @@ enum class KeysChange { Done, NotDone, /** The answer was lost, or only part of 
  * One per process, made by the app and not by a window: the connection stays when the activity or the window goes, and under
  * the app lock. So it has no [Store] of its own (that one can be swapped for the sample's): who needs a server hands it in.
  *
- * Settings are `this.*`; a server's profile is the secret `this.<server>`. Everything here is called on the main thread.
+ * Settings are `this.*`; a server's WireGuard profile is the secret `this.<server>`, one of another type
+ * `this/<type>/<server>` ([LinkModel]). Everything here is called on the main thread.
  */
 class ThisDevice(
     prefs: Prefs, secrets: Secrets, private val tunnel: LinkEngine, scope: CoroutineScope,
@@ -66,6 +67,7 @@ class ThisDevice(
     /**
      * Get Its Profile Again: when it's to be connected through [server], disconnected first (a tunnel that doesn't answer lets
      * nothing else out), then fetched, then connected again. False when it couldn't be, and [problem] says why; the one it had stays.
+     * Every type comes at once, and those the server has no more go (the chosen one stays chosen: [LinkNote.TypeGone]).
      */
     suspend fun getAgain(store: Store, server: String): Boolean {
         val e = entry(server) ?: return false
@@ -74,6 +76,22 @@ class ThisDevice(
             try { take(store, e, again = true); true } catch (x: CancellationException) { throw x } catch (x: Exception) { problem = said(x); false }
         }
     }
+
+    /**
+     * For a set-up from before there were types, or one that had only WireGuard: what else this device has on [server] is
+     * fetched and added. Nothing goes down, and the profile in use isn't written again. Once while the app runs, unless
+     * the person asks [again]. Throws what to show.
+     */
+    suspend fun lookForTypes(store: Store, server: String, again: Boolean = false) = taking.withLock {
+        val e = entry(server) ?: return@withLock
+        // (anything but WireGuard alone says they have been looked for)
+        if (has(e) != setOf(LinkType.WireGuard) || use(e) != LinkType.WireGuard) return@withLock
+        val others = tunnel.types - LinkType.WireGuard
+        if (others.isEmpty() || !again && e in looked) return@withLock
+        bring(store, e, again = true, only = others)
+        looked += e
+    }
+    private val looked = mutableSetOf<LinkEntry>()
 
     /** This device doesn't use [server]'s VPN any more: disconnected if it does now, and its profile is gone from here. The device stays on the server. */
     fun forget(server: String) { entry(server)?.let { problem = null; remove(it) } }
@@ -150,27 +168,53 @@ class ThisDevice(
     /** (Two at once would write over each other.) */
     private val taking = Mutex()
 
-    private suspend fun take(store: Store, e: LinkEntry, again: Boolean) = taking.withLock {
+    private suspend fun take(store: Store, e: LinkEntry, again: Boolean, only: Set<LinkType>? = null) =
+        taking.withLock { bring(store, e, again, only) }
+
+    /**
+     * [e]'s profiles are fetched and kept; [taking] is held. With [only], those types alone are brought up to date, and
+     * what is up is put up again only when the one it uses is among them.
+     */
+    private suspend fun bring(store: Store, e: LinkEntry, again: Boolean, only: Set<LinkType>?) {
         fun gone() = store.server(e.server) == null || again && entry(e.server) != e
-        val conf = fetch(store, e)
-        if (gone()) return@withLock
-        try { withContext(io) { secrets.set(account(e), conf) } } catch (x: CancellationException) { throw x } catch (x: Exception) { throw StoreError.Failed(tr("Couldn't save the profile: %@", said(x))) }
+        val all = fetch(store, e)
+        if (gone()) return
+        // (when that would leave none, everything that did come is taken)
+        val part = only?.takeIf { (has(e) - it).isNotEmpty() || all.keys.any { t -> t in it } }
+        val found = if (part == null) all else all.filterKeys { it in part }
+        try { withContext(io) { write(e, found) } } catch (x: CancellationException) { throw x } catch (x: Exception) { throw StoreError.Failed(tr("Couldn't save the profile: %@", said(x))) }
         // (forgotten while it was being written)
-        if (gone()) { try { withContext(io) { secrets.remove(account(e)) } } catch (x: CancellationException) { throw x } catch (_: Exception) {}; return@withLock }
-        took(e)
+        if (gone()) { val added = found.keys + has(e); withContext(io) { removeTypes(e, added) }; return }
+        if (part == null) keepTypes(e, found.keys) else keepTypes(e, has(e) - part + found.keys, reconnect = use(e) in part)
     }
 
-    private suspend fun fetch(store: Store, e: LinkEntry): String {
+    /** All of [found] or nothing: when the store fails part way, what was there before is put back, as far as it lets that. */
+    private fun write(e: LinkEntry, found: Map<LinkType, String>) {
+        val before = found.keys.associateWith { t -> runCatching { secrets.get(account(e, t)) } }
+        try { writeTypes(e, found) } catch (x: Exception) {
+            for ((t, was) in before) was.onSuccess { old ->
+                if (old == null) removeTypes(e, setOf(t)) else runCatching { secrets.set(account(e, t), old) }
+            }
+            throw x
+        }
+    }
+
+    /** What the device has on the server that the engine can connect with, in the order a choice lists them; never empty. */
+    private suspend fun fetch(store: Store, e: LinkEntry): Map<LinkType, String> {
         fetching = e.server
         try {
             // (it's finished also when the app is left meanwhile)
-            val conf = store.changing { store.wireGuardProfile(e.server, e.device) }
-                ?: throw StoreError.Failed(tr("%@ has no WireGuard profile, which is what VPN Sync connects with.", e.device))
-            when (WireGuardConf.problem(conf)) {
-                null -> return conf
-                WireGuardConf.Problem.Disguised -> throw StoreError.Failed(tr("This profile has the stronger disguise, which VPN Sync can't connect with yet."))
-                else -> throw StoreError.Failed(tr("%@'s profile on %@ can't be used here.", e.device, e.server))
-            }
+            val offered = store.changing { store.deviceProfiles(e.server, e.device) }.filterKeys { it in tunnel.types }
+            val found = offered.filter { (type, text) -> ProfileCheck.problem(TypedProfile(type, text)) == null }
+            if (found.isNotEmpty()) return found
+            val (type, text) = offered.entries.firstOrNull() ?: throw StoreError.Failed(
+                if (tunnel.types == setOf(LinkType.WireGuard)) tr("%@ has no WireGuard profile, which is what VPN Sync connects with.", e.device)
+                else tr("%@ has no profile that VPN Sync can connect with.", e.device),
+            )
+            throw StoreError.Failed(
+                if (ProfileCheck.problem(TypedProfile(type, text)) == WireGuardConf.Problem.Disguised) tr("This profile has the stronger disguise, which VPN Sync can't connect with yet.")
+                else tr("%@'s profile on %@ can't be used here.", e.device, e.server),
+            )
         } finally { fetching = null }
     }
 
@@ -181,24 +225,30 @@ class ThisDevice(
      * through that server, the command would cut off its own way there: so it's disconnected first, then the change is made,
      * then the new profile is fetched and it's connected again; or the profile is forgotten. The person may press Disconnect
      * meanwhile, or choose another server, and that's then how it is. When it isn't connected, only the profile is seen to.
+     * A change to some [types] alone (a disguise) leaves a connection with another one up, and only fetches.
      */
-    suspend fun around(store: Store, server: String, devices: List<String>, removes: Boolean, change: suspend () -> KeysChange) {
-        val mine = entry(server)?.takeIf { it.device in devices }
+    suspend fun around(
+        store: Store, server: String, devices: List<String>, removes: Boolean, types: Set<LinkType> = EVERY_TYPE, change: suspend () -> KeysChange,
+    ) {
+        // (a chosen type the server stopped having may be back with the change)
+        val mine = entry(server)?.takeIf { it.device in devices && (has(it) + use(it)).any { t -> t in types } }
         val up = wanted
         // (with two servers in a row the profile is one server's and goes in through the other)
-        val cut = up != null && up.device in devices && (up.server == server || goesInThrough(store, server))
+        val cut = up != null && up.device in devices && use(up) in types && (up.server == server || goesInThrough(store, server))
         // (a block stays when this device is removed: the change goes through the tunnel then, which it may cut itself)
         val held = tunnel.blocked()
         direct(cut && !(held && removes), Unit) {
             val r = change()
             if (mine == null || entry(server) != mine || r == KeysChange.NotDone) return@direct
             if (r == KeysChange.Done && removes) { forget(server); return@direct }
-            try { take(store, mine, again = true) } catch (x: CancellationException) { throw x } catch (x: Exception) {
+            try { take(store, mine, again = true, only = types.takeIf { it != EVERY_TYPE }) } catch (x: CancellationException) { throw x } catch (x: Exception) {
                 // the one it has is good for nothing now; not known for sure, it's tried
                 if (r == KeysChange.Done) {
                     // (with a block the old one is put up again, so that the block is)
-                    if (wanted == mine && !held) disconnect()
-                    problem = sentences(tr("The keys were replaced, but the new profile didn't get here."), said(x))
+                    if (wanted == mine && use(mine) in types && !held) disconnect()
+                    val what = if (types == EVERY_TYPE) tr("The keys were replaced, but the new profile didn't get here.")
+                        else tr("The disguise was changed, but the new profile didn't get here.")
+                    problem = sentences(what, said(x))
                 }
             }
         }
@@ -231,7 +281,11 @@ class ThisDevice(
         val was = chosen
         if (entry(new) == null) {
             val n = LinkEntry(new, e.device)
-            try { secrets.get(account(e))?.let { secrets.set(account(n), it); took(n) } } catch (_: Exception) {}
+            // (every type and the choice; what can't be moved is fetched again by hand)
+            try {
+                val found = has(e).mapNotNull { t -> secrets.get(account(e, t))?.let { t to it } }.toMap()
+                if (found.isNotEmpty()) { write(n, found); keepTypes(n, found.keys, use(e)) }
+            } catch (_: Exception) {}
         }
         // (what is up goes over to the new name with it)
         (if (was == e) entry(new) else was)?.let { choose(it) }
@@ -239,8 +293,13 @@ class ThisDevice(
     }
 }
 
+/** New keys, and removing a device, are a change to every type it has. */
+private val EVERY_TYPE = LinkType.entries.toSet()
+
 /** [ThisDevice.around] where the app connects by itself; else just [change]. */
-internal suspend fun Store.changingKeys(server: String, devices: List<String>, removes: Boolean, change: suspend () -> KeysChange) {
+internal suspend fun Store.changingKeys(
+    server: String, devices: List<String>, removes: Boolean, types: Set<LinkType> = EVERY_TYPE, change: suspend () -> KeysChange,
+) {
     val t = thisDevice
-    if (t == null) change() else t.around(this, server, devices, removes, change)
+    if (t == null) change() else t.around(this, server, devices, removes, types, change)
 }

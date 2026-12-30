@@ -5,6 +5,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
 import local.vpnsync.cloud.AWSKey
+import local.vpnsync.link.FakeEngine
+import local.vpnsync.link.LinkEngine
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.ThisDevice
+import local.vpnsync.link.TOKYO
+import local.vpnsync.link.profile
+import local.vpnsync.model.CommandResult
 import local.vpnsync.model.SSHError
 import local.vpnsync.model.ServerHome
 import local.vpnsync.model.check
@@ -120,6 +127,43 @@ class DisguiseCareTest : StoreTest() {
         care.changeDisguise("pixel", true, "Tokyo", s)
         check("refused", care.disguiseFailed, "AmneziaWG's stronger disguise is as it was")
         check("and no port", care.disguiseSaid, null)
+    }
+
+    /** This phone connects with AmneziaWG: a change to its disguise goes the way a change of keys does. */
+    @Test fun thisDeviceGetsItsProfileAfterAChange() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        val engine = FakeEngine { start.toEpochMilli() + testScheduler.currentTime }
+        val t = ThisDevice(platform.prefs, platform.secrets, object : LinkEngine by engine {
+            override val types = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+        }, backgroundScope)
+        s.thisDevice = t
+        var fetched = 0
+        val conf = profile(TOKYO).replace("Address", "Jc = 4\nAddress")
+        connector.respond = { c, _ ->
+            if ("vpn-export-profiles --device" !in c) null else {
+                fetched++
+                CommandResult(0, entry("Links/amneziawg/pixel.conf", conf) + ByteArray(1024), "")
+            }
+        }
+        connector.answers["vpn-addon strong status"] = ok(said("off", false))
+        connector.answers["vpn-addon strong use"] = ok(said("51831", true))
+        t.setUp(s, "Tokyo", "pixel"); care.loadDisguise("Tokyo", s)
+        care.changeDisguise("tv", true, "Tokyo", s)
+        check("another's", fetched, 1)
+        care.changeDisguise("pixel", true, "Tokyo", s)
+        check("its own", fetched, 2)
+        connector.answers["vpn-addon strong use"] = ok("", 1, "vpn-addon: no\n")
+        connector.answers["vpn-addon strong status"] = ok(said("off", false))
+        care.loadDisguise("Tokyo", s)
+        care.changeDisguise("pixel", true, "Tokyo", s)
+        check("refused: nothing to fetch", fetched to (care.disguiseFailed != null), 2 to true)
+    }
+
+    private fun entry(name: String, body: String): ByteArray {
+        val h = ByteArray(512)
+        fun put(s: String, at: Int) { s.toByteArray().forEachIndexed { i, b -> h[at + i] = b } }
+        put(name, 0); put("%011o".format(body.length), 124); put("0", 156); put("ustar", 257)
+        return h + body.toByteArray() + ByteArray((512 - body.length % 512) % 512)
     }
 
     private val waiting = "HOME\twaiting\tlinux\t-\t192.168.1.0/24\t0\t-\n"
