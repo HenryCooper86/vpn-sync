@@ -133,12 +133,16 @@ internal class SendToTvModel(
         val s = server
         if (!ready) return
         working = true; error = null
+        // (as it is when Send is pressed: a look that is still under way has offered nothing yet)
+        val offered = choices.isNotEmpty()
         job = store.launchChange {
             try {
                 val all = profiles(s, d)
                 if (all.isEmpty()) { error = tr("%@ has no WireGuard profile, which is what the TV connects with.", live?.title(d) ?: d); return@launchChange }
                 if (closed) return@launchChange
                 found = all.keys
+                // (there is something to choose that the person hasn't seen: it's shown, and nothing goes yet)
+                if (!offered && all.size > 1) { error = tr("%@ has more than one type. Choose one above, then press Send.", live?.title(d) ?: d); return@launchChange }
                 // (a type that was chosen and is gone isn't swapped for another)
                 val t = type
                 val conf = all[t] ?: run { error = tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", t.shown, live?.title(d) ?: d, s); return@launchChange }

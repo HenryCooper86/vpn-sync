@@ -131,10 +131,25 @@ class SendToTvTest {
             // not whole, so it isn't one to send)
             val one = model("tv"); runBlocking { one.look() }; assertEquals(emptyList(), one.choices); one.go()
             val awg = model("awg"); runBlocking { awg.look() }; assertEquals(emptyList(), awg.choices); awg.go()
-            // not looked up in time: the usual one
-            model("two").go()
         }
-        assertEquals(listOf(awgProfile(), CONF, awgProfile(), CONF), got)
+        assertEquals(listOf(awgProfile(), CONF, awgProfile()), got)
+    }
+
+    @Test fun sendBeforeTheTypesWereLookedUpAsksFirst() = fixture { f ->
+        f.disguised()
+        var sends = 0
+        val m = SendToTvModel(f.store, "Tokyo", "two", send = { _, _ -> sends++; TvSender.Result.Sent }); m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
+        english {
+            // the look that the sheet makes fails, so nothing was offered
+            val real = f.connector.answers.getValue("vpn-export-profiles --device 'two'")
+            f.connector.answers["vpn-export-profiles --device 'two'"] = ok("", 65, "no such device")
+            runBlocking { m.look() }; assertEquals(emptyList(), m.choices)
+            f.connector.answers["vpn-export-profiles --device 'two'"] = real
+            m.go()
+            assertEquals(0, sends); assertEquals(listOf(LinkType.WireGuard, LinkType.AmneziaWG), m.choices)
+            assertEquals("two has more than one type. Choose one above, then press Send.", m.error)
+            m.go(); assertEquals(1, sends); assertTrue(m.sent, m.error)
+        }
     }
 
     @Test fun aChosenTypeThatIsGoneIsNotSwappedForAnother() = fixture { f ->

@@ -258,6 +258,16 @@
         }
       }
     },
+    "%@ has more than one type. Choose one above, then press Send.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 有多种连接方式。请在上面选择一种，然后按“发送”。"
+          }
+        }
+      }
+    },
     "%@ has no profile that VPN Sync can connect with.": {
       "localizations": {
         "zh-Hans": {
