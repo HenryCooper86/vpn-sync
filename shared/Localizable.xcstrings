@@ -5966,6 +5966,16 @@
         }
       }
     },
+    "This version of VPN Sync can't read which type was chosen for %@. Choose one to connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 VPN Sync 无法读取为 %@ 选择的连接方式。请选择一种后再连接。"
+          }
+        }
+      }
+    },
     "back by itself later": {
       "localizations": {
         "zh-Hans": {

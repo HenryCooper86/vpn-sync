@@ -131,7 +131,7 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
                 val device = store.live[chosen.server]?.title(chosen.device) ?: chosen.device
                 val type = t.use(chosen)
                 Text(
-                    if (type == LinkType.WireGuard) tr("%@ as %@", chosen.server, device) else tr("%@ as %@, with %@", chosen.server, device, type.shown),
+                    if (type == null || type == LinkType.WireGuard) tr("%@ as %@", chosen.server, device) else tr("%@ as %@, with %@", chosen.server, device, type.shown),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -192,7 +192,9 @@ private fun usual(store: Store, t: ThisDevice, server: String): String? = when (
     LinkNote.NotReadable -> tr("This profile can't be read any more. Get its profile again.")
     LinkNote.Failed -> tr("The connection couldn't be started. Try again.")
     LinkNote.TypeGone -> t.entry(server)?.let {
-        tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", t.use(it).shown, store.live[server]?.title(it.device) ?: it.device, server)
+        val type = t.use(it)
+        if (type == null) tr("This version of VPN Sync can't read which type was chosen for %@. Choose one to connect.", server)
+        else tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", type.shown, store.live[server]?.title(it.device) ?: it.device, server)
     }
     null -> if (t.link != LinkState.NoAnswer) null
         else if (t.stats?.gone == true && t.blocks) tr("The VPN connection is down. Nothing leaves this computer outside the VPN until it's back or you disconnect.")

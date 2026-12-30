@@ -199,7 +199,7 @@ class ThisDevice(
         try { withContext(io) { write(e, found) } } catch (x: CancellationException) { throw x } catch (x: Exception) { throw StoreError.Failed(tr("Couldn't save the profile: %@", said(x))) }
         // (forgotten while it was being written)
         if (gone()) { val added = found.keys + has(e); withContext(io) { removeTypes(e, added) }; return }
-        if (part == null) keepTypes(e, found.keys) else keepTypes(e, has(e) - part + found.keys, reconnect = use(e) in part)
+        if (part == null) keepTypes(e, found.keys) else keepTypes(e, has(e) - part + found.keys, reconnect = use(e)?.let { it in part } == true)
     }
 
     /** All of [found] or nothing: when the store fails part way, what was there before is put back, as far as it lets that. */
@@ -245,7 +245,7 @@ class ThisDevice(
         store: Store, server: String, devices: List<String>, removes: Boolean, types: Set<LinkType> = EVERY_TYPE, change: suspend () -> KeysChange,
     ) {
         // (a chosen type the server stopped having may be back with the change)
-        val mine = entry(server)?.takeIf { it.device in devices && (has(it) + use(it)).any { t -> t in types } }
+        val mine = entry(server)?.takeIf { it.device in devices && (has(it) + listOfNotNull(use(it))).any { t -> t in types } }
         val up = wanted
         // (with two servers in a row the profile is one server's and goes in through the other)
         val cut = up != null && up.device in devices && use(up) in types && (up.server == server || goesInThrough(store, server))
@@ -301,7 +301,8 @@ class ThisDevice(
             // (every type and the choice; what can't be moved is fetched again by hand)
             try {
                 val found = has(e).mapNotNull { t -> secrets.get(account(e, t))?.let { t to it } }.toMap()
-                if (found.isNotEmpty()) { write(n, found); keepTypes(n, found.keys, use(e)) }
+                val later = copyUnknown(e, n)
+                if (found.isNotEmpty() || later) { write(n, found); keepTypes(n, found.keys, like = e) }
             } catch (_: Exception) {}
         }
         // (what is up goes over to the new name with it)

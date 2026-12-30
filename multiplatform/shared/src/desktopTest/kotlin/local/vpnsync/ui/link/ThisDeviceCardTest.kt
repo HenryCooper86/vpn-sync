@@ -44,6 +44,7 @@ import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.servers.ServersList
 import local.vpnsync.ui.settings.StoreFixture
 import local.vpnsync.ui.settings.askRemove
+import androidx.compose.ui.test.assertIsSelected
 
 /** This phone on the VPN: the card on the first screen in each of its states, Set Up, and the sheet This Phone. */
 class ThisDeviceCardTest {
@@ -60,7 +61,7 @@ class ThisDeviceCardTest {
     }
 
     /** Two made-up servers with devices pixel and tv, a made-up tunnel and clock. */
-    private inner class Fx(types: Set<LinkType>? = null) {
+    private inner class Fx(types: Set<LinkType>? = null, before: (StoreFixture) -> Unit = {}) {
         val f = StoreFixture()
         val store = f.store
         val scope = TestScope()
@@ -72,6 +73,7 @@ class ThisDeviceCardTest {
         val sheets = Sheets()
 
         init {
+            before(f)
             f.connector.answers["vpn-export-profiles --list"] = ok("DEVICE\tpixel\t1\t1\t0\t1\nDEVICE\ttv\t1\t1\t0\t1\n")
             for (d in listOf("pixel", "tv")) f.connector.answers["vpn-export-profiles --device '$d'"] = ok(tar("WireGuard/$d.conf", profile("203.0.113.7", d)))
             runBlocking { store.importExported(listOf(exported("Tokyo", "203.0.113.7"), exported("Paris", "203.0.113.8"))) }
@@ -83,8 +85,8 @@ class ThisDeviceCardTest {
         fun advance(ms: Long) { scope.advanceTimeBy(ms); scope.runCurrent() }
     }
 
-    private fun card(types: Set<LinkType>? = null, body: ComposeUiTest.(Fx) -> Unit) = runComposeUiTest {
-        val x = Fx(types)
+    private fun card(types: Set<LinkType>? = null, before: (StoreFixture) -> Unit = {}, body: ComposeUiTest.(Fx) -> Unit) = runComposeUiTest {
+        val x = Fx(types, before)
         try { body(x) } finally { x.f.close() }
     }
 
@@ -371,6 +373,19 @@ class ThisDeviceCardTest {
         onNodeWithText("Choose Type…").assertDoesNotExist()
         onNodeWithText("Connect").performClick(); later(x)
         assertEquals(plain, x.engine.up)
+    }
+
+    /** As a later version of the app would leave it: a type this one has never heard of. */
+    @Test fun aChoiceThatCannotBeReadIsSaid() = card(both, before = {
+        it.store.platform.prefs.setString("this.profiles", """["Tokyo/pixel"]""")
+        it.store.platform.prefs.setString("this.types", """{"Tokyo/pixel":{"use":"quic9","has":["wireguard","quic9"]}}""")
+    }) { x ->
+        x.store.thisDevice = x.t
+        show(x)
+        onNodeWithText("Connect").performClick(); later(x)
+        says("This version of VPN Sync can't read which type was chosen for Tokyo. Choose one to connect.")
+        assertNull(x.engine.up)
+        onNodeWithText("Choose Type…").assertExists()
     }
 
     @Test fun otherTypesAreLookedFor() = card(both) { x ->

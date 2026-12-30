@@ -186,7 +186,7 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, licence
                                 Column(Modifier.weight(1f)) {
                                     Text(e.server, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val type = m.use(e)
-                                    Text(if (type == LinkType.WireGuard) tr("as %@", e.device) else tr("as %@, with %@", e.device, type.shown), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
+                                    Text(if (type == null || type == LinkType.WireGuard) tr("as %@", e.device) else tr("as %@, with %@", e.device, type.shown), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.7f))
                                 }
                             }
                             TvPress({ remove(e) }, Modifier.testTag("tv-remove-${e.id}"), fill = Color.Transparent, edge = false) { focused ->
@@ -199,7 +199,7 @@ private fun TvHome(m: TvModel, update: TvUpdate?, manage: (() -> Unit)?, licence
                 if (m.has(chosen).size > 1 || m.use(chosen) !in m.has(chosen)) TvRow({ types(chosen) }, Modifier.testTag("tv-type")) { focused ->
                     LucideIcon("shield", size = 24.dp)
                     TvName(tr("Connect with"))
-                    Text(m.use(chosen).shown, fontSize = 17.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
+                    Text(m.use(chosen)?.shown ?: tr("Choose…"), fontSize = 17.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
                     TvEnd("chevron-right", focused)
                 }
                 TvRow({ m.connectAtStart(!m.atStart) }, Modifier.testTag("tv-start"), Role.Switch) {
@@ -260,7 +260,10 @@ private fun sentence(m: TvModel, chosen: TvEntry): String = when (m.note) {
     TvNote.TakenOver -> tr("Another VPN app took over, or Android ended the connection.")
     TvNote.NotReadable -> tr("This profile can't be read any more. Send it to the TV again.")
     TvNote.Failed -> tr("The connection couldn't be started. Try again.")
-    TvNote.TypeGone -> tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", m.use(chosen).shown, chosen.device, chosen.server)
+    TvNote.TypeGone -> m.use(chosen).let { type ->
+        if (type == null) tr("This version of VPN Sync can't read which type was chosen for %@. Choose one to connect.", chosen.server)
+        else tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", type.shown, chosen.device, chosen.server)
+    }
     null -> when (m.link) {
         TvLink.Off -> tr("This TV uses the internet without %@.", chosen.server)
         TvLink.Connecting -> tr("Asking %@…", chosen.server)
@@ -324,7 +327,7 @@ private fun TvTypes(m: TvModel, e: TvEntry, close: () -> Unit) {
                 }
             }
         }
-        TvButton(tr("Cancel"), null, close, Modifier.padding(top = 24.dp).testTag("tv-type-cancel"), size = 20)
+        TvButton(tr("Cancel"), null, close, Modifier.padding(top = 24.dp).then(if (has.isEmpty()) Modifier.focusRequester(start) else Modifier).testTag("tv-type-cancel"), size = 20)
     }
 }
 

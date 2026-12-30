@@ -16,11 +16,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import local.vpnsync.platform.Prefs
 import local.vpnsync.platform.Secrets
 
@@ -123,22 +126,28 @@ enum class LinkState { Off, Connecting, Connected, NoAnswer }
 /** Why it's off though it was wanted, or what else to say once. */
 enum class LinkNote {
     NotAllowed, NoName, Failed, TakenOver, NotReadable,
-    /** The server no longer has the type that was chosen. Another one isn't used unasked. */
+    /**
+     * The server no longer has the type that was chosen, or what was chosen can't be read here ([LinkModel.use] is null).
+     * Another one isn't used unasked.
+     */
     TypeGone,
 }
 
 /** A profile on this device, without its key. */
 data class LinkEntry(val server: String, val device: String) { val id: String get() = "$server/$device" }
 
-/** Which types a profile has here, and which of them is chosen; that one may be among them no longer. */
-private data class Kinds(val use: LinkType, val has: Set<LinkType>)
-
-/** As [Kinds] are written, by [LinkType.id]. */
-@Serializable
-private data class KeptKinds(val use: String, val has: List<String>)
+/**
+ * Which types a profile has here, and which of them is chosen; that one may be among them no longer. By [LinkType.id], so
+ * that what a later version wrote about a type this one doesn't know is still there when it comes back. [use] is null when
+ * what is written can't be read here: it isn't guessed at. [was] is the entry as it was read, where there is more in it
+ * than these two.
+ */
+private data class Kinds(val use: String?, val has: Set<String>, val was: JsonElement? = null)
 
 /** What a profile is when nothing says otherwise, as all were before there were types. */
-private val PLAIN = Kinds(LinkType.WireGuard, setOf(LinkType.WireGuard))
+private val PLAIN = Kinds(LinkType.WireGuard.id, setOf(LinkType.WireGuard.id))
+
+private fun typeOf(id: String?): LinkType? = LinkType.entries.firstOrNull { it.id == id }
 
 /**
  * Connecting, for the TV and for the other apps. Everything here runs on the main thread ([scope]'s); the tunnel goes to
@@ -161,6 +170,8 @@ open class LinkModel(
     var chosen: LinkEntry? by mutableStateOf(null); private set
     /** By [LinkEntry.id]; only those that are more than [PLAIN]. */
     private val kinds = mutableStateMapOf<String, Kinds>()
+    /** What is kept about the types couldn't be read at all. It's left as it is until a type is chosen. */
+    private var garbled = false
     var link: LinkState by mutableStateOf(LinkState.Off); private set
     var note: LinkNote? by mutableStateOf(null); private set
     /** The engine's own words for [note] ([LinkFailed.sentence]). */
@@ -220,21 +231,30 @@ open class LinkModel(
      * What [e]'s profile of [type] is kept under. WireGuard's is where the only profile was before there were types, so
      * nothing has to move. The others have a "/" where that has [kept]'s dot, which no server's name can turn into.
      */
-    protected fun account(e: LinkEntry, type: LinkType): String =
-        if (type == LinkType.WireGuard) account(e) else "${kept.removeSuffix(".")}/${type.id}/${account(e).removePrefix(kept)}"
+    protected fun account(e: LinkEntry, type: LinkType): String = account(e, type.id)
+
+    private fun account(e: LinkEntry, type: String): String =
+        if (type == LinkType.WireGuard.id) account(e) else "${kept.removeSuffix(".")}/$type/${account(e).removePrefix(kept)}"
 
     // MARK: types
 
     /** The types [e] has a profile of here. */
-    fun has(e: LinkEntry): Set<LinkType> = (kinds[e.id] ?: PLAIN).has
+    fun has(e: LinkEntry): Set<LinkType> = kindsOf(e).has.let { ids -> LinkType.entries.filter { it.id in ids }.toSet() }
 
-    /** The type [e] connects with. It's [has]'s no longer when the server stopped having it, and then nothing connects. */
-    fun use(e: LinkEntry): LinkType = (kinds[e.id] ?: PLAIN).use
+    /**
+     * The type [e] connects with. It's [has]'s no longer when the server stopped having it, and null when what was chosen
+     * can't be read here (a later version's type, or broken settings). Nothing connects then.
+     */
+    fun use(e: LinkEntry): LinkType? = typeOf(kindsOf(e).use)
+
+    private fun kindsOf(e: LinkEntry): Kinds = kinds[e.id] ?: PLAIN
 
     /** Connect with [type] from now on. What is up, or wanted, as [e] is put up again with it. */
     fun useType(e: LinkEntry, type: LinkType) {
         if (e !in profiles || type == use(e) || type !in has(e)) return
-        setKinds(e.id, Kinds(type, has(e)))
+        // (a choice made anew: nothing of one that couldn't be read is kept)
+        val old = kindsOf(e)
+        setKinds(e.id, Kinds(type.id, old.has, old.was.takeIf { old.use != null }), chosenNow = true)
         if (wanted == e) { quiet(); want(e) } else if (chosen == e) quiet()
         if (chosen == e) changed()
     }
@@ -541,6 +561,13 @@ open class LinkModel(
     /** Only the secrets. Throws what the store throws, and may then have written some. */
     protected fun writeTypes(e: LinkEntry, found: Map<LinkType, String>) { for ((t, text) in found) secrets.set(account(e, t), text) }
 
+    /** The secrets of [from]'s types that only a later version knows, under [to] too; whether there were any. */
+    protected fun copyUnknown(from: LinkEntry, to: LinkEntry): Boolean {
+        val unknown = kindsOf(from).has.filter { typeOf(it) == null }
+        for (type in unknown) secrets.get(account(from, type))?.let { secrets.set(account(to, type), it) }
+        return unknown.isNotEmpty()
+    }
+
     /** The secrets of these types, as far as the store lets them go. */
     protected fun removeTypes(e: LinkEntry, types: Set<LinkType>) { for (t in types) try { secrets.remove(account(e, t)) } catch (_: Exception) {} }
 
@@ -552,30 +579,33 @@ open class LinkModel(
      * along from somewhere else. Not [reconnect]: for an entry whose profile in use is as it was, when only the other types
      * were brought up to date. It isn't [took] then, so what is up stays up.
      */
-    protected fun keepTypes(e: LinkEntry, types: Set<LinkType>, use: LinkType? = null, reconnect: Boolean = true) {
+    protected fun keepTypes(e: LinkEntry, types: Set<LinkType>, use: LinkType? = null, reconnect: Boolean = true, like: LinkEntry? = null) {
         val before = profiles.firstOrNull { account(it) == account(e) }
-        val chosenType = use ?: before?.let { use(it) }
-            ?: if (LinkType.WireGuard in types) LinkType.WireGuard else types.minOrNull() ?: LinkType.WireGuard
+        val old = (like ?: before)?.let(::kindsOf)
+        val chosenType = use?.id ?: if (old != null) old.use
+            else (if (LinkType.WireGuard in types) LinkType.WireGuard else types.minOrNull() ?: LinkType.WireGuard).id
+        // (those of a later version stay: it finds them again)
+        val unknown = old?.has.orEmpty().filter { typeOf(it) == null }
         val stale = before?.let { has(it) - types }.orEmpty()
         // (said first: what is read meanwhile is then not there, and isn't taken for unreadable)
-        setKinds(e.id, Kinds(chosenType, types.toSet()))
+        setKinds(e.id, Kinds(chosenType, types.map { it.id }.toSet() + unknown, old?.was))
         if (reconnect) took(e)
         removeTypes(e, stale)
     }
 
     open fun remove(e: LinkEntry) {
         if (wanted == e) want(null) else if (chosen == e && !on) prefs.setBool(kept + WAS_ON, false)
-        // (also a type the engine knows that no record names: left from a save that didn't finish)
-        val gone = has(e) + engine.types + LinkType.WireGuard
+        // (also a type the engine knows that no record names: left from a save that didn't finish; and a later version's)
+        val gone = kindsOf(e).has + listOfNotNull(kindsOf(e).use) + (engine.types + LinkType.WireGuard).map { it.id }
         profiles.remove(e); write()
-        removeTypes(e, gone)
+        for (type in gone) try { secrets.remove(account(e, type)) } catch (_: Exception) {}
         setKinds(e.id, PLAIN)
         if (chosen == e) { chosen = profiles.firstOrNull(); prefs.setString(kept + CHOSEN, chosen?.id); changed() }
     }
 
     /** The profile of the chosen type; null when it isn't there or can't be read. One that [has] no more isn't read at all. */
     private suspend fun conf(e: LinkEntry): TypedProfile? {
-        val type = use(e)
+        val type = use(e) ?: return null
         if (type !in has(e)) return null
         return try { withContext(io) { secrets.get(account(e, type)) }?.let { TypedProfile(type, it) } } catch (x: CancellationException) { throw x } catch (_: Exception) { null }
     }
@@ -587,19 +617,52 @@ open class LinkModel(
 
     private fun write() = prefs.setString(kept + PROFILES, Json.encodeToString(LIST, profiles.map { it.id }))
 
-    private fun readKinds(): Map<String, Kinds> = try {
-        Json.decodeFromString(KINDS_MAP, prefs.string(kept + KINDS) ?: "{}").mapNotNull { (id, k) ->
-            fun type(s: String) = LinkType.entries.firstOrNull { it.id == s }
-            type(k.use)?.let { use -> id to Kinds(use, k.has.mapNotNull(::type).toSet()) }
-        }.toMap()
-    } catch (_: IllegalArgumentException) { emptyMap() }
+    /**
+     * Nothing written means WireGuard. What is written and can't be read doesn't: someone who chose a disguised type may be
+     * where plain WireGuard gives them away. So each entry is read by itself, and what a later version added is let be.
+     */
+    private fun readKinds(): Map<String, Kinds> {
+        val text = prefs.string(kept + KINDS) ?: return emptyMap()
+        val all = try { Json.parseToJsonElement(text) as? JsonObject } catch (_: IllegalArgumentException) { null }
+        if (all == null) {
+            garbled = true
+            return profiles.associate { it.id to unreadable(it, null) }
+        }
+        fun string(x: JsonElement?) = (x as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return all.entries.associate { (id, v) ->
+            val o = v as? JsonObject
+            val use = string(o?.get("use"))
+            val has = (o?.get("has") as? JsonArray)?.map { string(it) }
+            id to if (o == null || use == null || has == null) unreadable(profiles.firstOrNull { it.id == id }, v)
+                else Kinds(use, has.filterNotNull().toSet(), o.takeIf { it.keys.any { k -> k != "use" && k != "has" } })
+        }
+    }
 
-    /** Nothing is written for [PLAIN], so where there is only WireGuard the settings are as they always were. */
-    private fun setKinds(id: String, k: Kinds) {
+    /** With nothing to go by, [e] has the types there is a profile kept for, and none of them is taken as chosen. */
+    private fun unreadable(e: LinkEntry?, was: JsonElement?): Kinds = Kinds(
+        null,
+        if (e == null) emptySet()
+        else (engine.types + LinkType.WireGuard).filter { runCatching { secrets.get(account(e, it)) != null }.getOrDefault(true) }.map { it.id }.toSet(),
+        was,
+    )
+
+    /**
+     * Nothing is written for [PLAIN], so where there is only WireGuard the settings are as they always were. What couldn't
+     * be read is written back as it was; where that was all of it, nothing is written until the person chooses ([chosenNow]).
+     */
+    private fun setKinds(id: String, k: Kinds, chosenNow: Boolean = false) {
         if ((kinds[id] ?: PLAIN) == k) return
         if (k == PLAIN) kinds.remove(id) else kinds[id] = k
-        val all = kinds.entries.sortedBy { it.key }.associate { (i, v) -> i to KeptKinds(v.use.id, v.has.sorted().map { it.id }) }
-        prefs.setString(kept + KINDS, if (all.isEmpty()) null else Json.encodeToString(KINDS_MAP, all))
+        if (garbled && !chosenNow) return
+        garbled = false
+        val all = kinds.entries.sortedBy { it.key }.associate { (i, v) -> i to written(v) }
+        prefs.setString(kept + KINDS, if (all.isEmpty()) null else JsonObject(all).toString())
+    }
+
+    private fun written(k: Kinds): JsonElement {
+        val use = k.use ?: return k.was ?: JsonNull
+        val has = k.has.sortedWith(compareBy<String> { typeOf(it)?.ordinal ?: LinkType.entries.size }.thenBy { it })
+        return JsonObject((k.was as? JsonObject).orEmpty() + mapOf("use" to JsonPrimitive(use), "has" to JsonArray(has.map(::JsonPrimitive))))
     }
 
     companion object {
@@ -622,6 +685,5 @@ open class LinkModel(
         private const val PROFILES = "profiles"
         private const val KINDS = "types"
         private val LIST = ListSerializer(String.serializer())
-        private val KINDS_MAP = MapSerializer(String.serializer(), KeptKinds.serializer())
     }
 }

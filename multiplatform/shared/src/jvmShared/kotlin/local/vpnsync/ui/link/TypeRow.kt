@@ -63,7 +63,7 @@ internal fun TypeRow(store: Store, t: ThisDevice, e: LinkEntry) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(tr("Connect with"), fontSize = 16.sp)
-            Text(t.use(e).shown, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(t.use(e)?.shown ?: tr("Choose…"), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LucideIcon("chevron.right", size = 16.dp, tint = MaterialTheme.colorScheme.outline)
     }
@@ -87,6 +87,7 @@ private fun TypesContent(store: Store, t: ThisDevice, e: LinkEntry, close: () ->
     val use = t.use(e)
     // (two servers in a row are WireGuard's alone: any other type goes straight to this server)
     val first by produceState<String?>(null, e, use, t.fetching) { value = if (use == LinkType.WireGuard || use !in has) null else t.firstThrough(store, e) }
+    val shown = use?.shown.orEmpty()
     fun look() {
         looking = true; error = null; none = false
         store.launchChange {
@@ -100,8 +101,8 @@ private fun TypesContent(store: Store, t: ThisDevice, e: LinkEntry, close: () ->
         val through = first
         FormSection(
             footer = if (through == null) null
-                else if (store.phone) tr("With %@, this phone goes straight to %@, not through %@ first.", use.shown, e.server, through)
-                else tr("With %@, this computer goes straight to %@, not through %@ first.", use.shown, e.server, through),
+                else if (store.phone) tr("With %@, this phone goes straight to %@, not through %@ first.", shown, e.server, through)
+                else tr("With %@, this computer goes straight to %@, not through %@ first.", shown, e.server, through),
         ) {
             for (type in LinkType.entries.filter { it in has }) row { TypeChoice(type, type == use, "this-type-${type.id}") { t.useType(e, type) } }
             if (has == setOf(LinkType.WireGuard) && use == LinkType.WireGuard) {

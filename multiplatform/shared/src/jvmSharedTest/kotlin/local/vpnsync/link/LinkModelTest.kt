@@ -297,6 +297,67 @@ class LinkTypesTest {
         f.m.useType(f.tokyo, wg); assertNull(f.m.note); f.m.connect(); runCurrent(); assertEquals(f.plain, f.fake.up)
     }
 
+    /** As the app finds it when it starts, with Tokyo's and Paris's WireGuard profiles and these words about their types. */
+    private fun TestScope.found(types: String): Fx {
+        val prefs = MemoryPrefs(); val secrets = MemorySecrets()
+        prefs.setString("x.profiles", """["Tokyo/phone","Paris/phone"]"""); prefs.setString("x.chosen", "Tokyo/phone"); prefs.setString("x.types", types)
+        secrets.set("x.Tokyo/phone", profile(TOKYO, "plain")); secrets.set("x.Paris/phone", profile(PARIS))
+        return Fx(this, prefs, secrets)
+    }
+    private val paris = LinkEntry("Paris", "phone")
+
+    @Test fun aTypeThisVersionDoesNotKnowIsNotTakenForWireGuard() = runTest {
+        val f = found("""{"Tokyo/phone":{"use":"quic9","has":["wireguard","quic9"]}}""")
+        f.secrets.set("x/quic9/Tokyo/phone", "from a later version")
+        assertNull(f.m.use(f.tokyo)); assertEquals(setOf(wg), f.m.has(f.tokyo))
+        f.m.connect(); runCurrent()
+        assertEquals(LinkNote.TypeGone, f.m.note); assertEquals(LinkState.Off, f.m.link); assertNull(f.fake.up)
+        f.m.systemAsks(); advanceTimeBy(60_000); assertTrue(f.engine.ups.isEmpty())
+        // what is written for another entry, and for this one's profiles, leaves its choice as it was
+        f.m.fetched("Paris", "phone", wg to profile(PARIS), awg to f.disguised)
+        f.m.fetched("Tokyo", "phone", wg to f.plain, awg to f.disguised)
+        val kept = f.prefs.values["x.types"]!!
+        assertTrue(""""Tokyo/phone":{"use":"quic9","has":["wireguard","amneziawg","quic9"]}""" in kept, kept)
+        assertNull(f.m.use(f.tokyo))
+        // removed, what a later version kept for it goes too
+        f.m.remove(f.tokyo); runCurrent()
+        assertTrue(f.secrets.values.keys.none { "Tokyo" in it }, f.secrets.values.keys.toString())
+    }
+
+    @Test fun aFieldThisVersionDoesNotKnowChangesNothing() = runTest {
+        val f = found("""{"Tokyo/phone":{"use":"amneziawg","has":["wireguard","amneziawg"],"since":5}}""")
+        f.secrets.set("x/amneziawg/Tokyo/phone", f.disguised)
+        assertEquals(awg, f.m.use(f.tokyo)); assertEquals(setOf(wg, awg), f.m.has(f.tokyo))
+        f.m.connect(); runCurrent(); assertEquals(TypedProfile(awg, f.disguised), f.engine.last)
+        f.m.useType(f.tokyo, wg); runCurrent()
+        assertEquals("""{"Tokyo/phone":{"use":"wireguard","has":["wireguard","amneziawg"],"since":5}}""", f.prefs.values["x.types"])
+    }
+
+    @Test fun anEntryThatCannotBeReadIsNotTakenForWireGuard() = runTest {
+        val f = found("""{"Tokyo/phone":{"use":7},"Paris/phone":{"use":"amneziawg","has":["wireguard","amneziawg"]}}""")
+        assertNull(f.m.use(f.tokyo)); assertEquals(awg, f.m.use(paris)); assertEquals(setOf(wg), f.m.has(f.tokyo))
+        f.m.connect(); runCurrent(); assertEquals(LinkNote.TypeGone, f.m.note); assertTrue(f.engine.ups.isEmpty())
+        f.m.useType(paris, wg)
+        assertTrue(""""Tokyo/phone":{"use":7}""" in f.prefs.values["x.types"]!!, f.prefs.values["x.types"])
+        // until a type is chosen for it
+        f.m.useType(f.tokyo, wg); f.m.connect(); runCurrent(); assertEquals(f.plain, f.fake.up)
+        assertNull(f.prefs.values["x.types"]?.takeIf { "Tokyo" in it })
+    }
+
+    @Test fun textThatCannotBeReadAtAllIsNotTakenForWireGuard() = runTest {
+        val broken = """{"Tokyo/phone":{"use":"amnez"""
+        val f = found(broken)
+        for (e in listOf(f.tokyo, paris)) assertNull(f.m.use(e))
+        f.m.connect(); runCurrent(); assertEquals(LinkNote.TypeGone, f.m.note); assertTrue(f.engine.ups.isEmpty())
+        // a fetch doesn't write over it: only a choice the person makes does
+        f.m.fetched("Paris", "phone", wg to profile(PARIS), awg to f.disguised)
+        assertEquals(broken, f.prefs.values["x.types"]); assertNull(f.m.use(paris))
+        f.m.choose(f.tokyo); f.m.useType(f.tokyo, wg); f.m.connect(); runCurrent(); assertEquals(f.plain, f.fake.up)
+        // and the others are still to be chosen after the next start
+        val g = Fx(this, f.prefs, f.secrets)
+        assertEquals(wg, g.m.use(g.tokyo)); assertNull(g.m.use(paris))
+    }
+
     @Test fun removingClearsEveryType() = test { f ->
         f.all(); f.m.useType(f.tokyo, awg); f.m.connect(); runCurrent()
         f.m.remove(f.tokyo); runCurrent()
