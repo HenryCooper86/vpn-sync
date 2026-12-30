@@ -1,0 +1,13 @@
+jc=6
+jmin=62
+jmax=200
+s1=31
+s2=31
+s3=31
+s4=31
+h1=1
+h2=2
+h3=3
+h4=4
+header_protection_key=081a58cb4c11a0568b4f6c215f20f339caf523965fde820d30f63976d08e3a4d
+random_trailers=true
