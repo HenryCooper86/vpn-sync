@@ -15,6 +15,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -28,7 +29,10 @@ import local.vpnsync.link.AppMode
 import local.vpnsync.link.FakeEngine
 import local.vpnsync.link.PhoneApp
 import local.vpnsync.link.PhoneApps
+import local.vpnsync.link.LinkEngine
 import local.vpnsync.link.LinkState
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.TypedEngine
 import local.vpnsync.link.ThisDevice
 import local.vpnsync.link.profile
 import local.vpnsync.store.exported
@@ -56,12 +60,14 @@ class ThisDeviceCardTest {
     }
 
     /** Two made-up servers with devices pixel and tv, a made-up tunnel and clock. */
-    private inner class Fx {
+    private inner class Fx(types: Set<LinkType>? = null) {
         val f = StoreFixture()
         val store = f.store
         val scope = TestScope()
         val now = { 1_800_000_000_000L + scope.testScheduler.currentTime }
         val engine = FakeEngine(now)
+        /** What the app connects with: WireGuard alone, unless [types] says more. */
+        private val takes: LinkEngine = if (types == null) engine else TypedEngine(engine, types)
         val t: ThisDevice
         val sheets = Sheets()
 
@@ -70,15 +76,15 @@ class ThisDeviceCardTest {
             for (d in listOf("pixel", "tv")) f.connector.answers["vpn-export-profiles --device '$d'"] = ok(tar("WireGuard/$d.conf", profile("203.0.113.7", d)))
             runBlocking { store.importExported(listOf(exported("Tokyo", "203.0.113.7"), exported("Paris", "203.0.113.8"))) }
             store.chosenServer = "Tokyo"
-            t = ThisDevice(store.platform.prefs, store.platform.secrets, engine, scope.backgroundScope, now)
+            t = ThisDevice(store.platform.prefs, store.platform.secrets, takes, scope.backgroundScope, now)
         }
 
         fun setUp(vararg servers: String) { store.thisDevice = t; runBlocking { for (s in servers) t.setUp(store, s, "pixel") } }
         fun advance(ms: Long) { scope.advanceTimeBy(ms); scope.runCurrent() }
     }
 
-    private fun card(body: ComposeUiTest.(Fx) -> Unit) = runComposeUiTest {
-        val x = Fx()
+    private fun card(types: Set<LinkType>? = null, body: ComposeUiTest.(Fx) -> Unit) = runComposeUiTest {
+        val x = Fx(types)
         try { body(x) } finally { x.f.close() }
     }
 
@@ -287,6 +293,116 @@ class ThisDeviceCardTest {
         onNodeWithContentDescription("Stop trusting Home").performScrollTo().performClick(); later(x)
         assertEquals(emptyList(), away.names); assertEquals(LinkState.Connected, x.t.link)
         x.t.disconnect(); later(x)
+    }
+
+    // MARK: more than one type
+
+    private val both = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+    private val plain = profile("203.0.113.7", "pixel")
+    private val disguised = profile("203.0.113.7", "disguised").replace("[Interface]\n", "[Interface]\nJc = 4\nJmin = 40\nJmax = 70\n")
+
+    /** What Tokyo and Paris send for pixel from now on. */
+    private fun Fx.gives(wireGuard: String = plain, amnezia: String? = disguised) {
+        val files = listOfNotNull("WireGuard/pixel.conf" to wireGuard, amnezia?.let { "Links/amneziawg/pixel.conf" to it })
+        f.connector.answers["vpn-export-profiles --device 'pixel'"] = ok(files.joinToString("") { (n, text) -> tar(n, text).dropLast(1024) } + "\u0000".repeat(1024))
+    }
+
+    private fun ComposeUiTest.openSheet(x: Fx) { onNodeWithTag("this-device").performClick(); waitForIdle(); later(x) }
+    private fun ComposeUiTest.openTypes() { onNodeWithTag("this-type").performScrollTo().performClick(); waitForIdle() }
+    private val Fx.tokyo get() = t.entry("Tokyo")!!
+
+    @Test fun noChoiceWithAWireGuardOnlyEngine() = card { x ->
+        x.gives()
+        x.setUp("Tokyo")
+        show(x)
+        openSheet(x)
+        says("Connect through")
+        onNodeWithTag("this-type").assertDoesNotExist()
+        onNodeWithText("Connect with").assertDoesNotExist()
+        assertEquals(setOf(LinkType.WireGuard), x.t.has(x.tokyo))
+    }
+
+    @Test fun choosingATypeUsesIt() = card(both) { x ->
+        x.gives()
+        x.setUp("Tokyo")
+        show(x)
+        says("Tokyo as pixel")
+        openSheet(x)
+        says("Connect with"); says("WireGuard")
+        openTypes()
+        says("The usual one. Fast, and easy on the battery.")
+        says("WireGuard in disguise, for networks that block WireGuard.")
+        onNodeWithText("Look for Other Types").assertDoesNotExist()
+        onNodeWithTag("this-type-amneziawg").performClick(); later(x)
+        assertEquals(LinkType.AmneziaWG, x.t.use(x.tokyo))
+        onNodeWithText("goes straight to", substring = true).assertDoesNotExist()
+        x.sheets.close(); x.sheets.close(); waitForIdle()
+        says("Tokyo as pixel, with AmneziaWG")
+        onNodeWithText("Connect").performClick(); later(x)
+        assertEquals(disguised, x.engine.up)
+    }
+
+    /** Two servers in a row are WireGuard's alone: pixel goes in through Paris by its WireGuard profile. */
+    @Test fun anotherTypeIsSaidToGoStraightThere() = card(both) { x ->
+        x.gives(wireGuard = profile("203.0.113.8", "relayed"))
+        x.setUp("Tokyo")
+        show(x)
+        openSheet(x); openTypes()
+        onNodeWithText("goes straight to", substring = true).assertDoesNotExist()
+        onNodeWithTag("this-type-amneziawg").performClick(); later(x)
+        says("With AmneziaWG, this computer goes straight to Tokyo, not through Paris first.")
+    }
+
+    @Test fun aGoneTypeLeadsToTheChoice() = card(both) { x ->
+        x.gives()
+        x.setUp("Tokyo")
+        x.t.useType(x.tokyo, LinkType.AmneziaWG)
+        x.gives(amnezia = null)
+        x.scope.backgroundScope.launch { x.t.getAgain(x.store, "Tokyo") }
+        later(x)
+        show(x)
+        onNodeWithText("Connect").performClick(); later(x)
+        says("AmneziaWG isn't set up for pixel on Tokyo any more. Choose another type to connect.")
+        assertNull(x.engine.up)
+        onNodeWithText("Choose Type…").performClick(); waitForIdle()
+        onNodeWithText("Look for Other Types").assertDoesNotExist()
+        onNodeWithTag("this-type-wireguard").performClick(); later(x)
+        x.sheets.close(); waitForIdle()
+        onNodeWithText("Choose Type…").assertDoesNotExist()
+        onNodeWithText("Connect").performClick(); later(x)
+        assertEquals(plain, x.engine.up)
+    }
+
+    @Test fun otherTypesAreLookedFor() = card(both) { x ->
+        x.gives(amnezia = null)
+        x.setUp("Tokyo")
+        // (the look the sheet makes by itself fails: nothing is said)
+        x.f.connector.answers["vpn-export-profiles --device 'pixel'"] = ok("", 66, "no such device")
+        show(x)
+        openSheet(x)
+        openTypes()
+        onNodeWithText("no such device", substring = true).assertDoesNotExist()
+        onNodeWithText("Look for Other Types").performClick(); later(x)
+        onNodeWithText("no such device", substring = true).assertExists()
+        x.gives(amnezia = null)
+        onNodeWithText("Look for Other Types").performClick(); later(x)
+        onNodeWithText("no such device", substring = true).assertDoesNotExist()
+        says("pixel has no other type on Tokyo.")
+        x.gives()
+        onNodeWithText("Look for Other Types").performClick(); later(x)
+        onNodeWithTag("this-type-amneziawg").assertExists()
+        onNodeWithText("Look for Other Types").assertDoesNotExist()
+        assertEquals(LinkType.WireGuard, x.t.use(x.tokyo))
+    }
+
+    @Test fun openingTheSheetLooksForTypes() = card(both) { x ->
+        x.gives(amnezia = null)
+        x.setUp("Tokyo")
+        x.gives()
+        show(x)
+        openSheet(x)
+        assertEquals(both, x.t.has(x.tokyo))
+        assertEquals(LinkType.WireGuard, x.t.use(x.tokyo))
     }
 
     @Test fun inChinese() = card { x ->

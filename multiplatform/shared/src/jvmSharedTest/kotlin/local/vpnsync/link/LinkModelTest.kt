@@ -208,7 +208,7 @@ class LinkModelTest {
 }
 
 /** [inner] as an engine that takes every type named, and notes which it was given. */
-private class TypedEngine(val inner: FakeEngine, override val types: Set<LinkType> = setOf(LinkType.WireGuard, LinkType.AmneziaWG, LinkType.Reality)) : LinkEngine by inner {
+internal class TypedEngine(val inner: FakeEngine, override val types: Set<LinkType> = setOf(LinkType.WireGuard, LinkType.AmneziaWG, LinkType.Reality)) : LinkEngine by inner {
     val ups = mutableListOf<LinkType>()
     var last: TypedProfile? = null
     override suspend fun up(profile: TypedProfile, options: LinkOptions) { ups += profile.type; inner.up(profile.text, options); last = profile }

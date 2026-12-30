@@ -75,6 +75,7 @@ private fun ThisDevice.connectedNotice(server: String, figures: Boolean, clock: 
         if (v == null) tr("Received %@", received) else tr("Received %@, %@ now", received, formatRate(v.received)),
         if (v == null) tr("Sent %@", sent) else tr("Sent %@, %@ now", sent, formatRate(v.sent)),
         chosen?.let { tr("This phone is %@", it.device) },
+        chosen?.let { use(it) }?.takeIf { it != LinkType.WireGuard }?.let { tr("With %@", it.shown) },
         since?.let { tr("Connected since %@", clock(it)) },
     )
     return LinkNotice(title, "↓ $received  ↑ $sent", since, lines.joinToString("\n"))

@@ -133,6 +133,23 @@ class LinkAwayTest {
         a.d.disconnect(); runCurrent()
     }
 
+    @Test fun theNoticeNamesATypeThatIsNotWireGuard() = runTest {
+        Strings.language = Strings.Language.English
+        val prefs = MemoryPrefs(); val secrets = MemorySecrets()
+        prefs.setString("this.profiles", "[\"Lab/phone\"]")
+        prefs.setString("this.types", """{"Lab/phone":{"use":"amneziawg","has":["wireguard","amneziawg"]}}""")
+        secrets.set("this.Lab", profile(TOKYO)); secrets.set("this/amneziawg/Lab", profile(TOKYO, "disguised"))
+        val now = { testScheduler.currentTime + 1_800_000_000_000L }
+        val d = ThisDevice(prefs, secrets, TypedEngine(FakeEngine(now)), backgroundScope, now)
+        d.connect(); runCurrent()
+        val named = d.phoneNotice(clock = clock)!!
+        assertEquals("Connected through Lab", named.title)
+        assertEquals("Received 1 byte\nSent 2 bytes\nThis phone is phone\nWith AmneziaWG\nConnected since at 0", named.more)
+        d.useType(d.entry("Lab")!!, LinkType.WireGuard); runCurrent()
+        assertFalse("With " in d.phoneNotice()!!.more!!)
+        d.disconnect(); runCurrent()
+    }
+
     @Test fun noFiguresWhenNotConnected() = runTest {
         val a = Fx(this)
         a.engine.answers = false; a.d.connect(); runCurrent()

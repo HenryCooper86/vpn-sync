@@ -46,6 +46,20 @@ class ThisDevice(
     /** (One for each server, whatever the device is called there.) */
     override fun account(e: LinkEntry): String = kept + e.server
 
+    /** The kinds of VPN this app can put up here. */
+    val types: Set<LinkType> get() = tunnel.types
+
+    /**
+     * The server [e]'s WireGuard profile goes in through, when that is another of the person's servers than its own (two
+     * servers in a row); null when it goes straight there, or that can't be told.
+     */
+    suspend fun firstThrough(store: Store, e: LinkEntry): String? {
+        val conf = try { withContext(io) { secrets.get(account(e)) } } catch (x: CancellationException) { throw x } catch (_: Exception) { null }
+        val host = conf?.let { hostOf(WireGuardConf.endpoint(it)) } ?: return null
+        if (isAt(store, e.server, host)) return null
+        return store.servers.firstOrNull { it.name != e.server && isAt(store, it.name, host) }?.name
+    }
+
     /** For how many seconds it has been connected, or null when it isn't. */
     fun connectedFor(): Long? = since?.let { ((now() - it) / 1000).coerceAtLeast(0) }
 
@@ -254,10 +268,13 @@ class ThisDevice(
         }
     }
 
-    private fun goesInThrough(store: Store, server: String): Boolean {
-        val host = endpoint?.substringBeforeLast(':')?.removeSurrounding("[", "]") ?: return false
-        return store.server(server)?.hosts?.any { it.equals(host, ignoreCase = true) } == true
-    }
+    private fun goesInThrough(store: Store, server: String): Boolean = hostOf(endpoint)?.let { isAt(store, server, it) } == true
+
+    /** "203.0.113.7:443" without the port. */
+    private fun hostOf(endpoint: String?): String? = endpoint?.substringBeforeLast(':')?.removeSurrounding("[", "]")
+
+    private fun isAt(store: Store, server: String, host: String): Boolean =
+        store.server(server)?.hosts?.any { it.equals(host, ignoreCase = true) } == true
 
     /** Runs [what] with the tunnel down when [needed], and gives it time to be up again: what comes next goes through it. */
     private suspend fun <T> direct(needed: Boolean, refusedThen: T, what: suspend () -> T): T {
