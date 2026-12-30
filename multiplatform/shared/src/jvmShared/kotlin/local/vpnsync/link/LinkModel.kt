@@ -97,6 +97,16 @@ open class LinkFailed(
     }
 }
 
+/** Bytes a second. */
+data class LinkSpeed(val received: Double, val sent: Double)
+
+/** Looks further apart than this don't say how fast it is now: the device slept in between. */
+private const val APART_MS = 10_000L
+
+/** From the look [a] to the look [b], [ms] later; null when that says nothing about now. Counters that began again are no speed below zero. */
+fun linkSpeed(a: LinkStats, b: LinkStats, ms: Long): LinkSpeed? = if (ms !in 1..APART_MS) null
+    else LinkSpeed((b.received - a.received).coerceAtLeast(0) * 1000.0 / ms, (b.sent - a.sent).coerceAtLeast(0) * 1000.0 / ms)
+
 enum class LinkState { Off, Connecting, Connected, NoAnswer }
 /** Why it's off though it was wanted, or what else to say once. */
 enum class LinkNote { NotAllowed, NoName, Failed, TakenOver, NotReadable }
@@ -128,6 +138,8 @@ open class LinkModel(
     /** The engine's own words for [note] ([LinkFailed.sentence]). */
     var detail: String? by mutableStateOf(null); private set
     var stats: LinkStats? by mutableStateOf(null); private set
+    /** Between the last two looks at [stats]; null until there have been two. */
+    var speed: LinkSpeed? by mutableStateOf(null); private set
     /** Since when it's connected, on [now]'s clock. */
     var since: Long? by mutableStateOf(null); private set
     var endpoint: String? by mutableStateOf(null); private set
@@ -429,10 +441,13 @@ open class LinkModel(
 
     /** What the server says: it answered, not yet, or not for a while. */
     private suspend fun watch(p: LinkEntry, began: Long = now()) {
+        var last: Pair<LinkStats, Long>? = null
         while (due(p)) {
             val s = engine.stats()
             if (!due(p)) return
             if (s == null) { gaveUp(p, if (engine.ended()) null else LinkNote.TakenOver); return }
+            val at = now()
+            speed = last?.let { linkSpeed(it.first, s, at - it.second) }; last = s to at
             stats = s; keptOn = s.keptOn; blocks = s.blocks
             // (an answer from before this tunnel isn't one; a second's room: the library rounds)
             val fresh = s.answered >= began - 1_000 && now() - s.answered < STALE_MS

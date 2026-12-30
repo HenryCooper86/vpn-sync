@@ -5670,6 +5670,16 @@
         }
       }
     },
+    "As %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作为 %@"
+          }
+        }
+      }
+    },
     "Asked of %@ just now: %@.": {
       "localizations": {
         "zh-Hans": {
@@ -6306,6 +6316,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "按协议"
+          }
+        }
+      }
+    },
+    "Connected since %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自 %@ 起已连接"
           }
         }
       }
@@ -18447,6 +18467,32 @@
         }
       }
     },
+    "Received %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接收 %@"
+          }
+        }
+      }
+    },
+    "Received %@, %@ now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Received %1$@, %2$@ now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接收 %1$@，当前 %2$@"
+          }
+        }
+      }
+    },
     "Reconnecting": {
       "localizations": {
         "zh-Hans": {
@@ -19827,6 +19873,32 @@
           "stringUnit": {
             "state": "translated",
             "value": "跨过午夜，到第二天为止。"
+          }
+        }
+      }
+    },
+    "Sent %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送 %@"
+          }
+        }
+      }
+    },
+    "Sent %@, %@ now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Sent %1$@, %2$@ now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送 %1$@，当前 %2$@"
           }
         }
       }

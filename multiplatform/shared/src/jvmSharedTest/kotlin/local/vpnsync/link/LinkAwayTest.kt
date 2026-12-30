@@ -105,7 +105,49 @@ class LinkAwayTest {
         advanceTimeBy(LinkModel.PATIENCE_MS + 1_000)
         assertEquals("No Answer", a.d.phoneNotice()!!.title); assertTrue(a.d.phoneNotice()!!.text!!.startsWith("Lab isn't answering.")); assertEquals("No Answer", a.d.tileLine())
         a.engine.answers = true; advanceTimeBy(1_100)
-        assertEquals(LinkNotice("Connected through Lab", null), a.d.phoneNotice())
+        assertEquals("Connected through Lab", a.d.phoneNotice()!!.title)
         a.d.disconnect(); assertNull(a.d.phoneNotice())
+    }
+
+    private val clock = { at: Long -> "at ${(at - 1_800_000_000_000L) / 1000}" }
+
+    @Test fun theFigures() = runTest {
+        val a = Fx(this)
+        a.engine.received = 1_288_490_189; a.engine.sent = 356_515_840; a.d.connect(); runCurrent()
+        // one look: totals, and no speed yet
+        assertEquals(
+            LinkNotice("Connected through Lab", "↓ 1.2 GB  ↑ 340 MB", a.d.since, "Received 1.2 GB\nSent 340 MB\nAs phone\nConnected since at 0"),
+            a.d.phoneNotice(clock = clock),
+        )
+        a.engine.received += 358_400; a.engine.sent += 2_048; advanceTimeBy(LinkModel.LOOK_MS + 1)
+        assertEquals("Received 1.2 GB, 350 KB/s now\nSent 340 MB, 2 KB/s now\nAs phone\nConnected since at 0", a.d.phoneNotice(clock = clock)!!.more)
+        // nothing went either way since the last look
+        advanceTimeBy(LinkModel.LOOK_MS)
+        assertTrue(a.d.phoneNotice()!!.more!!.startsWith("Received 1.2 GB, 0 B/s now\n"))
+        // the counters began again: never below zero
+        a.engine.received = 10; a.engine.sent = 0; advanceTimeBy(LinkModel.LOOK_MS)
+        assertEquals("↓ 10 bytes  ↑ 0 B", a.d.phoneNotice()!!.text)
+        assertEquals(LinkSpeed(0.0, 0.0), a.d.speed)
+        // and without the figures there's only what is news
+        assertEquals(LinkNotice("Connected through Lab", null, a.d.since), a.d.phoneNotice(figures = false))
+        a.d.disconnect(); runCurrent()
+    }
+
+    @Test fun noFiguresWhenNotConnected() = runTest {
+        val a = Fx(this)
+        a.engine.answers = false; a.d.connect(); runCurrent()
+        assertNull(a.d.phoneNotice()!!.since); assertNull(a.d.phoneNotice()!!.more)
+        advanceTimeBy(LinkModel.PATIENCE_MS + 1_000)
+        assertNull(a.d.phoneNotice()!!.since); assertNull(a.d.phoneNotice()!!.more)
+        a.d.disconnect(); runCurrent()
+    }
+
+    @Test fun speedFromTwoLooks() {
+        val a = LinkStats(1_000, 500, 0)
+        assertEquals(LinkSpeed(1_000.0, 250.0), linkSpeed(a, LinkStats(3_000, 1_000, 0), 2_000))
+        assertEquals(LinkSpeed(0.0, 0.0), linkSpeed(a, LinkStats(0, 0, 0), 1_000))
+        assertNull(linkSpeed(a, a, 0))
+        assertNull(linkSpeed(a, a, -5_000))          // (the clock was set back)
+        assertNull(linkSpeed(a, LinkStats(9_000_000, 500, 0), 3_600_000))          // (it slept)
     }
 }

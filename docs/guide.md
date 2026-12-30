@@ -872,7 +872,8 @@ app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so do
   than one server, the card's sheet, **This Phone**, chooses which to connect through, or **Best Server Now**.
 - **Connect** and **Disconnect** are on the card. Android asks once whether VPN Sync may be the VPN. While it's
   connected a notification says how the connection is and has **Disconnect**, and you can put the tile **VPN Sync**
-  among Android's quick settings. It stays connected when the app is closed. **No Answer** means the server has gone
+  among Android's quick settings. Connected, the notification also counts the time and shows what has been received and
+  sent; pulled down, it adds the speed now, which device this phone is and since when. It stays connected when the app is closed. **No Answer** means the server has gone
   quiet: what goes into the VPN stays there, so those apps have no internet until it answers or you disconnect.
   **Get Its Profile Again** helps when its keys were replaced.
 - **Connect when this phone starts:** it comes back after a restart, if it was connected.

@@ -24,6 +24,7 @@ import local.vpnsync.link.AppChoice
 import local.vpnsync.link.ThisDevice
 import local.vpnsync.link.WireGuardTunnel
 import local.vpnsync.link.startedSince
+import local.vpnsync.model.rateUnit
 import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.Platforms
 import local.vpnsync.ui.link.AppsRow
@@ -121,6 +122,8 @@ object Phone {
         Strings.systemIsChinese = p.systemIsChinese
         Strings.language = Strings.Language.entries.firstOrNull { it.name == p.prefs.string("language") } ?: Strings.language
         Strings.load()
+        // (and MB/s or Mbit/s, for the notification's speeds)
+        rateUnit = p.prefs.string("rateUnit") ?: rateUnit
         worded = true
     }
 

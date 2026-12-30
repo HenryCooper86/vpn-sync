@@ -30,6 +30,7 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     var up: String? = null; var options: LinkOptions? = null
     var answers = true; var slow = 0L
     var keptOn = false; var blocks = false
+    var received = 1L; var sent = 2L
     /** A Linux computer's block, which only [down] takes away, and whether the person closes the password window for that. */
     var holdsBlock = false; var downRefused = false
     private var blocking = false
@@ -62,7 +63,7 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
         if (downRefused) throw LinkFailed(LinkFailed.Why.Dismissed)
         up?.let { log += "down ${host(it)}" }; up = null; blocking = false
     }
-    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(1, 2, answered, keptOn, blocks) }
+    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(received, sent, answered, keptOn, blocks) }
 }
 
 /** What is wanted and what is, on a made-up tunnel and clock. The TV's own words for it are in TvModelTest. */
