@@ -22,7 +22,8 @@ user space, the same as in the phone app, for arm64-v8a, armeabi-v7a and x86_64.
 time.
 
 A server's row says "as" which device, with the type when it isn't WireGuard. When the TV holds both types for a
-server, a **Connect with** row chooses between them; the last one sent is the one it connects with.
+server, a **Connect with** row chooses between them. The first one sent is the one it connects with, until another is
+chosen there.
 
 What the screen says comes from the tunnel, not from the button: **Connected** only after the server has answered (a
 handshake), **No answer** when it hasn't within 15 seconds, or when the last answer is older than 3 minutes.
@@ -42,7 +43,10 @@ Nobody wants to type a private key with a remote. The TV shows a code; the sende
    code and sends it to the TV (`POST /vpnsync-tv`). Nothing goes over any other server.
 3. The TV opens it, answers with a sealed yes that names the message it got, and closes the port.
 
-The TV tells the type from the profile's text. It keeps one profile of each type for a server and device, and takes
+The TV tells the type from the profile's text. A profile of a type it doesn't use for that server is kept beside the
+one it does and doesn't take over, since some senders only have WireGuard. A WireGuard profile with another private key
+than the one kept means the device has new keys, so the other types kept for it are removed. It keeps one profile of
+each type for a server and device, and takes
 only the sections and keys that the servers write (`link/ProfileCheck.kt`): a profile edited by hand with other
 settings is refused.
 
@@ -64,7 +68,8 @@ before anything is decrypted) under another first line, with 200,000 rounds: the
 | iPhone | the device's page → **Send to TV…**, Settings → **Send Servers to TV…**, or the TV's QR code in the Camera | `ios/…/Model/TvSender.swift`, `Views/SendToTVViews.swift` |
 | Android, Windows, Linux | a device's menu or page, Settings → **Send Servers to TV…**; on Android also the QR code | `multiplatform/shared/…/tv/TvSender.kt`, `ui/devices/SendToTv.kt` |
 
-The Android, Windows and Linux app offers **Connect with** (WireGuard or AmneziaWG) when the device has both. The
+The Android, Windows and Linux app offers **Connect with** (WireGuard or AmneziaWG) when the device has both, also when
+Send is pressed before it has looked: it then shows the choice and sends on the next press. The
 command, the Mac and the iPhone send WireGuard for now. A TV app from before AmneziaWG answers that it can't take
 such a profile, and the sender says that the TV's VPN Sync is too old.
 

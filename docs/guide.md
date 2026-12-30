@@ -308,6 +308,9 @@ WireGuard or AmneziaWG. A device's profile gets there without typing a key with 
   WireGuard for now. A TV with an older VPN Sync answers that it is too old for AmneziaWG: update it there first.
 - A TV that was sent both types for a server has a **Connect with** row to choose between them, and shows the server
   "as" the device, "with AmneziaWG", when that is the one. The other types still need their own apps.
+- The TV connects with the type of the first profile it gets for a server. After that you switch it on the TV: sending a
+  profile again, from the Mac for example, refreshes that type and leaves the TV on the one it uses. A WireGuard
+  profile with new keys (after **Replace Keys…**, say) also removes the old AmneziaWG one from the TV.
 - The TV takes only profiles written the way the servers write them. One you edited by hand to add settings is
   refused.
 - **Licences**, the open-source code inside the app's VPN, is on the TV's first screen, or in **Settings** under
@@ -887,10 +890,12 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
   server, and works with the standard and the stronger disguise, whichever the device has. The card and the
   notification name the type when it isn't WireGuard.
   - Set up before the app could do this, or added the add-on since? The app looks when you open **This Phone**, and
-    **Look for Other Types** looks again.
+    **Look for Other Types** looks again. It is there too when the type you chose is gone, to find it once it is back.
   - If the server no longer has the type you chose, the app doesn't switch to WireGuard by itself: on a network that
     blocks WireGuard, plain WireGuard could give you away. It says so, and **Choose Type…** picks another.
-  - Change or renew the disguise in this app, and the phone gets its new AmneziaWG profile. Changed somewhere else,
+  - Change or renew the disguise in this app, and the phone gets its new AmneziaWG profile. Turning on the stronger
+    disguise leaves the phone connected until that profile is there; going back to the standard one, or renewing,
+    disconnects it for the change. Changed somewhere else,
     and it says **No Answer**? Press **Get Its Profile Again**.
   - With AmneziaWG the phone goes straight to the server, also when the device normally goes through
     [another server first](#two-servers-in-a-row). The list says so.

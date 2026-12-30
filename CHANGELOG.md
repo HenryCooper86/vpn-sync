@@ -5,15 +5,17 @@
 - **Choose what to connect with** on an Android phone or TV: **WireGuard**, as before and unless you choose another, or
   **AmneziaWG**, which is WireGuard in disguise for networks that block it, with the standard or the stronger disguise.
   The server needs the AmneziaWG add-on. On the phone it's **Connect with** in **This Phone**, for each server;
-  **Look for Other Types** is for a phone set up before. If the chosen type is gone from the server, the app says so and
-  doesn't switch to WireGuard by itself. With AmneziaWG the phone goes straight to the server, not through another one
+  **Look for Other Types** is for a phone set up before, and for a chosen type that has come back. If the chosen type is
+  gone from the server, the app says so and doesn't switch to WireGuard by itself. Turning on the stronger disguise for
+  this phone leaves it connected until its new profile is there. With AmneziaWG the phone goes straight to the server, not through another one
   first. The Linux and Windows apps still connect with WireGuard only, and the Mac and iPhone are as they were.
 - **The Android apps run their VPN with a library and service of their own** now, for both types. Always-on VPN,
   Block connections without VPN, the choice of apps, the tile and the notification work as before. The apps are smaller,
   by up to about 9 MB. 32-bit x86 Android devices are no longer supported; arm64, 32-bit ARM and x86_64 are.
 - **AmneziaWG goes to a TV too**, from the Android, Windows and Linux app, which let you choose when the device has both
-  types. A TV that has both has its own **Connect with** row. The Mac app, the command and the iPhone send WireGuard for
-  now. A TV with an older VPN Sync says it is too old for AmneziaWG.
+  types. A TV that has both has its own **Connect with** row, and that is where its type is switched: sending a profile
+  again, from the Mac too, doesn't switch it. The Mac app, the command and the iPhone send WireGuard for now. A TV with
+  an older VPN Sync says it is too old for AmneziaWG.
 - **The TV takes only profiles written the way the servers write them** now. One with settings added by hand is refused.
 - **Licences**: a page in the Android apps with the licences of the open-source code inside their VPN. On the phone in
   **Settings**; on the TV in its settings, and on the first screen while it has no servers.

@@ -81,7 +81,8 @@ APK. The libraries are compressed in the APK. They are built for arm64-v8a, arme
 server. A WireGuard profile is kept as the secret `this.<server>`, any other as `this/<type>/<server>` (the TV:
 `tv.<server>/<device>` and `tv/<type>/<server>/<device>`); the setting `this.types` (`tv.types`) holds which types
 there are and which is chosen, and nothing when it's WireGuard alone. A chosen type that the server no longer has
-is never swapped for another. A type other than WireGuard goes straight to its server, not through another one
+is never swapped for another, and neither is a choice that can't be read (a later version's type, or broken settings):
+connecting is refused until a type is chosen. A type other than WireGuard goes straight to its server, not through another one
 first. The Linux and Windows engines have WireGuard only, so their apps show no choice.
 
 Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
