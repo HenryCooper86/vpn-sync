@@ -22,6 +22,21 @@ library is: `TestNotices` fails when a module or Go is another one than it says,
 
 Nothing is logged, and no text comes back, only codes: the libraries' own messages quote the settings, with the keys in them.
 
+## Against a real server, without a phone
+
+`cmd/try` is a small Linux program that connects with a profile as a device gets it from the server (WireGuard's, or
+AmneziaWG's in any disguise), through the same `core` as the apps. It makes a tun, sends the profile's traffic for one
+address into it, and tries a TCP connection there until the server has answered and that address has said yes or no.
+
+```
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o try ./cmd/try
+./try [-timeout 30s] [-probe 10.66.0.1:80] phone.conf       # as root, with /dev/net/tun and ip
+```
+
+It says `ok answered received=N sent=N` and ends with 0, or `failed` and why (a code of the table below, or which step)
+and ends with 1. The profile and its keys are never printed. It turns the profile into settings itself, in `profile.go`:
+the apps do that in Kotlin, so this doesn't try theirs. `tests/server/test_amneziawg.sh` uses it.
+
 ## For the app
 
 `local.vpnsync.link.Native`, exactly so: the names are what the library is found by. The functions mustn't be `internal`
