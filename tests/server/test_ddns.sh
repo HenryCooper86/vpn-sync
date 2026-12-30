@@ -37,11 +37,21 @@ bin logger <<'X'
 echo "$*" >> /run/log
 X
 for c in journalctl wg; do echo '#!/bin/sh' | bin $c; done
-# this server's resolver: what the stand-in DNS says (never the real one)
+bin resolvectl <<'X'
+#!/bin/bash
+echo "resolvectl $*" >> /run/calls
+[ "$1" != flush-caches ] || [ ! -e /run/flushable ] || : > /run/remembered
+X
+# this server's resolver: what the stand-in DNS says (never the real one). /run/asked: the names it was asked;
+# /run/remembered: names it says nothing for, as after a "no such name" (resolvectl flush-caches empties that
+# when /run/flushable is there); /run/dns-here: what it alone says
 bin getent <<'X'
 #!/bin/bash
 [ "$1" = ahostsv4 ] || exec /usr/bin/getent "$@"
-ip=$(awk -v n="$2" '$1==n {print $2}' /run/dns | tail -1)
+echo "$2" >> /run/asked
+! grep -qx "$2" /run/remembered 2>/dev/null || exit 2
+ip=$(awk -v n="$2" '$1==n {print $2}' /run/dns-here 2>/dev/null | tail -1)
+[ -n "$ip" ] || ip=$(awk -v n="$2" '$1==n {print $2}' /run/dns | tail -1)
 [ "$2" != me.example ] || ip=$(cat /run/ip)          # (someone's own name for this server, kept up to date by them)
 [ -n "$ip" ] || exit 2
 printf '%s       STREAM %s\n%s       DGRAM\n' "$ip" "$2" "$ip"
@@ -90,8 +100,9 @@ https://api.cloudflare.com/client/v4/*)
 	*) printf '{"success":false,"errors":[{"code":7003,"message":"No route for that URI"}]}\n404' ;;
 	esac ;;
 https://cloudflare-dns.com/dns-query\?*|https://dns.google/resolve\?*)
-	n=$(sed 's/.*name=\([^&]*\).*/\1/' <<< "$url"); ip=$(awk -v n="$n" '$1==n {print $2}' /run/dns)
-	if [ -n "$ip" ]; then printf '{"Status":0,"Answer":[{"name":"%s.","type":1,"TTL":60,"data":"%s"}]}\n' "$n" "$ip"; else echo '{"Status":3}'; fi ;;
+	# (one answer for each address the name has)
+	n=$(sed 's/.*name=\([^&]*\).*/\1/' <<< "$url"); a=$(awk -v n="$n" '$1==n {printf "%s{\"name\":\"%s.\",\"type\":1,\"TTL\":60,\"data\":\"%s\"}", s, n, $2; s=","}' /run/dns)
+	if [ -n "$a" ]; then printf '{"Status":0,"Answer":[%s]}\n' "$a"; else echo '{"Status":3}'; fi ;;
 *) exit 22 ;;
 esac
 X
@@ -148,8 +159,10 @@ ok "  nothing changed" "$(state)" "$before"
 echo ok > /run/mode; echo wrong-token-0123456789abcdef > /run/token-given; on duckdns tokyo
 ok "wrong token" "$?,$(grep -c 'DuckDNS refused' /run/out)" 65,1; echo "$TOK" > /run/token-given
 echo refuse > /run/mode; on duckdns tokyo; ok "refused" "$?,$(state)" "65,$before"; echo ok > /run/mode
-touch /run/stuck; VPN_DDNS_WAIT=2 on duckdns tokyo
-ok "a name that doesn't lead here yet" "$?,$(grep -c "tokyo.duckdns.org doesn't lead to 203.0.113.9 yet (this server's resolver says nothing, public ones nothing); nothing was changed" /run/out)" 70,1
+touch /run/stuck; : > /run/asked; VPN_DDNS_WAIT=2 on duckdns tokyo
+ok "a name that doesn't lead here yet" "$?,$(grep -c "tokyo.duckdns.org doesn't lead to 203.0.113.9 yet (public resolvers say nothing); nothing was changed: try again in a few minutes" /run/out)" 70,1
+# (asked before the record is there, it would remember "no such name" for longer than the wait)
+ok "  this server's resolver isn't asked before a public one has the name" "$(grep -c '^tokyo.duckdns.org$' /run/asked)" 0
 ok "  nothing changed" "$(state)" "$before"; rm /run/stuck
 echo "tokyo.duckdns.org 198.51.100.1" >> /run/dns
 echo "$TOK" | vpn-ddns set duckdns 'to kyo' 2>/dev/null; ok "not a name" $? 64
@@ -265,7 +278,7 @@ vpn-endpoint-sync >/dev/null; ok "a name of its own from before goes" "$(sed -n 
 # ---- a name of your own: no provider is asked, it has to lead here already, and later it is only looked up
 : > /run/updates; : > /run/curl-args
 VPN_DDNS_WAIT=2 vpn-ddns set own home.mine.example < /dev/null > /run/out 2>&1
-ok "a name of your own that doesn't lead here" "$?,$(grep -c "home.mine.example doesn't lead to 203.0.113.30 yet (this server's resolver says nothing, public ones nothing); nothing was changed: give it an A record for 203.0.113.30 where you keep your DNS, and try again" /run/out)" 70,1
+ok "a name of your own that doesn't lead here" "$?,$(grep -c "home.mine.example doesn't lead to 203.0.113.30 yet (public resolvers say nothing); nothing was changed: give it an A record for 203.0.113.30 where you keep your DNS, and try again" /run/out)" 70,1
 ok "  nothing changed" "$(vpn-ddns status),$(addr)" "DDNS	off,203.0.113.30x10"
 echo "home.mine.example 203.0.113.30" >> /run/dns
 vpn-ddns set own Home.Mine.Example < /dev/null > /run/out 2>&1
@@ -290,6 +303,48 @@ rm -f /etc/vpn-sync/ipv6.conf; vpn-ddns ipv6 > /run/out 2>&1
 ok "  IPv6 off: says which to take away" "$?,$(grep -c 'take its AAAA record away where you keep your DNS' /run/out)" "0,1"
 vpn-ddns off > /run/out 2>&1; ok "  off" "$?,$(addr),$(vpn-ddns status)" "0,203.0.113.40x10,DDNS	off"
 vpn-ddns set own 203.0.113.40 < /dev/null 2>/dev/null; ok "  an IP isn't a name" $? 64
+
+# ---- this server's resolver remembers that the name didn't exist: it is asked second, and passed over when it says nothing
+echo "late.mine.example 203.0.113.40" >> /run/dns
+echo late.mine.example > /run/remembered; touch /run/flushable; : > /run/calls
+VPN_DDNS_WAIT=5 vpn-ddns set own late.mine.example < /dev/null > /run/out 2>&1
+ok "remembered here: forgotten, and on" "$?,$(grep -c 'resolvectl flush-caches' /run/calls),$(grep -c 'going by the public ones' /run/out),$(addr)" "0,1,0,late.mine.examplex10"
+vpn-ddns off > /dev/null 2>&1
+rm /run/flushable; echo late.mine.example > /run/remembered; : > /run/calls
+VPN_DDNS_WAIT=9 vpn-ddns set own late.mine.example < /dev/null > /run/out 2>&1
+ok "remembered further away: the public ones are gone by" "$?,$(grep -c "this server's resolver doesn't have late.mine.example yet (it can remember for a while that a name didn't exist): going by the public ones, which say 203.0.113.40" /run/out),$(addr)" "0,1,late.mine.examplex10"
+ok "  forgetting was tried once" "$(grep -c 'resolvectl flush-caches' /run/calls)" 1
+ok "  status goes by them too" "$(vpn-ddns status | cut -f1-6,8 | tr '\t' ' ')" "DDNS on own late.mine.example 203.0.113.40 203.0.113.40 -"
+out=$(vpn-endpoint-sync 2>&1); ok "  and so does the look every 15 minutes" "$?,$(grep -c 'dynamic DNS' <<< "$out")" "0,0"
+vpn-ddns off > /dev/null 2>&1
+# with a provider too: turned on, and the name isn't pushed again every 15 minutes while this server doesn't see it
+echo "$TOK" > /run/token-given; echo tokyo.duckdns.org > /run/remembered
+VPN_DDNS_WAIT=9 on duckdns tokyo
+ok "DuckDNS, remembered further away" "$?,$(grep -c 'going by the public ones' /run/out),$(addr)" "0,1,tokyo.duckdns.orgx10"
+: > /run/updates; vpn-endpoint-sync > /dev/null 2>&1; ok "  nothing is pushed again" "$(wc -l < /run/updates)" 0
+vpn-ddns off > /dev/null 2>&1; : > /run/remembered
+# another address from this server's resolver is never passed over
+echo "late.mine.example 198.51.100.7" > /run/dns-here
+VPN_DDNS_WAIT=2 vpn-ddns set own late.mine.example < /dev/null > /run/out 2>&1
+ok "another address here: not on" "$?,$(grep -c "late.mine.example doesn't lead to 203.0.113.40 for this server yet (its resolver says 198.51.100.7, public ones 203.0.113.40); nothing was changed: try again in a few minutes" /run/out),$(vpn-ddns status)" "70,1,DDNS	off"
+echo "late.mine.example 127.0.1.1" > /run/dns-here
+VPN_DDNS_WAIT=2 vpn-ddns set own late.mine.example < /dev/null > /run/out 2>&1
+ok "  in its hosts file: says so" "$?,$(grep -c "(its resolver says 127.0.1.1, public ones 203.0.113.40); nothing was changed: this server's /etc/hosts gives the name that address: take that line out, and try again" /run/out)" "70,1"
+# IPv6 on, and gone by the public ones: this server can't tell whether the name has its IPv6 record
+rm /run/dns-here; echo late.mine.example > /run/remembered; printf 'address=2001:db8:2::9\n' > /etc/vpn-sync/ipv6.conf
+VPN_DDNS_WAIT=9 vpn-ddns set own late.mine.example < /dev/null > /run/out 2>&1
+ok "  IPv6 on: doesn't claim the IPv6 record is missing" "$?,$(grep -c "late.mine.example needs an AAAA record for 2001:db8:2::9 too (this server can't see yet whether it has one)" /run/out),$(grep -c 'give late.mine.example an AAAA record' /run/out)" "0,1,0"
+rm -f /etc/vpn-sync/ipv6.conf; vpn-ddns off > /dev/null 2>&1
+# the wait ends while this server's resolver says nothing: gone by the public ones then, without a third look
+echo late.mine.example > /run/remembered
+VPN_DDNS_WAIT=0 vpn-ddns set own late.mine.example < /dev/null > /run/out 2>&1
+ok "  the wait is over: gone by the public ones at once" "$?,$(grep -c 'going by the public ones' /run/out)" "0,1"
+vpn-ddns off > /dev/null 2>&1
+# two addresses in public, and nothing here: not gone by
+echo "late.mine.example 198.51.100.8" >> /run/dns; echo late.mine.example > /run/remembered
+VPN_DDNS_WAIT=3 vpn-ddns set own late.mine.example < /dev/null > /run/out 2>&1
+ok "  more than this server's IP in public: not gone by" "$?,$(grep -c "for this server yet (its resolver says nothing, public ones 198.51.100.8,203.0.113.40); nothing was changed: try again in a few minutes" /run/out),$(vpn-ddns status)" "70,1,DDNS	off"
+: > /run/remembered; sed -i '/^late.mine.example /d' /run/dns
 
 # ---- the copies a switch keeps while it works: gone when it went well, and the token is in none that stays
 ok "no copy with the token is left on the disk" "$(grep -rl "$TOK" /root/vpn-sync-backups 2>/dev/null | wc -l)" 0
