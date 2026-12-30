@@ -156,12 +156,13 @@ final class ServerCare: ObservableObject {
         } catch { if !Task.isCancelled { ddnsNote = error.localizedDescription } }
     }
 
-    /// Dynamic DNS on (the token over stdin), or off: nil. The server points the name at itself and waits until it leads there (up to
+    /// Dynamic DNS on (the token, if the provider takes one, over stdin), or off: nil. The server points the name at itself and waits until it leads there (up to
     /// 3 minutes) before every profile and link gets it. nil: done; else what went wrong.
     func setDDNS(_ p: DynamicDNS.Provider?, name: String, token: String, _ server: String, _ store: Store, live: ServerLive) async -> String? {
         do {
             if let p {
-                guard DynamicDNS.validName(name, p), let input = DynamicDNS.tokenInput(token) else { return String(localized: "That name or token can't be used.") }
+                let input = p.needsToken ? DynamicDNS.tokenInput(token) : nil
+                guard DynamicDNS.validName(name, p), !p.needsToken || input != nil else { return String(localized: "That name or token can't be used.") }
                 _ = try await store.newTool(server, "vpn-ddns", "set", DynamicDNS.setArguments(p, name), stdin: input, timeout: 420)
             } else { _ = try await store.newTool(server, "vpn-ddns", "off", timeout: 300) }
         } catch {

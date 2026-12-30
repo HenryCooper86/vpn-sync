@@ -5,7 +5,7 @@ struct DynamicDNSRow: View {
     @EnvironmentObject var m: Model
     let server: String
     @State private var state: DynamicDNS??          // nil: not read yet; .some(nil): off
-    @State private var cloudflare = false
+    @State private var provider = DynamicDNS.Provider.duckdns
     @State private var name = ""
     @State private var token = ""
     @State private var working = true
@@ -17,9 +17,7 @@ struct DynamicDNSRow: View {
     private var hasPocketID: Bool { m.watchers[server]?.addons.contains { $0.id == "pocketid" } == true }
 
     private var typed: Bool {
-        let n = name.trimmingCharacters(in: .whitespaces)
-        return n.range(of: cloudflare ? #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"# : #"^[A-Za-z0-9-]+(\.duckdns\.org)?$"#, options: .regularExpression) != nil
-            && !token.trimmingCharacters(in: .whitespaces).isEmpty
+        DynamicDNS.validName(name, provider) && (!provider.needsToken || DynamicDNS.tokenInput(token) != nil)
     }
 
     var body: some View {
@@ -27,16 +25,15 @@ struct DynamicDNSRow: View {
             HStack(spacing: 8) {
                 switch state {
                 case .some(.some(let d)):
-                    Text(d.name).foregroundStyle(d.leadsHere && d.problem == nil ? .green : .orange).textSelection(.enabled)
+                    Text(d.name).foregroundStyle(d.fine ? .green : .orange).textSelection(.enabled)
                     Button("Turn Off Dynamic DNS") {
                         let off = { _ = Task { await change(["ddns", server, "off"], String(localized: "Turning off dynamic DNS…")) } }
                         if hasPocketID { leaving = Leaving(title: String(localized: "Turn off dynamic DNS?"), button: String(localized: "Turn Off"), name: d.name, go: off) }
                         else { off() }
                     }.disabled(working)
                 case .some(.none):
-                    Picker("Provider", selection: $cloudflare) {
-                        Text(verbatim: "DuckDNS").tag(false)
-                        Text(verbatim: "Cloudflare").tag(true)
+                    Picker("Provider", selection: $provider) {
+                        ForEach(DynamicDNS.Provider.allCases) { Text(verbatim: $0.label).tag($0) }
                     }
                     .labelsHidden().pickerStyle(.segmented).fixedSize()
                 case .none:
@@ -46,21 +43,30 @@ struct DynamicDNSRow: View {
             }
             switch state {
             case .some(.some(let d)):
-                if let p = d.problem { Text("The last update failed: \(p). It's tried again every 15 minutes.").font(.caption).foregroundStyle(.orange) }
+                // (a name of one's own takes the shared words: syncing the server wouldn't move it)
+                if d.isOwn { Text(d.statusText).font(.caption).foregroundStyle(d.fine ? Color.secondary : .orange).fixedSize(horizontal: false, vertical: true) }
+                else if let p = d.problem { Text("The last update failed: \(p). It's tried again every 15 minutes.").font(.caption).foregroundStyle(.orange) }
                 else if !d.leadsHere { Text("It doesn't lead to the server's IP \(d.ip) yet. Sync the server to move it.").font(.caption).foregroundStyle(.orange) }
                 else { Text("It leads to \(d.ip), the server's IP.").font(.caption).foregroundStyle(.secondary) }
             case .some(.none):
                 HStack(spacing: 8) {
-                    TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: cloudflare ? "vpn.example.com" : "mytokyo")).textFieldStyle(.roundedBorder).frame(width: 170)
+                    TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: provider == .duckdns ? "mytokyo" : "vpn.example.com")).textFieldStyle(.roundedBorder).frame(width: 170)
                         .accessibilityLabel("Dynamic DNS name")
-                    SecureField("Dynamic DNS token", text: $token, prompt: Text(verbatim: "••••••••")).textFieldStyle(.roundedBorder).frame(width: 150)
-                        .accessibilityLabel("Dynamic DNS token")
+                    if provider.needsToken {
+                        SecureField("Dynamic DNS token", text: $token, prompt: Text(verbatim: "••••••••")).textFieldStyle(.roundedBorder).frame(width: 150)
+                            .accessibilityLabel("Dynamic DNS token")
+                    }
                     Button("Use This Name") { Task { await use() } }
                     .disabled(working || !typed)
                 }
-                Text(cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
-                     : "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Group {
+                    switch provider {
+                    case .duckdns: Text("A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
+                    case .cloudflare: Text("A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit).")
+                    case .own: Text(DynamicDNS.ownExplanation)
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             case .none: EmptyView()
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
@@ -77,13 +83,15 @@ struct DynamicDNSRow: View {
 
     /// Turns it on with the name typed. Pocket ID keeps its own name while dynamic DNS is off: another one is asked about first.
     private func use() async {
-        let args = ["ddns", server, cloudflare ? "cloudflare" : "duckdns", name.trimmingCharacters(in: .whitespaces)]
-        let on = { _ = Task { await change(args, String(localized: "Turning on dynamic DNS…"), token) } }
+        let p = provider
+        let args = ["ddns", server, p.rawValue, name.trimmingCharacters(in: .whitespaces)]
+        // (nothing on stdin without a token: not even an empty line)
+        let on = { _ = Task { await change(args, String(localized: "Turning on dynamic DNS…"), p.needsToken ? token : nil) } }
         guard hasPocketID else { on(); return }
         working = true
         let (code, out) = await m.runCLI(["addon", server, "domain", "pocketid"], quiet: true)
         working = false
-        let new = DynamicDNS.fullName(args[3], cloudflare ? .cloudflare : .duckdns)
+        let new = DynamicDNS.fullName(args[3], p)
         if code == 0, let pocket = DynamicDNS.pocketIDName(out), pocket != new {
             leaving = Leaving(title: String(localized: "Use \(new)?"), button: String(localized: "Use This Name"), name: pocket, go: on)
         } else { on() }

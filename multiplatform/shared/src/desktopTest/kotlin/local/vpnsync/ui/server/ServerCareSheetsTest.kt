@@ -91,6 +91,26 @@ class ServerCareSheetsTest {
         DemoAnswers.reset()
     }
 
+    @Test fun aNameOfYourOwnAsksForNoToken() = Demo().use { d ->
+        strings(); d.quiet()
+        val care = ServerCare()
+        d.run { care.loadDDNS("Tokyo", d.store) }
+        ui(d, care) {
+            onNodeWithTag("care-ddns").performScrollTo().performClick(); waitForIdle()
+            onNodeWithText("DuckDNS").performClick(); waitForIdle()
+            onNodeWithText("Your own name").performClick(); waitForIdle()
+            onNodeWithTag("ddns-token").assertDoesNotExist()
+            onNodeWithText("Use This Name").assertIsNotEnabled()
+            onNodeWithTag("ddns-name").performTextInput("vpn.example.com")
+            waitForIdle()
+            onNodeWithText("Use This Name").assertIsEnabled()
+            onNodeWithText("Use This Name").performClick(); waitForIdle()
+            d.advance(2_000); waitForIdle()
+            assertEquals("own" to "vpn.example.com", care.ddnsNow?.let { it.provider to it.name })
+        }
+        DemoAnswers.reset()
+    }
+
     @Test fun alertsAndBackupSheetsOpenAndTheBackupNeedsAGoodPassphrase() = Demo().use { d ->
         strings(); d.quiet()
         val care = ServerCare()
