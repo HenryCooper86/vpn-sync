@@ -21,6 +21,7 @@ import local.vpnsync.link.TypedProfile
 import local.vpnsync.link.awgProfile
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
+import local.vpnsync.link.LinkState
 
 /** What the TV app says and does about its connection, on a made-up tunnel and clock. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -59,21 +60,38 @@ class TvModelTest {
         assertTrue(f.m.keep(wg)); val e = f.m.profiles.single()
         assertNull(f.prefs.values["tv.types"])
         f.m.connect(); runCurrent(); assertEquals(CONF, f.tunnel.up)
-        // another type for the same: both are kept, and the one just sent is used, also by what is up
+        // another type for the same: both are kept, and the TV uses the new one once that is chosen on it
         assertTrue(f.m.keep(awg)); runCurrent()
-        assertEquals(listOf(e), f.m.profiles.toList()); assertEquals(setOf(LinkType.WireGuard, LinkType.AmneziaWG), f.m.has(e)); assertEquals(LinkType.AmneziaWG, f.m.use(e))
+        assertEquals(listOf(e), f.m.profiles.toList()); assertEquals(setOf(LinkType.WireGuard, LinkType.AmneziaWG), f.m.has(e)); assertEquals(LinkType.WireGuard, f.m.use(e))
+        assertEquals(CONF, f.tunnel.up)
+        f.m.useType(e, LinkType.AmneziaWG); runCurrent()
         assertEquals(awg.conf, f.tunnel.up); assertEquals("203.0.113.7:51821", f.m.endpoint)
         assertEquals(CONF, f.secrets.values["tv.Tokyo/tv"]); assertEquals(awg.conf, f.secrets.values["tv/amneziawg/Tokyo/tv"])
         assertTrue(f.prefs.values.none { PRIVATE in it.value })
-        // sent again, WireGuard takes the place of the one before and is used
+        // sent again, WireGuard takes the place of the one before; the TV stays with the type it uses
         assertTrue(f.m.keep(wg.copy(conf = "$CONF# new\n"))); runCurrent()
-        assertEquals("$CONF# new\n", f.tunnel.up); assertEquals(LinkType.WireGuard, f.m.use(e)); assertEquals(2, f.m.has(e).size)
-        f.m.useType(e, LinkType.AmneziaWG); runCurrent()
+        assertEquals("$CONF# new\n", f.secrets.values["tv.Tokyo/tv"]); assertEquals(awg.conf, f.tunnel.up); assertEquals(LinkType.AmneziaWG, f.m.use(e)); assertEquals(2, f.m.has(e).size)
         val g = Both(this, f.prefs, f.secrets)
         assertEquals(setOf(LinkType.WireGuard, LinkType.AmneziaWG), g.m.has(e)); assertEquals(LinkType.AmneziaWG, g.m.use(e))
         g.m.connect(); runCurrent(); assertEquals(awg.conf, g.tunnel.up)
         g.m.remove(e); runCurrent()
         assertTrue(g.secrets.values.isEmpty()); assertNull(g.prefs.values["tv.types"])
+    }
+
+    @Test fun sendingAnotherTypeDoesNotSwitchTheTv() = runTest {
+        val f = Both(this)
+        val wg = TvProfile("Tokyo", "tv", CONF); val awg = TvProfile("Tokyo", "tv", awgProfile())
+        f.m.keep(wg); f.m.keep(awg); val e = f.m.profiles.single()
+        assertEquals(LinkType.WireGuard, f.m.use(e))
+        f.m.useType(e, LinkType.AmneziaWG); f.m.connect(); runCurrent(); assertEquals(awg.conf, f.tunnel.up)
+        f.tunnel.log.clear()
+        // the Mac, the iPhone and the command send WireGuard alone
+        assertTrue(f.m.keep(wg.copy(conf = "$CONF# new\n"))); runCurrent()
+        assertEquals(LinkType.AmneziaWG, f.m.use(e)); assertEquals(awg.conf, f.tunnel.up); assertTrue(f.tunnel.log.isEmpty(), "nothing to reconnect for")
+        assertEquals("$CONF# new\n", f.secrets.values["tv.Tokyo/tv"]); assertEquals(LinkState.Connected, f.m.link)
+        // the type in use, sent again, is put up
+        val again = awg.copy(conf = awgProfile() + "# again\n")
+        assertTrue(f.m.keep(again)); runCurrent(); assertEquals(again.conf, f.tunnel.up)
     }
 
     @Test fun aDisguisedOneAloneHasNoWireGuard() = runTest {

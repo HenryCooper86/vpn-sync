@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import local.vpnsync.link.LinkType
 import local.vpnsync.model.formatBytes
+import local.vpnsync.model.sentences
 import local.vpnsync.model.formatLasted
 import local.vpnsync.resources.Res
 import local.vpnsync.resources.app_picture
@@ -254,6 +255,16 @@ private fun TvUpdateRow(u: TvUpdate, modifier: Modifier) {
     }
 }
 
+/** What is said of a profile that has just come. */
+private fun arrived(m: TvModel, a: TvModel.Adding.Got): String {
+    val how = if (m.on && m.chosen != a.entry) tr("The TV stays connected to %@ until you change it.", m.chosen?.server ?: "")
+        else when (m.link) { TvLink.Connected -> tr("It's connected as %@.", a.entry.device); TvLink.Off -> tr("Ready to connect as %@.", a.entry.device); else -> tr("Connecting…") }
+    // (another type than the TV's choice for it was sent: that doesn't switch by itself)
+    val sent = a.sent
+    val use = m.use(a.entry)
+    return if (sent == null || use == null || use == sent) how else sentences(how, tr("It is still set to %@. To use %@, choose it under Connect with.", use.shown, sent.shown))
+}
+
 private fun sentence(m: TvModel, chosen: TvEntry): String = when (m.note) {
     TvNote.NotAllowed -> tr("Android didn't let VPN Sync connect. Press Connect and say yes to its question.")
     TvNote.NoName -> tr("The server's name wasn't found. Is the TV online?")
@@ -351,7 +362,7 @@ private fun TvAdd(m: TvModel, a: TvModel.Adding) {
                 Text(tr("Good for 10 minutes, and once."), Modifier.padding(top = 14.dp), fontSize = 15.sp, color = palette.secondary)
             }
         }
-        is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), if (m.on && m.chosen != a.entry) tr("The TV stays connected to %@ until you change it.", m.chosen?.server ?: "") else when (m.link) { TvLink.Connected -> tr("It's connected as %@.", a.entry.device); TvLink.Off -> tr("Ready to connect as %@.", a.entry.device); else -> tr("Connecting…") }) {
+        is TvModel.Adding.Got -> Message("circle-check", palette.online, tr("%@ is on this TV", a.entry.server), arrived(m, a)) {
             if (m.on && m.chosen != a.entry) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TvButton(tr("Done"), null, { m.stopAdding() }, Modifier.focusRequester(first()).testTag("tv-done"), size = 22)
                 TvButton(tr("Connect"), "power", { m.stopAdding(); m.choose(a.entry); if (!m.on) m.connect() }, Modifier.testTag("tv-connect-now"), main = true, size = 22)

@@ -5966,6 +5966,22 @@
         }
       }
     },
+    "It is still set to %@. To use %@, choose it under Connect with.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "It is still set to %1$@. To use %2$@, choose it under Connect with."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前仍设为 %1$@。要使用 %2$@，请在“连接方式”中选择。"
+          }
+        }
+      }
+    },
     "This version of VPN Sync can't read which type was chosen for %@. Choose one to connect.": {
       "localizations": {
         "zh-Hans": {

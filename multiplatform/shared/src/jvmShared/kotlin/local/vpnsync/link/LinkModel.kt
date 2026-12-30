@@ -544,13 +544,13 @@ open class LinkModel(
     // MARK: profiles
 
     /** [e]'s profile is kept now ([account]), in place of one that was there: it's in the list, and what is up gets it. */
-    protected fun took(e: LinkEntry) {
+    protected fun took(e: LinkEntry, again: Boolean = true) {
         val i = profiles.indexOfFirst { account(it) == account(e) }
         val old = profiles.getOrNull(i)
         if (old != e) { if (old == null) profiles.add(e) else { profiles[i] = e; setKinds(old.id, PLAIN) }; write() }
         quiet()
         if (chosen == null || chosen == old || !on) { chosen = e; prefs.setString(kept + CHOSEN, e.id) }
-        if (on && wanted == (old ?: e)) want(e)          // (its new keys)
+        if (again && on && wanted == (old ?: e)) want(e)          // (its new keys)
         changed()
     }
 
@@ -575,21 +575,24 @@ open class LinkModel(
      * [e] has the profiles of [types] from now on, which [writeTypes] has written, and it's [took]. Those it had before and
      * has no more are removed. The type that was chosen stays chosen, also when it is one of those: connecting is then
      * refused ([LinkNote.TypeGone]) until another is chosen, since someone who chose a disguised type may be where plain
-     * WireGuard gives them away. A new entry gets WireGuard, or else the first there is. [use] is for a choice that comes
-     * along from somewhere else. Not [reconnect]: for an entry whose profile in use is as it was, when only the other types
-     * were brought up to date. It isn't [took] then, so what is up stays up.
+     * WireGuard gives them away. A new entry gets WireGuard, or else the first there is. [like] is for an entry that takes
+     * another's place: its choice comes along. Not [reconnect]: for an entry whose profile in use is as it was, when only
+     * the other types were brought up to date. It isn't [took] then, so what is up stays up. Not [again]: it is [took], and
+     * what is up stays up all the same.
      */
-    protected fun keepTypes(e: LinkEntry, types: Set<LinkType>, use: LinkType? = null, reconnect: Boolean = true, like: LinkEntry? = null) {
+    protected fun keepTypes(
+        e: LinkEntry, types: Set<LinkType>, reconnect: Boolean = true, like: LinkEntry? = null, again: Boolean = true,
+    ) {
         val before = profiles.firstOrNull { account(it) == account(e) }
         val old = (like ?: before)?.let(::kindsOf)
-        val chosenType = use?.id ?: if (old != null) old.use
+        val chosenType = if (old != null) old.use
             else (if (LinkType.WireGuard in types) LinkType.WireGuard else types.minOrNull() ?: LinkType.WireGuard).id
         // (those of a later version stay: it finds them again)
         val unknown = old?.has.orEmpty().filter { typeOf(it) == null }
         val stale = before?.let { has(it) - types }.orEmpty()
         // (said first: what is read meanwhile is then not there, and isn't taken for unreadable)
         setKinds(e.id, Kinds(chosenType, types.map { it.id }.toSet() + unknown, old?.was))
-        if (reconnect) took(e)
+        if (reconnect) took(e, again)
         removeTypes(e, stale)
     }
 

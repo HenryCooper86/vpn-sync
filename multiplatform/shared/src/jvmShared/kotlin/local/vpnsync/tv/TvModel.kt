@@ -17,6 +17,7 @@ import local.vpnsync.link.LinkNote
 import local.vpnsync.link.LinkOptions
 import local.vpnsync.link.LinkState
 import local.vpnsync.link.LinkStats
+import local.vpnsync.link.LinkType
 import local.vpnsync.link.ProfileCheck
 import local.vpnsync.platform.Prefs
 import local.vpnsync.platform.Secrets
@@ -55,17 +56,22 @@ class TvModel(
     fun resume(tvStarted: Boolean) = connectAgain(tvStarted)
 
     /**
-     * Keeps [p] and connects with its type from now on. It takes the place of the one of that type for the same server and
-     * device; other types stay. False when the TV couldn't.
+     * Keeps [p]. It takes the place of the one of that type for the same server and device; other types stay. The first
+     * one for a server and device is what connects. From then on the choice is the TV's own (its Connect with row): one of
+     * another type that is sent is kept beside it and doesn't take over, since the Mac and the iPhone can only send
+     * WireGuard, and someone who chose a disguised type may be where that gives them away. False when the TV couldn't.
      */
     fun keep(p: TvProfile): Boolean {
         val e = TvEntry(p.server.trim().take(60), p.device.trim().take(60))
         if (e.server.isEmpty() || e.device.isEmpty() || (e.server + e.device).any { it < ' ' || it == '/' }) return false
         val type = ProfileCheck.typeOf(p.conf)?.takeIf { it in types } ?: return false
         // (what isn't in the list yet has nothing kept, though [has] says WireGuard for it)
-        val before = if (e in profiles) has(e) else emptySet()
+        val known = e in profiles
+        val before = if (known) has(e) else emptySet()
+        val use = if (known) use(e) else type
         try { writeTypes(e, mapOf(type to p.conf)) } catch (_: Exception) { return false }
-        keepTypes(e, before + type, use = type)
+        // (what is up is put up again only when its profile is the one that came)
+        keepTypes(e, before + type, again = use == type)
         return true
     }
 
@@ -75,7 +81,8 @@ class TvModel(
         object NoNetwork : Adding()
         object OtherVpn : Adding()
         class Waiting(val at: TvAddress) : Adding()
-        class Got(val entry: TvEntry) : Adding()
+        /** [sent] is the type of the profile that came: the TV may go on with another. */
+        class Got(val entry: TvEntry, val sent: LinkType?) : Adding()
         /** The code is used up: 10 minutes, or 10 wrong tries. */
         object Over : Adding()
     }
@@ -89,13 +96,13 @@ class TvModel(
         val host = address()
         if (host == null) { adding = Adding.NoNetwork; return }
         if (otherVpn()) { adding = Adding.OtherVpn; return }
-        var got: TvEntry? = null
+        var got: Adding.Got? = null
         lateinit var r: TvReceiver
         r = TvReceiver(host, taken = { p ->
             // (on the main thread, as all of this: the receiver's own waits for it)
             val kept = kotlinx.coroutines.runBlocking(scope.coroutineContext.minusKey(Job)) {
                 receiver === r && when (p) {
-                    is TvProfile -> keep(p).also { if (it) got = TvEntry(p.server.trim().take(60), p.device.trim().take(60)) }
+                    is TvProfile -> keep(p).also { if (it) got = Adding.Got(TvEntry(p.server.trim().take(60), p.device.trim().take(60)), ProfileCheck.typeOf(p.conf)) }
                     is TvServerKeys -> takeServers(p.servers)
                 }
             }
@@ -105,7 +112,7 @@ class TvModel(
                 if (receiver !== r) return@launch
                 stopAdding()
                 // (servers: their own part of the app shows what's next, TvServers.take)
-                adding = if (why == TvReceiver.End.Taken) got?.let { Adding.Got(it) } else Adding.Over
+                adding = if (why == TvReceiver.End.Taken) got else Adding.Over
             }
         }, types = types)
         val at = try { r.start() } catch (_: IOException) { adding = Adding.NoNetwork; return }

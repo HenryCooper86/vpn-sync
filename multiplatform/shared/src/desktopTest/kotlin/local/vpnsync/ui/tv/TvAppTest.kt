@@ -113,7 +113,7 @@ class TvAppTest {
         val m = both()
         m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m) } }
         focus("tv-press"); onNodeWithTag("tv-type").assertDoesNotExist(); onNodeWithText("as tv", useUnmergedTree = true).assertExists()
-        runOnIdle { m.keep(TvProfile("Tokyo", "tv", awgProfile())) }; waitForIdle()
+        runOnIdle { m.keep(TvProfile("Tokyo", "tv", awgProfile())); m.useType(m.profiles[0], LinkType.AmneziaWG) }; waitForIdle()
         onNodeWithText("as tv, with AmneziaWG", useUnmergedTree = true).assertExists(); onNodeWithTag("tv-type").assertExists()
         keep("tv-types-home")
         // under the servers, over the switch
@@ -127,6 +127,22 @@ class TvAppTest {
         press(Key.DirectionUp); focus("tv-type-wireguard"); press(Key.DirectionCenter); focus("tv-press")
         assertEquals(LinkType.WireGuard, m.use(m.profiles[0])); onNodeWithText("as tv", useUnmergedTree = true).assertExists()
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { tunnel.up == CONF }
+    }
+
+    /** Sending one of another type doesn't switch the TV, so where the profile arrives it is said how to. */
+    @Test fun anotherTypeThanTheOneInUseIsSaidWhenItArrives() = runDesktopComposeUiTest(960, 540) {
+        val m = both()
+        m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m) } }
+        val said = "It is still set to WireGuard. To use AmneziaWG, choose it under Connect with."
+        fun send(conf: String) {
+            runOnIdle { m.add() }; waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Waiting }
+            val at = (m.adding as TvModel.Adding.Waiting).at
+            assertEquals(TvSender.Result.Sent, runBlocking(Dispatchers.IO) { TvSender.send(at, TvProfile("Tokyo", "tv", conf), type = local.vpnsync.link.ProfileCheck.typeOf(conf)!!) })
+            waitUntil(timeoutMillis = 5_000) { m.adding is TvModel.Adding.Got }; waitForIdle()
+        }
+        send(awgProfile()); onNodeWithText(said, substring = true).assertExists(); keep("tv-got-other-type")
+        runOnIdle { m.stopAdding() }
+        send(CONF); onNodeWithText("It is still set to", substring = true).assertDoesNotExist()
     }
 
     @Test fun aGoneTypeIsSaidAndLeadsToTheChoice() = runDesktopComposeUiTest(960, 540) {
