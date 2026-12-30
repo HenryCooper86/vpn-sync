@@ -366,6 +366,8 @@ class ThisDeviceCardTest {
         onNodeWithText("Connect").performClick(); later(x)
         says("AmneziaWG isn't set up for pixel on Tokyo any more. Choose another type to connect.")
         assertNull(x.engine.up)
+        // (once that's said, no Connect beside it: it could only refuse again)
+        onNodeWithText("Connect").assertDoesNotExist()
         onNodeWithText("Choose Type…").performClick(); waitForIdle()
         // (the server may have it again by now)
         onNodeWithText("Look for Other Types").assertExists()

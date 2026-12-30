@@ -155,8 +155,9 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
         val fetching = t.fetching != null
         FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             if (t.on && t.keptOn) Text(tr("Android keeps this on. Turn it off in VPN settings."), fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else SmallButton(if (t.on) tr("Disconnect") else tr("Connect"), prominent = !t.on && t.note != LinkNote.TypeGone) { t.press() }
-            // (the chosen type went from the server: connecting with it is refused, so the way on is another)
+            // (the chosen type went from the server: connecting with it is refused, so the way on is another, and a Connect
+            // beside it would only do nothing)
+            else if (t.on || t.note != LinkNote.TypeGone) SmallButton(if (t.on) tr("Disconnect") else tr("Connect"), prominent = !t.on) { t.press() }
             if (t.note == LinkNote.TypeGone) SmallButton(tr("Choose Type…"), prominent = true) { openTypes(sheets, store, t, chosen) }
             // (no tunnel, after one that didn't come up: once more, with a block staying)
             if (t.stats?.gone == true && t.note == LinkNote.Failed) SmallButton(tr("Connect"), prominent = true) { t.tryAgain() }
