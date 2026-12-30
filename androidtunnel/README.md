@@ -13,7 +13,8 @@ go test -race ./...
 
 `build.sh` needs Go and Android's NDK 29.0.14206865. It builds with a clock that goes on while the phone sleeps, and stops when Go
 isn't as it knows it: then the places where Go's runtime asks for the time have to be looked at again. The same source makes the
-same bytes, in whichever folder (tried on one Mac; not whether a Linux makes the same).
+same bytes, in whichever folder (tried on one Mac; not whether a Linux makes the same). Beside each library it writes down what it
+was made from (`out/stamps/`), and the apps aren't built with one that was made from other sources than are there.
 
 `core/` is what connects, with nothing of Android or Java in it. `holder.go` is the one tunnel there may be at a time, `android.go`
 and `jni.c` are the way in from Java. `LICENSES.txt` has the licences of what is compiled into it, and has to be wherever the

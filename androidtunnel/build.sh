@@ -2,7 +2,8 @@
 # Builds what connects the Android apps' device, libvpnsync-tunnel.so, for each kind of processor:
 #   androidtunnel/build.sh                 for all three: out/jniLibs/arm64-v8a, out/jniLibs/armeabi-v7a, out/jniLibs/x86_64
 #   androidtunnel/build.sh ABI...          only for these
-# The apps' build.gradle.kts take it from out/jniLibs. Needs Go, and Android's NDK in the version below:
+# The apps' build.gradle.kts take it from out/jniLibs. out/stamps/ABI says what each was made from, and the apps aren't
+# built with one that was made from something else (multiplatform/tunnel-built.gradle.kts). Needs Go, and Android's NDK in the version below:
 #   sdkmanager "ndk;29.0.14206865"
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -69,6 +70,15 @@ tunnel() { # tunnel MORE...: go build for $abi, as $arch and $cc have it, with M
 		-ldflags "-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384" -o "$here/build/$abi.so" "$@" .
 }
 
+# What a library is made from, as one number: every .go and .c file that isn't a test's, go.mod, go.sum and this script,
+# which between them also say which Go and which NDK. The apps' build works it out the same way, so the two have to be
+# changed together: the files by their paths in byte order, a line "SHA-256, two spaces, path" each, and the SHA-256 of that.
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
+stamp=$(find . \( -path ./out -o -path ./build \) -prune -o -type f \
+	\( -name '*.go' -o -name '*.c' -o -name go.mod -o -name go.sum -o -name build.sh \) ! -name '*_test.go' ! -path '*/testdata/*' -print |
+	sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do echo "$(sha < "$f")  $f"; done | sha)
+mkdir -p "$here/out/stamps"
+
 for abi in "$@"; do
 	case "$abi" in
 		arm64-v8a) arch=arm64 cc=aarch64-linux-android copies=sys_linux_arm64.s ;;
@@ -86,6 +96,8 @@ for abi in "$@"; do
 		grep -qF -- "/${f%.s}.o $clock/$f" "$plan" || { echo "Go doesn't build with the copy of runtime/$f: the clock would be the one that stands still while the phone sleeps" >&2; exit 1; }
 	done
 	tunnel
+	rm -f "$here/out/stamps/$abi"          # (never beside a library that it doesn't belong to)
 	mv "$here/build/$abi.so" "$to/libvpnsync-tunnel.so"          # (never half a one; and without the header that comes with it)
+	echo "$stamp" > "$here/out/stamps/$abi"
 	echo "built: $to/libvpnsync-tunnel.so ($(wc -c < "$to/libvpnsync-tunnel.so" | tr -d ' ') bytes)"
 done

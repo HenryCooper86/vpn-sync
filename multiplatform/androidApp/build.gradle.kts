@@ -69,15 +69,9 @@ android {
     }
 }
 
-// (without it the app would be built all the same, and never connect)
-val tunnelIsBuilt = tasks.register("tunnelIsBuilt") {
-    val libs = tunnelAbis.map { tunnelLibs.resolve("$it/libvpnsync-tunnel.so") }       // (a script's own variable can't go in Gradle's configuration cache)
-    doLast {
-        val missing = libs.filter { !it.isFile }
-        if (missing.isNotEmpty()) throw GradleException("The VPN library isn't built: run androidtunnel/build.sh first (missing: ${missing.joinToString()})")
-    }
-}
-tasks.configureEach { if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn(tunnelIsBuilt) }
+// no APK without that library, or with one that was made from other sources
+extra["tunnelAbis"] = tunnelAbis
+apply(from = "../tunnel-built.gradle.kts")
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
