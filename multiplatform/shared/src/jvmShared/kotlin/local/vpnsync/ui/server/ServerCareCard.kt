@@ -51,9 +51,9 @@ import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.devices.ActionRow
 import local.vpnsync.ui.devices.FormError
 import local.vpnsync.ui.devices.FormSection
+import local.vpnsync.ui.devices.MenuPicker
 import local.vpnsync.ui.devices.ProgressRow
 import local.vpnsync.ui.devices.RowPadding
-import local.vpnsync.ui.devices.Segments
 import local.vpnsync.ui.devices.ValueRow
 import local.vpnsync.ui.palette
 
@@ -117,7 +117,7 @@ internal fun ServerCareCard(store: Store, server: String, live: ServerLive, care
 
 internal fun ddnsText(care: ServerCare): String {
     care.ddnsNote?.let { return it }
-    care.ddnsNow?.let { d -> return if (d.problem == null && d.leadsHere) tr("%@ leads to this server.", d.name) else tr("%@ needs a look.", d.name) }
+    care.ddnsNow?.let { d -> return if (d.allGood) tr("%@ leads to this server.", d.name) else tr("%@ needs a look.", d.name) }
     return if (care.ddnsKnown) tr("Off: profiles and links have the server's IP.") else tr("A name that follows the server's IP, if it changes.")
 }
 
@@ -238,7 +238,9 @@ internal class DDNSModel(val sheets: Sheets, val store: Store, val server: Strin
     var working by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
 
-    val typed: Boolean get() = DynamicDNS.validName(name, provider) && DynamicDNS.tokenInput(token) != null
+    /** A name of the owner's own is nobody else's to change: there is no token to ask for. */
+    val needsToken: Boolean get() = provider != DynamicDNS.Provider.own
+    val typed: Boolean get() = DynamicDNS.validName(name, provider) && (!needsToken || DynamicDNS.tokenInput(token) != null)
 
     fun clear() { token = ""; name = "" }
 
@@ -299,21 +301,27 @@ internal fun DynamicDNSContent(m: DDNSModel) {
     Column(Modifier.fillMaxWidth()) {
         val d = care.ddnsNow
         if (d != null) {
-            FormSection(footer = tr("Without a static IP the server gets a new address when it starts. Dynamic DNS moves %@ to it, so devices whose profiles have that name follow by themselves.", d.name)) {
+            // (nothing moves a name of the owner's own to a new address)
+            val footer = if (d.provider == DynamicDNS.Provider.own.raw) DynamicDNS.ownExplanation
+                else tr("Without a static IP the server gets a new address when it starts. Dynamic DNS moves %@ to it, so devices whose profiles have that name follow by themselves.", d.name)
+            FormSection(footer = footer) {
                 row { ValueRow(d.providerName, d.name) }
-                row { NoteText(d.statusText, if (d.problem == null && d.leadsHere) MaterialTheme.colorScheme.onSurfaceVariant else palette.warning) }
+                row { NoteText(d.statusText, if (d.allGood) MaterialTheme.colorScheme.onSurfaceVariant else palette.warning) }
                 row { ActionRow(tr("Turn Off Dynamic DNS…"), destructive = true, enabled = !busy) { m.turnOffAsks() } }
             }
         } else if (care.ddnsKnown) {
             FormSection(
                 header = tr("Set up"),
-                footer = (if (m.provider == DynamicDNS.Provider.cloudflare) tr("A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit).")
-                          else tr("A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")) +
-                    " " + tr("The token goes to %@ and is kept there, readable by root. It's not kept on this device and can't be shown again.", m.server),
+                footer = when (m.provider) {
+                    DynamicDNS.Provider.duckdns -> tr("A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
+                    DynamicDNS.Provider.cloudflare -> tr("A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit).")
+                    DynamicDNS.Provider.own -> DynamicDNS.ownExplanation
+                } + if (m.needsToken) " " + tr("The token goes to %@ and is kept there, readable by root. It's not kept on this device and can't be shown again.", m.server) else "",
             ) {
-                row { Segments(DynamicDNS.Provider.entries.map { it to it.label }, m.provider, enabled = !busy, modifier = RowPadding.fillMaxWidth()) { m.provider = it } }
-                row { CareField(m.name, { m.name = it }, if (m.provider == DynamicDNS.Provider.cloudflare) "vpn.example.com" else "mytokyo", "ddns-name", enabled = !busy, url = true) }
-                row { CareField(m.token, { m.token = it }, tr("Dynamic DNS token"), "ddns-token", enabled = !busy, secret = true) }
+                // (a menu: three segments cut "Your own name" off on a phone)
+                row { MenuPicker(tr("Service"), DynamicDNS.Provider.entries.map { it to it.label }, m.provider) { if (!busy) m.provider = it } }
+                row { CareField(m.name, { m.name = it }, if (m.provider == DynamicDNS.Provider.duckdns) "mytokyo" else "vpn.example.com", "ddns-name", enabled = !busy, url = true) }
+                if (m.needsToken) row { CareField(m.token, { m.token = it }, tr("Dynamic DNS token"), "ddns-token", enabled = !busy, secret = true) }
                 row { ActionRow(tr("Use This Name"), enabled = m.typed && !busy) { m.use() } }
             }
         } else if (care.ddnsNote != null) {

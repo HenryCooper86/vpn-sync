@@ -3933,6 +3933,16 @@
         }
       }
     },
+    "A name you keep pointed at this server yourself, at any DNS provider: give it an A record for the server's IP first. No token. The server never moves it, so it works best with a static IP, and it alerts you when the name leads elsewhere.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个由你自己指向这台服务器的域名，在哪家 DNS 服务商都可以：先给它加一条指向服务器 IP 的 A 记录。不需要令牌。服务器不会移动它，所以最好配合静态 IP；它指向别处时会提醒你。"
+          }
+        }
+      }
+    },
     "A newer disguise is out": {
       "localizations": {
         "zh-Hans": {
@@ -9520,22 +9530,22 @@
         }
       }
     },
-    "Every profile uses %@, a name that follows the server's IP (now %@). From the next check on, devices added, removed or given new profiles are listed here.": {
+    "Every profile uses %@, the server's name instead of its IP (now %@). From the next check on, devices added, removed or given new profiles are listed here.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "所有配置文件都使用 %1$@，这个域名跟随服务器的 IP（现在是 %2$@）。从下次检查起，被添加、移除或换发配置文件的设备会列在这里。"
+            "value": "所有配置文件都使用 %1$@，用这个域名代替服务器的 IP（现在是 %2$@）。从下次检查起，被添加、移除或换发配置文件的设备会列在这里。"
           }
         }
       }
     },
-    "Every profile uses %@, a name that follows the server's IP (now %@); no device was added, removed or given a new profile since your last check.": {
+    "Every profile uses %@, the server's name instead of its IP (now %@); no device was added, removed or given a new profile since your last check.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "所有配置文件都使用 %1$@，这个域名跟随服务器的 IP（现在是 %2$@）；自上次检查以来，没有设备被添加、移除或换发配置文件。"
+            "value": "所有配置文件都使用 %1$@，用这个域名代替服务器的 IP（现在是 %2$@）；自上次检查以来，没有设备被添加、移除或换发配置文件。"
           }
         }
       }
@@ -11722,6 +11732,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚才没有连上。系统会继续尝试。"
+          }
+        }
+      }
+    },
+    "It doesn't lead to the server's IP %@. It's a name of your own: change its record where you keep your DNS.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它没有指向服务器的 IP %@。这是你自己的域名：请在你管理 DNS 的地方修改它的记录。"
           }
         }
       }
@@ -23579,6 +23599,16 @@
         }
       }
     },
+    "The IP changed from %@ to %@. Profiles have %@, a name of your own: point it at the new IP where you keep your DNS, and devices connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP 已从 %1$@ 变为 %2$@。配置文件里是你自己的域名 %3$@：请在你管理 DNS 的地方把它指向新 IP，设备就能重新连接。"
+          }
+        }
+      }
+    },
     "The Keychain didn't remove it.": {
       "localizations": {
         "zh-Hans": {
@@ -28737,6 +28767,16 @@
         }
       }
     },
+    "Without a static IP it gets a new address when it starts. %@ is a name of your own: point it at the new address where you keep your DNS, and devices connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有静态 IP 时，它启动后会得到新地址。%@ 是你自己的域名：请在你管理 DNS 的地方把它指向新地址，设备就能重新连接。"
+          }
+        }
+      }
+    },
     "Without a static IP it gets a new address when it starts. Dynamic DNS moves %@ to it, so devices whose profiles have that name follow by themselves.": {
       "localizations": {
         "zh-Hans": {
@@ -28976,6 +29016,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "你自己的"
+          }
+        }
+      }
+    },
+    "Your own name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自己的域名"
           }
         }
       }

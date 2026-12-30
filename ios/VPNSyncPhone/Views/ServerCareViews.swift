@@ -56,7 +56,7 @@ struct ServerCareCard: View {
 
     private var ddnsText: String {
         if let n = care.ddnsNote { return n }
-        if let d = care.ddnsNow { return d.problem == nil && d.leadsHere ? String(localized: "\(d.name) leads to this server.") : String(localized: "\(d.name) needs a look.") }
+        if let d = care.ddnsNow { return d.fine ? String(localized: "\(d.name) leads to this server.") : String(localized: "\(d.name) needs a look.") }
         return care.ddnsKnown ? String(localized: "Off: profiles and links have the server's IP.") : String(localized: "A name that follows the server's IP, if it changes.")
     }
 
@@ -305,7 +305,7 @@ struct DynamicDNSSheet: View {
     /// Asked before a name takes the place of the one Pocket ID is on
     @State private var renaming: (new: String, pocket: String)?
 
-    private var typed: Bool { DynamicDNS.validName(name, provider) && DynamicDNS.tokenInput(token) != nil }
+    private var typed: Bool { DynamicDNS.validName(name, provider) && (!provider.needsToken || DynamicDNS.tokenInput(token) != nil) }
     private var hasPocketID: Bool { live.addons.contains { $0.id == "pocketid" } }
     private var offMessage: String {
         let said = String(localized: "Profiles and links have the server's IP again. The name is left where it points.")
@@ -320,25 +320,31 @@ struct DynamicDNSSheet: View {
                     if let d = care.ddnsNow {
                         Section {
                             LabeledContent(d.providerName, value: d.name)
-                            Text(d.statusText).font(.callout).foregroundStyle(d.problem == nil && d.leadsHere ? Color.secondary : .orange).fixedSize(horizontal: false, vertical: true)
+                            Text(d.statusText).font(.callout).foregroundStyle(d.fine ? Color.secondary : .orange).fixedSize(horizontal: false, vertical: true)
                             Button("Turn Off Dynamic DNS…", role: .destructive) { confirmOff = true }
                         } footer: {
-                            Text("Without a static IP the server gets a new address when it starts. Dynamic DNS moves \(d.name) to it, so devices whose profiles have that name follow by themselves.")
+                            // (nothing moves a name of one's own to a new address)
+                            if d.isOwn { Text(DynamicDNS.ownExplanation) }
+                            else { Text("Without a static IP the server gets a new address when it starts. Dynamic DNS moves \(d.name) to it, so devices whose profiles have that name follow by themselves.") }
                         }
                     } else if care.ddnsKnown {
                         Section {
                             Picker("Provider", selection: $provider) { ForEach(DynamicDNS.Provider.allCases) { Text(verbatim: $0.label).tag($0) } }.pickerStyle(.segmented)
-                            TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: provider == .cloudflare ? "vpn.example.com" : "mytokyo"))
+                            TextField("Dynamic DNS name", text: $name, prompt: Text(verbatim: provider == .duckdns ? "mytokyo" : "vpn.example.com"))
                                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            SecureField("Dynamic DNS token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            if provider.needsToken {
+                                SecureField("Dynamic DNS token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            }
                             Button("Use This Name") { use() }.disabled(!typed)
                                 .confirmationDialog(Text("Use \(renaming?.new ?? "")?"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), titleVisibility: .visible) {
                                     Button("Use This Name", role: .destructive) { set(provider) }
                                 } message: { Text(DynamicDNS.pocketIDWarning(renaming?.pocket ?? "")) }
                         } header: { Text("Set up").textCase(nil) } footer: {
-                            Text(provider == .cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
-                                 : "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
-                            + Text(" ") + Text("The token goes to \(server) and is kept there, readable by root. It's not kept on this iPhone and can't be shown again.")
+                            if provider.needsToken {
+                                Text(provider == .cloudflare ? "A name in a domain of yours on Cloudflare, and an API token that may edit its DNS (Zone → DNS → Edit)."
+                                     : "A free name from duckdns.org, and the token of that account. On some networks in China duckdns.org names don't always resolve; a domain of your own works better.")
+                                + Text(" ") + Text("The token goes to \(server) and is kept there, readable by root. It's not kept on this iPhone and can't be shown again.")
+                            } else { Text(DynamicDNS.ownExplanation) }
                         }
                     } else if let n = care.ddnsNote { Text(n).foregroundStyle(.red) }
                     else { HStack(spacing: 8) { ProgressView(); Text("Checking \(server)…").foregroundStyle(.secondary) } }

@@ -1,13 +1,18 @@
 // Shared by the Mac and iPhone apps (Foundation only).
 import Foundation
 
-/// Dynamic DNS (vpn-ddns): a name that follows the server's IP, in every profile and link instead of the IP.
+/// Dynamic DNS (vpn-ddns): a name that follows the server's IP, in every profile and link instead of the IP. Or a name of the
+/// owner's own, which they keep pointed at the server themselves: nothing on the server moves that one.
 /// "DDNS on <provider> <name> <IP> <where the name leads|-> <last update> <problem|->" or "DDNS off", the last
 /// line of vpn-sync ddns.
 struct DynamicDNS: Equatable {
     var provider = "", name = "", ip = "", leads: [String] = []
     var problem: String?
     var leadsHere: Bool { leads.contains(ip) }
+    var isOwn: Bool { provider == Provider.own.rawValue }
+    /// Nothing to look at. For a name of one's own the server's "problem" only says again (in English) where the name leads, so
+    /// where it leads is what counts.
+    var fine: Bool { leadsHere && (isOwn || problem == nil) }
 
     /// nil: neither; .some(nil): off
     static func parse(_ out: String) -> DynamicDNS?? {
@@ -28,18 +33,31 @@ struct DynamicDNS: Equatable {
 /// goes in over stdin and is in no command line, log or answer.
 extension DynamicDNS {
     enum Provider: String, CaseIterable, Identifiable {
-        case duckdns, cloudflare
+        case duckdns, cloudflare, own
         var id: String { rawValue }
-        var label: String { self == .duckdns ? "DuckDNS" : "Cloudflare" }
+        var label: String {
+            switch self {
+            case .duckdns: return "DuckDNS"
+            case .cloudflare: return "Cloudflare"
+            case .own: return String(localized: "Your own name")
+            }
+        }
+        /// A name of one's own is never changed by the server, so there is no account to sign in to.
+        var needsToken: Bool { self != .own }
     }
 
-    /// A name the provider can have: DuckDNS's own name (with or without .duckdns.org); Cloudflare's full host name, which
-    /// isn't an IP address.
+    /// Said under the fields for a name of one's own.
+    static var ownExplanation: String {
+        String(localized: "A name you keep pointed at this server yourself, at any DNS provider: give it an A record for the server's IP first. No token. The server never moves it, so it works best with a static IP, and it alerts you when the name leads elsewhere.")
+    }
+
+    /// A name the provider can have: DuckDNS's own name (with or without .duckdns.org); for Cloudflare and a name of one's own
+    /// a full host name, which isn't an IP address.
     static func validName(_ name: String, _ p: Provider) -> Bool {
         let n = name.trimmingCharacters(in: .whitespaces)
         switch p {
         case .duckdns: return n.range(of: #"^[A-Za-z0-9-]+(\.duckdns\.org)?$"#, options: .regularExpression) != nil
-        case .cloudflare:
+        case .cloudflare, .own:
             return n.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
                 && n.range(of: #"^([0-9]{1,3}\.){3}[0-9]{1,3}$"#, options: .regularExpression) == nil
         }
@@ -59,7 +77,9 @@ extension DynamicDNS {
 
     /// Where it stands, in words: it leads here, doesn't yet, or the last update failed.
     var statusText: String {
-        if let p = problem { return String(localized: "The last update failed: \(p). It's tried again every 15 minutes.") }
+        // (a name of one's own: the server moves nothing and tries nothing again)
+        if isOwn, !leadsHere { return String(localized: "It doesn't lead to the server's IP \(ip). It's a name of your own: change its record where you keep your DNS.") }
+        if !isOwn, let p = problem { return String(localized: "The last update failed: \(p). It's tried again every 15 minutes.") }
         if !leadsHere { return String(localized: "It doesn't lead to the server's IP \(ip) yet. The server moves it by itself within 15 minutes.") }
         return String(localized: "It leads to \(ip), the server's IP.")
     }

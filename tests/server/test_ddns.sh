@@ -262,6 +262,35 @@ vpn-ddns off >/dev/null; ok "off again" $? 0
 sed -i 's/^remote .*/remote tokyo.duckdns.org 1194/' $P/phone.ovpn; echo "tokyo.duckdns.org 203.0.113.30" >> /run/dns
 vpn-endpoint-sync >/dev/null; ok "a name of its own from before goes" "$(sed -n 's/^remote //p' $P/phone.ovpn)" "203.0.113.30 1194"
 
+# ---- a name of your own: no provider is asked, it has to lead here already, and later it is only looked up
+: > /run/updates; : > /run/curl-args
+VPN_DDNS_WAIT=2 vpn-ddns set own home.mine.example < /dev/null > /run/out 2>&1
+ok "a name of your own that doesn't lead here" "$?,$(grep -c "home.mine.example doesn't lead to 203.0.113.30 yet (this server's resolver says nothing, public ones nothing); nothing was changed: give it an A record for 203.0.113.30 where you keep your DNS, and try again" /run/out)" 70,1
+ok "  nothing changed" "$(vpn-ddns status),$(addr)" "DDNS	off,203.0.113.30x10"
+echo "home.mine.example 203.0.113.30" >> /run/dns
+vpn-ddns set own Home.Mine.Example < /dev/null > /run/out 2>&1
+ok "on, without a token" "$?,$(addr)" "0,home.mine.examplex10"
+ok "  says whose it is to move" "$(grep -c 'home.mine.example is yours to keep pointed at this server: nothing here moves it' /run/out)" 1
+ok "  no provider was asked" "$(wc -l < /run/updates),$(grep -c -E 'duckdns|api.cloudflare' /run/curl-args)" "0,0"
+ok "  status" "$(vpn-ddns status | cut -f1-6,8 | tr '\t' ' ')" "DDNS on own home.mine.example 203.0.113.30 203.0.113.30 -"
+ok "  no token is kept" "$(sed -n 's/^token=//p' /etc/vpn-sync/ddns.conf),$(stat -c %a /etc/vpn-sync/ddns.conf)" ",600"
+# the IP changes: the profiles keep the name, and it says what to change (in the log once)
+on=$(state); : > /run/log; echo 203.0.113.40 > /run/ip; out=$(vpn-endpoint-sync 2>&1)
+ok "new IP: said, and nothing is moved" "$(grep -c "! dynamic DNS: home.mine.example is a name of your own, and it leads to 203.0.113.30, not to this server's IP 203.0.113.40: change its record where you keep your DNS" <<< "$out"),$(wc -l < /run/updates)" "1,0"
+ok "  profiles keep the name" "$(state),$(addr)" "$on,home.mine.examplex10"
+ok "  kept for the alert" "$(sed -n 's/^error=//p' /var/lib/vpn-sync/ddns.state)" "it leads to 203.0.113.30, not to this server's IP 203.0.113.40"
+vpn-endpoint-sync >/dev/null 2>&1; ok "  logged once" "$(grep -c 'user.err dynamic DNS: home.mine.example is a name of your own' /run/log)" 1
+ok "  status says so" "$(vpn-ddns status | cut -f5,6,8 | tr '\t' ' ')" "203.0.113.40 203.0.113.30 it leads to 203.0.113.30, not to this server's IP 203.0.113.40"
+sed -i 's/^home.mine.example .*/home.mine.example 203.0.113.40/' /run/dns; out=$(vpn-endpoint-sync 2>&1)
+ok "  its owner moved it" "$(grep -c 'dynamic DNS: home.mine.example leads to 203.0.113.40' <<< "$out"),$(sed -n 's/^error=//p' /var/lib/vpn-sync/ddns.state)" "1,"
+out=$(vpn-endpoint-sync 2>&1); ok "  then nothing to say" "$(grep -c 'dynamic DNS' <<< "$out")" 0
+printf 'address=2001:db8:2::9\n' > /etc/vpn-sync/ipv6.conf; vpn-ddns ipv6 > /run/out 2>&1
+ok "  IPv6 on: says which record to add" "$?,$(grep -c 'give it an AAAA record for 2001:db8:2::9 where you keep your DNS' /run/out),$(wc -l < /run/updates)" "0,1,0"
+rm -f /etc/vpn-sync/ipv6.conf; vpn-ddns ipv6 > /run/out 2>&1
+ok "  IPv6 off: says which to take away" "$?,$(grep -c 'take its AAAA record away where you keep your DNS' /run/out)" "0,1"
+vpn-ddns off > /run/out 2>&1; ok "  off" "$?,$(addr),$(vpn-ddns status)" "0,203.0.113.40x10,DDNS	off"
+vpn-ddns set own 203.0.113.40 < /dev/null 2>/dev/null; ok "  an IP isn't a name" $? 64
+
 # ---- the copies a switch keeps while it works: gone when it went well, and the token is in none that stays
 ok "no copy with the token is left on the disk" "$(grep -rl "$TOK" /root/vpn-sync-backups 2>/dev/null | wc -l)" 0
 echo "$TOK" > /run/token-given; n=$(ls -d /root/vpn-sync-backups/ddns-* 2>/dev/null | wc -l)

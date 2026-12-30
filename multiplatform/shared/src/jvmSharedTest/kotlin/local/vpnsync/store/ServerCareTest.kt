@@ -179,6 +179,20 @@ class ServerCareTest : StoreTest() {
         check("an invalid name isn't sent", care.setDDNS(DynamicDNS.Provider.duckdns, "a;b", "t", "Tokyo", s), "That name or token can't be used.")
     }
 
+    @Test fun dynamicDNSWithANameOfYourOwnSendsNoToken() = storeTest {
+        val s = tokyo(); val care = ServerCare()
+        connector.answers["vpn-ddns status"] = ok("DDNS\toff\n")
+        care.loadDDNS("Tokyo", s)
+        connector.answers["vpn-ddns set"] = ok("")
+        connector.answers["vpn-ddns status"] = ok("DDNS\ton\town\tvpn.example.com\t1.2.3.4\t1.2.3.4\t0\t-\n")
+        // (a token typed for another provider before this one was chosen stays on the device)
+        check("done", care.setDDNS(DynamicDNS.Provider.own, "vpn.example.com", "leftover", "Tokyo", s), null)
+        check("the command", asked().first { "vpn-ddns set" in it }, "sudo -n /usr/local/sbin/vpn-ddns set own 'vpn.example.com'")
+        check("nothing on stdin", inputs().keys.none { "vpn-ddns set" in it }, true)
+        check("on", care.ddnsNow?.let { it.name to it.allGood }, "vpn.example.com" to true)
+        check("an invalid name isn't sent", care.setDDNS(DynamicDNS.Provider.own, "vpn", "", "Tokyo", s), "That name or token can't be used.")
+    }
+
     @Test fun aLostAnswerIsReadBack() = storeTest {
         val s = tokyo(); val care = ServerCare()
         connector.answers["vpn-ddns status"] = ok("DDNS\toff\n")

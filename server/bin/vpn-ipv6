@@ -261,7 +261,8 @@ on)
 	done_ok
 	logger -t vpn-sync "IPv6 on: $addr" 2>/dev/null || true
 	echo "IPv6 is on: $addr"
-	if [[ -n "$(ddns_name)" ]]; then echo "$(ddns_name) leads to it and to the IPv4 address; the profiles stay as they are"
+	if ddns_own; then echo "the profiles stay as they are: they have $(ddns_name)"
+	elif [[ -n "$(ddns_name)" ]]; then echo "$(ddns_name) leads to it and to the IPv4 address; the profiles stay as they are"
 	else echo "OpenVPN profiles have it as a second address, after the IPv4 one: each device needs its new OpenVPN profile once. WireGuard and the links stay on IPv4 (with dynamic DNS, a name leads to both)"; fi
 	sub_refresh; drop_lock; usage_collect
 	status ;;

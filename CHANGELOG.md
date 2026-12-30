@@ -1,5 +1,14 @@
 # Release notes
 
+## Unreleased
+
+- **Dynamic DNS with a name of your own**: a third choice beside DuckDNS and Cloudflare, for a host name you keep
+  pointed at the server yourself at any DNS provider (**Your own name** in the apps, `vpn-sync ddns <server> own
+  <host name>`). There is no token and the server asks nothing of any DNS provider. It needs an A record for the
+  server's IP before you turn it on, and this version's server tools. The server never moves the name: it looks it
+  up, and tells you when it stops leading to the server, so it works best with a static IP. Pocket ID can use it
+  too. It has only been tried in test containers, with a stand-in for DNS: not yet with a real name.
+
 ## 1.23.0 (30 December 2026)
 
 - **Pocket ID** is a new add-on: a sign-in service of your own, so that apps you run yourself let you in with a passkey

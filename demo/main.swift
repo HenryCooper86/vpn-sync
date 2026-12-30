@@ -153,7 +153,7 @@ case "ddns":
     let mark = (ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()) + "/.config/vpn-sync/demo-ddns-" + s
     let ip = DemoData.servers.first { $0.name == s }?.ip ?? "203.0.113.10"
     switch args[2] {
-    case "duckdns", "cloudflare":
+    case "duckdns", "cloudflare", "own":
         guard args.count > 3 else { exit(1) }
         let n = args[2] == "duckdns" && !args[3].hasSuffix(".duckdns.org") ? args[3] + ".duckdns.org" : args[3]
         try? "\(args[2])\t\(n)".write(toFile: mark, atomically: true, encoding: .utf8)

@@ -647,6 +647,10 @@ final class Model: ObservableObject {
         if line.hasPrefix("renamed "), let (a, b) = parts(line.dropFirst(8)) { return String(localized: "Renamed the folder \(a) to \(b).") }
         // "IP changed A -> B: re-import …"
         if line.hasPrefix("IP changed "), let (a, rest) = parts(line.dropFirst(11)) {
+            // "IP changed A -> B: profiles have NAME, a name of your own: point it at B …" (nothing moves that one)
+            if let r = rest.range(of: ": profiles have "), let e = rest.range(of: ", a name of your own") {
+                return String(localized: "The IP changed from \(a) to \(String(rest[..<r.lowerBound])). Profiles have \(String(rest[r.upperBound..<e.lowerBound])), a name of your own: point it at the new IP where you keep your DNS, and devices connect again.")
+            }
             // "IP changed A -> B: devices whose profiles have NAME follow by themselves; …" (dynamic DNS)
             if let r = rest.range(of: ": devices whose profiles have "), let e = rest.range(of: " follow by themselves") {
                 return String(localized: "The IP changed from \(a) to \(String(rest[..<r.lowerBound])). Devices whose profiles have \(String(rest[r.upperBound..<e.lowerBound])) follow by themselves; others need their new profiles.")
@@ -915,7 +919,9 @@ final class Model: ObservableObject {
                 let newIP = parts.last ?? "?", oldIP = parts.first ?? "?"
                 Notifier.shared.postInfo(id: "\(s)/ip", title: String(localized: "\(s) has a new IP"),
                     subtitle: newIP,
-                    body: String(localized: "Changed from \(oldIP) to \(newIP). Desktop profiles are updated — re-import them on phones and TVs."),
+                    // (with a name in the profiles nothing is imported again: the name follows, or is its owner's to move)
+                    body: (line.contains("profiles have ") ? Self.syncNotice(line) : nil)
+                        ?? String(localized: "Changed from \(oldIP) to \(newIP). Desktop profiles are updated — re-import them on phones and TVs."),
                     sound: true, cooldown: 0)
             }
             if s == server {
@@ -1730,7 +1736,12 @@ struct ContentView: View {
     /// What a new address after a start means for the devices: with dynamic DNS (vpn-sync keeps its name next to the
     /// server's settings), those whose profiles have the name follow it.
     private func newAddressText(_ s: String) -> String {
-        if let host = (try? String(contentsOf: configDir.appendingPathComponent("\(s).ddns-host"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
+        // (the file has the name, and " own" after it when it is a name of the owner's own, which nothing moves)
+        let kept = ((try? String(contentsOf: configDir.appendingPathComponent("\(s).ddns-host"), encoding: .utf8)) ?? "").split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        if let host = kept.first, kept.dropFirst().first == "own" {
+            return String(localized: "Without a static IP it gets a new address when it starts. \(host) is a name of your own: point it at the new address where you keep your DNS, and devices connect again.")
+        }
+        if let host = kept.first {
             return String(localized: "Without a static IP it gets a new address when it starts. Dynamic DNS moves \(host) to it, so devices whose profiles have that name follow by themselves.")
         }
         return String(localized: "Without a static IP it gets a new address when it starts: VPN Sync finds it and updates the profiles, but phones and TVs need their WireGuard profiles again. A Lightsail static IP avoids this.")

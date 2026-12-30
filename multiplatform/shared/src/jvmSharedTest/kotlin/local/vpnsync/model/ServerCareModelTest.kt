@@ -72,6 +72,20 @@ class ServerCareModelTest : ModelTest() {
         val off = dd.copy(leads = emptyList())
         check("it doesn't yet", off.statusText, "It doesn't lead to the server's IP 198.51.100.24 yet. The server moves it by itself within 15 minutes.")
         check("the last update failed", off.copy(problem = "token refused").statusText, "The last update failed: token refused. It's tried again every 15 minutes.")
+        val own = DynamicDNS.Provider.own
+        check("names of your own", listOf("vpn.example.com", "vpn", "1.2.3.4", "a..b", "a.b;ls", "vpn.example.com ").map { DynamicDNS.validName(it, own) },
+            listOf(true, false, false, false, false, true))
+        check("kept in small letters, no last dot", DynamicDNS.fullName(" VPN.Example.com. ", own), "vpn.example.com")
+        check("the arguments for one", DynamicDNS.setArguments(own, " vpn.example.com "), "own 'vpn.example.com'")
+        val mine = DynamicDNS.parse("DDNS\ton\town\tvpn.example.com\t198.51.100.24\t198.51.100.24\t0\t-\n")!!.dns!!
+        check("your own, leading here", listOf(mine.statusText, mine.providerName, mine.allGood), listOf("It leads to 198.51.100.24, the server's IP.", "Your own name", true))
+        val elsewhere = DynamicDNS.parse("DDNS\ton\town\tvpn.example.com\t198.51.100.24\t203.0.113.9\t0\tit leads to 203.0.113.9, not to this server's IP 198.51.100.24\n")!!.dns!!
+        val change = "It doesn't lead to the server's IP 198.51.100.24. It's a name of your own: change its record where you keep your DNS."
+        check("your own, leading elsewhere: the problem isn't said again", listOf(elsewhere.statusText, elsewhere.allGood), listOf(change, false))
+        check("your own, nowhere", elsewhere.copy(leads = emptyList(), problem = null).statusText, change)
+        val back = mine.copy(problem = "it leads to nothing, not to this server's IP 198.51.100.24")
+        check("your own goes by where it leads alone", listOf(back.statusText, back.allGood), listOf("It leads to 198.51.100.24, the server's IP.", true))
+        check("another provider's problem counts", dd.copy(problem = "token refused").allGood, false)
         check("off", DynamicDNS.parse("DDNS\toff\n"), DynamicDNS.Status(null))
         check("neither", DynamicDNS.parse("usage: vpn-ddns"), null)
     }

@@ -2415,6 +2415,22 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         off.problem = "token refused"
         check("the last update failed", off.statusText, "The last update failed: token refused. It's tried again every 15 minutes.")
 
+        // a name of one's own
+        check("own names", ["vpn.example.com", "vpn", "1.2.3.4", "a.b-c.d", "a..b", "a.b;ls", "vpn.example.com "].map { DynamicDNS.validName($0, .own) }, [true, false, false, true, false, false, true])
+        check("own name, whole", DynamicDNS.fullName(" VPN.Example.com.", .own), "vpn.example.com")
+        check("own arguments", DynamicDNS.setArguments(.own, " vpn.example.com "), "own 'vpn.example.com'")
+        check("only a name of one's own takes no token", DynamicDNS.Provider.allCases.filter { !$0.needsToken }, [.own])
+        let ownHere = DynamicDNS.parse("DDNS\ton\town\tvpn.example.com\t198.51.100.24\t198.51.100.24\t0\t-\n")!!
+        check("own name that leads here", [ownHere.statusText, ownHere.providerName, "\(ownHere.isOwn) \(ownHere.fine) \(dd.isOwn)"],
+              ["It leads to 198.51.100.24, the server's IP.", "Your own name", "true true false"])
+        let ownAway = DynamicDNS.parse("DDNS\ton\town\tvpn.example.com\t198.51.100.24\t192.0.2.7\t0\t-\n")!!
+        let ownElsewhere = "It doesn't lead to the server's IP 198.51.100.24. It's a name of your own: change its record where you keep your DNS."
+        check("own name that leads elsewhere", [ownAway.statusText, "\(ownAway.fine)"], [ownElsewhere, "false"])
+        var ownTold = ownAway; ownTold.problem = "it leads to 192.0.2.7, not to this server's IP 198.51.100.24"
+        check("own name: the server's problem isn't repeated", ownTold.statusText, ownElsewhere)
+        var ownMoved = ownHere; ownMoved.problem = "it leads to 192.0.2.7, not to this server's IP 198.51.100.24"
+        check("own name: where it leads is what counts", [ownMoved.statusText, "\(ownMoved.fine)"], ["It leads to 198.51.100.24, the server's IP.", "true"])
+
         // the backup's passphrase
         check("a passphrase", [BackupFile.problem("", ""), BackupFile.problem("short", "short"), BackupFile.problem("long enough pass", "long enough pasz"), BackupFile.problem("long enough pass", "long enough pass")],
               [.empty, .short, .differ, nil])

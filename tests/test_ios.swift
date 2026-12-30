@@ -658,6 +658,10 @@ func check<T: Equatable>(_ what: String, _ a: T, _ b: T) { if a == b { print("ok
         let d = DynamicDNS.parse(run("Tokyo", "vpn-ddns status").text)!!
         check("dynamic DNS on", [d.provider, d.name, "\(d.leadsHere)"], ["duckdns", "mytokyo", "true"])
         _ = run("Tokyo", "vpn-ddns off")
+        _ = run("Tokyo", "vpn-ddns set \(DynamicDNS.setArguments(.own, "vpn.example.com"))")
+        let mine = DynamicDNS.parse(run("Tokyo", "vpn-ddns status").text)!!
+        check("dynamic DNS with a name of one's own", [mine.provider, mine.name, "\(mine.fine)"], ["own", "vpn.example.com", "true"])
+        _ = run("Tokyo", "vpn-ddns off")
         check("and off", DynamicDNS.parse(run("Tokyo", "vpn-ddns status").text) == .some(nil), true)
 
         // the guard: what it was told is what it says

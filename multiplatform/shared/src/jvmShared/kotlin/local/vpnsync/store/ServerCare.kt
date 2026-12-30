@@ -436,15 +436,20 @@ class ServerCare {
 
     /**
      * Dynamic DNS on (the token over stdin), or off: [p] null. The server points the name at itself and waits until it leads
-     * there (up to 3 minutes) before every profile and link gets it. [afterChange] checks the server's profiles again, which
+     * there (up to 3 minutes) before every profile and link gets it. A name of the owner's own has no token: nothing goes on
+     * stdin, whatever was typed before it was chosen, and the server only waits. [afterChange] checks the server's profiles again, which
      * it has changed. Null: done; else what went wrong.
      */
     suspend fun setDDNS(p: DynamicDNS.Provider?, name: String, token: String, server: String, store: Store, afterChange: suspend () -> Unit = {}): String? {
         try {
             if (p != null) {
-                val input = DynamicDNS.tokenInput(token)
-                if (!DynamicDNS.validName(name, p) || input == null) return tr("That name or token can't be used.")
-                store.newTool(server, "vpn-ddns", "set", DynamicDNS.setArguments(p, name), stdin = input, timeout = 420)
+                val own = p == DynamicDNS.Provider.own
+                val input = if (own) null else DynamicDNS.tokenInput(token)
+                if (!DynamicDNS.validName(name, p) || (!own && input == null)) return tr("That name or token can't be used.")
+                // (a name of the owner's own as two words of the command: tools from before it answer with their help, which has
+                // no "vpn-ddns set own", and that is how they are known to be too old)
+                if (own) store.newTool(server, "vpn-ddns", "set own", shellQuoted(name.trim()), stdin = null, timeout = 420)
+                else store.newTool(server, "vpn-ddns", "set", DynamicDNS.setArguments(p, name), stdin = input, timeout = 420)
             } else store.newTool(server, "vpn-ddns", "off", timeout = 300)
         } catch (e: CancellationException) {
             throw e
