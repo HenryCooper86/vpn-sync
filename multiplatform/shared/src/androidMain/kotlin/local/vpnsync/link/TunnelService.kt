@@ -20,7 +20,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * foreground: the apps have a service of their own for that, with the notification.
  *
  * The tun's settings, and how a start by Android is told from one of the app's, follow GoBackend.java of WireGuard for
- * Android (tunnel/src/main/java/com/wireguard/android/backend): Apache-2.0, Copyright © 2017-2025 WireGuard LLC.
+ * Android (tunnel/src/main/java/com/wireguard/android/backend), written anew in Kotlin and changed. That file is
+ * Copyright © 2017-2025 WireGuard LLC. All Rights Reserved. SPDX-License-Identifier: Apache-2.0 (the licence's text:
+ * androidtunnel/LICENSES.txt).
  */
 class TunnelService : VpnService() {
     /**

@@ -14,6 +14,8 @@ The last one isn't compiled in as it is: the library's jni.c and android.go are 
 tunnel/tools/libwg-go), and changed. Go's runtime is changed in one thing: it asks for CLOCK_BOOTTIME instead of
 CLOCK_MONOTONIC.
 
+What else the apps' VPN connection has, outside the library, is at the end.
+
 --------------------------------------------------------------------------------
 Go's standard library 1.27.5
 --------------------------------------------------------------------------------
@@ -393,3 +395,22 @@ WireGuard for Android's libwg-go e7b3a3c118836e112620b1302a8ba1873ad4daac
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+--------------------------------------------------------------------------------
+In the apps, outside the library
+--------------------------------------------------------------------------------
+
+The apps' VPN connection has two more things that aren't in libvpnsync-tunnel.so. Both are from WireGuard for Android
+(https://github.com/WireGuard/wireguard-android) and under Apache-2.0, whose text is above, under
+"WireGuard for Android's libwg-go":
+
+  com.wireguard.android:tunnel 1.0.20260102, its Java code (Apache-2.0)
+  GoBackend.java, followed by TunnelService.kt and TunSpec.kt (Apache-2.0)
+
+The Java code is in the apps compiled, as it comes: they read profiles with it. Copyright © 2017-2025 WireGuard LLC.
+All Rights Reserved. Its Curve25519.java is also Copyright © 2016 Southern Storm Software, Pty Ltd. The native
+libraries that come with it (libwg-go.so, libwg.so and libwg-quick.so) are not included in the apps.
+
+GoBackend.java (Copyright © 2017-2025 WireGuard LLC. All Rights Reserved.) isn't in them as it is. What Android is
+told of the VPN's interface, and that a start of the VPN service that isn't the app's own is Android's, for Always-on
+VPN, are taken from it, written anew in Kotlin and changed.

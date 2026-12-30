@@ -160,6 +160,41 @@ func TestNotices(t *testing.T) {
 	}
 }
 
+// What the apps' VPN connection has outside the library is named too, at the end: WireGuard for Android's Java code, in
+// the version the apps are built with, and what was taken from its GoBackend.java. Both are under Apache-2.0, whose
+// text is the one that TestNotices holds the file to for libwg-go.
+func TestNoticesOutsideTheLibrary(t *testing.T) {
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	version := regexp.MustCompile(`(?m)^wireguard = "([^"]+)"`).FindStringSubmatch(read("../multiplatform/gradle/libs.versions.toml"))
+	if version == nil {
+		t.Fatal("libs.versions.toml doesn't say which version of WireGuard's library the apps have")
+	}
+	line := strings.Repeat("-", 80)
+	_, section, found := strings.Cut(read("LICENSES.txt"), "\n"+line+"\nIn the apps, outside the library\n"+line+"\n")
+	if !found {
+		t.Fatal("LICENSES.txt doesn't say what the apps have outside the library")
+	}
+	for _, want := range []string{
+		"\n  com.wireguard.android:tunnel " + version[1] + ", its Java code (Apache-2.0)\n",
+		"\n  GoBackend.java, followed by TunnelService.kt and TunSpec.kt (Apache-2.0)\n",
+		"\"" + modelled[:strings.LastIndex(modelled, " ")] + "\"",
+		"Copyright © 2017-2025 WireGuard LLC",
+		"Copyright © 2016 Southern Storm Software",
+		"are not included in the apps",
+		"changed",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("what is outside the library has to say %q", want)
+		}
+	}
+}
+
 func TestLicenceOf(t *testing.T) {
 	for want, text := range map[string]string{
 		"GPL":     "GNU LESSER GENERAL PUBLIC\n   LICENSE Version 3",

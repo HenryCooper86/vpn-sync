@@ -483,5 +483,5 @@ carries WireGuard's signed driver library `wireguard.dll`, unchanged, under
 [the licences of what is built into that part](wintunnel/vpn-sync-tunnel-LICENSES.txt).
 What would connect a Mac or iPhone, switched off and never run, is built on
 [WireGuardKit](https://github.com/WireGuard/wireguard-apple) (MIT; [the licences](apple/WireGuardKit/VPNSyncTunnel-LICENSES.txt)).
-The Android apps' VPN library contains the parts listed in [`androidtunnel/LICENSES.txt`](androidtunnel/LICENSES.txt), shown in the app under Settings → Licences.
+The Android apps' VPN connection contains the parts listed in [`androidtunnel/LICENSES.txt`](androidtunnel/LICENSES.txt), shown in the app under Settings → Licences.
 VPN Sync itself is under the [MIT licence](LICENSE); the software it installs keeps its own.

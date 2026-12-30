@@ -13,7 +13,10 @@ internal data class TunSpec(
     data class Net(val address: InetAddress, val prefix: Int)
 
     companion object {
-        /** As WireGuard's app has it. */
+        /**
+         * As WireGuard's app has it: from GoBackend.java of WireGuard for Android, written anew in Kotlin and changed.
+         * Copyright © 2017-2025 WireGuard LLC. All Rights Reserved. SPDX-License-Identifier: Apache-2.0
+         */
         fun of(c: Config): TunSpec {
             val own = c.`interface`
             val routes = c.peers.flatMap { p -> p.allowedIps.map { Net(it.address, it.mask) } }
