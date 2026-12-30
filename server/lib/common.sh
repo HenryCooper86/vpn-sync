@@ -501,6 +501,9 @@ DDNS_STATE=${DDNS_STATE:-/var/lib/vpn-sync/ddns.state}
 DDNS_NAMES=${DDNS_NAMES:-/var/lib/vpn-sync/ddns-names}
 HOST_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$'
 ddns_name() { local n; n=$(awk -F= '$1=="name" {print $2; exit}' "$DDNS_CONF" 2>/dev/null || true); [[ ! "$n" =~ $HOST_RE ]] || echo "$n"; }
+# ddns_own: the name is one of its owner's own (vpn-ddns set own): nothing here moves it, they keep it pointed at
+# this server where they keep their DNS, and this server only says when it leads elsewhere
+ddns_own() { [[ -n "$(ddns_name)" && "$(awk -F= '$1=="provider" {print $2; exit}' "$DDNS_CONF" 2>/dev/null || true)" == own ]]; }
 # profile_host [IP]: what goes into profiles and links as this server's address: the dynamic DNS name
 # when that's on, else the IP (the one given, or the public IPv4). Every tool that writes one asks this.
 profile_host() {

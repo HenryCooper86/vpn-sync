@@ -5,12 +5,18 @@
 #   vpn-ddns set duckdns NAME < TOKEN       NAME or NAME.duckdns.org, and the account's token
 #   vpn-ddns set cloudflare HOST < TOKEN    a host name in a zone on Cloudflare, and an API token that may edit
 #                                           that zone's DNS (Zone > DNS > Edit)
+#   vpn-ddns set own HOST                   a name of your own that you keep pointed at this server yourself, at
+#                                           any DNS provider (best with a static IP). No token: nothing here moves
+#                                           it. It has to lead here already; later this server only says when it
+#                                           leads elsewhere
 #   vpn-ddns update [--ip IP]               the name to the IP when that moved, and once a day (vpn-endpoint-sync
-#                                           runs it, at boot and every 15 minutes)
+#                                           runs it, at boot and every 15 minutes). A name of your own is only
+#                                           looked up: exit 1 while it doesn't lead to the IP
 #   vpn-ddns off                            profiles and links get the IP again; the token goes, the name is left
 #                                           where it points
 #   vpn-ddns ipv6                           the name's IPv6 record as vpn-ipv6 says: its address when IPv6 is on
-#                                           (made or moved), none when it's off (taken away). vpn-ipv6 runs it
+#                                           (made or moved), none when it's off (taken away). vpn-ipv6 runs it.
+#                                           For a name of your own it says what to change yourself
 # Exit codes: 0 ok, 64 usage, 65 refused (name or token), 69 no answer, 70 the name doesn't lead here (yet),
 # 75 busy, 1 something else. Nothing has changed when it fails.
 #
@@ -18,6 +24,7 @@
 # public one. Only then do profiles, links, setup pages and subscriptions get it: all of them or none (a copy
 # is kept, and put back when anything fails). Devices keep working with the profiles they have until the IP
 # changes; they need the new ones once. The token is read from stdin, and is in no argument, log or output.
+# set own skips the first step: the name is its owner's to point here, and stdin isn't read.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "${VPN_SYNC_LIB:-/usr/local/lib/vpn-sync}/common.sh"
@@ -120,6 +127,11 @@ cf_push() { # cf_push A|AAAA ADDRESS: the name's record of that type to ADDRESS 
 	rid=$(cf_read <<< "$out") || { rc=$?; echo "$rid"; return $rc; }
 }
 
+# ---- a name of its owner's own: nothing is asked of a provider
+own_here() { has_line "$2" "$(leads "$1")" || has_line "$2" "$(public_leads "$1")"; }      # own_here NAME IP
+own_why() { local l; l=$(leads "$1" | paste -sd, -); echo "it leads to ${l:-nothing}, not to this server's IP $2"; }
+OWN_HOW="change its record where you keep your DNS"
+
 # ---- where the name leads
 leads() { getent ahostsv4 "$1" 2>/dev/null | awk '{print $1}' | sort -u || true; }
 public_leads() { # what public resolvers say, asked directly (DNS over HTTPS)
@@ -220,29 +232,36 @@ set)
 	provider="$2" zone=""
 	case "$provider" in
 		duckdns) name=${3,,}; name=${name%.duckdns.org}; [[ "$name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "not a DuckDNS name: $3" 64; name+=.duckdns.org ;;
-		cloudflare) name=${3,,}; name=${name%.}; [[ "$name" =~ $HOST_RE ]] || die "not a host name: $3" 64 ;;
+		cloudflare|own) name=${3,,}; name=${name%.}; [[ "$name" =~ $HOST_RE ]] || die "not a host name: $3" 64 ;;
 		*) usage ;;
 	esac
-	token=$(head -c 1000 | tr -d '[:space:]')
-	[[ "$token" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || die "the token goes on stdin (letters, digits, - and _)" 64
+	token=""
+	if [[ "$provider" != own ]]; then
+		token=$(head -c 1000 | tr -d '[:space:]')
+		[[ "$token" =~ ^[A-Za-z0-9_-]{20,200}$ ]] || die "the token goes on stdin (letters, digits, - and _)" 64
+	fi
 	exec 8> "$LOCK"; flock -n 8 || die "dynamic DNS is being changed already" 75
 	ip=$(detect_ip); [[ "$ip" =~ $ipv4_re ]] || die "couldn't tell this server's public IPv4; nothing was changed" 69
 	# first the provider, then the name has to lead here: nothing on this server changes before both
 	rc=0
-	if [[ "$provider" == cloudflare ]]; then zone=$(cf_zone) || rc=$?; [[ $rc -eq 0 ]] || die "$zone; nothing was changed" "$rc"; fi
-	why=$(push "$ip") || rc=$?
-	[[ $rc -eq 0 ]] || die "$why; nothing was changed" "$rc"
-	echo "$(title) points $name at $ip"
-	# with IPv6 on (vpn-ipv6), its address too
 	ip6=$(want6)
-	if [[ -n "$ip6" ]]; then
-		why=$(push6 "$ip" "$ip6") || rc=$?
-		[[ $rc -eq 0 ]] || die "$why (the IPv6 record); nothing was changed" "$rc"
-		echo "$(title) points $name at $ip6 too (IPv6)"
+	if [[ "$provider" != own ]]; then
+		if [[ "$provider" == cloudflare ]]; then zone=$(cf_zone) || rc=$?; [[ $rc -eq 0 ]] || die "$zone; nothing was changed" "$rc"; fi
+		why=$(push "$ip") || rc=$?
+		[[ $rc -eq 0 ]] || die "$why; nothing was changed" "$rc"
+		echo "$(title) points $name at $ip"
+		# with IPv6 on (vpn-ipv6), its address too
+		if [[ -n "$ip6" ]]; then
+			why=$(push6 "$ip" "$ip6") || rc=$?
+			[[ $rc -eq 0 ]] || die "$why (the IPv6 record); nothing was changed" "$rc"
+			echo "$(title) points $name at $ip6 too (IPv6)"
+		fi
 	fi
 	if ! wait_here "$name" "$ip"; then
 		l=$(leads "$name" | paste -sd, -) p=$(public_leads "$name" | paste -sd, -)
-		die "$name doesn't lead to $ip yet (this server's resolver says ${l:-nothing}, public ones ${p:-nothing}); nothing was changed: try again in a few minutes" 70
+		how="try again in a few minutes"
+		[[ "$provider" != own ]] || how="give it an A record for $ip where you keep your DNS, and try again"
+		die "$name doesn't lead to $ip yet (this server's resolver says ${l:-nothing}, public ones ${p:-nothing}); nothing was changed: $how" 70
 	fi
 	echo "$name leads here"
 	# drop ddns lock before taking vpn-sync.lock, then re-take ddns lock (order: vpn-sync.lock -> vpn-ddns.lock)
@@ -254,6 +273,11 @@ set)
 	logger -t vpn-sync "dynamic DNS on: profiles and links use $name" 2>/dev/null || true
 	echo "dynamic DNS is on: profiles and links use $name"
 	echo "devices keep working with the profiles they have until the IP changes: each needs its new profile once"
+	if [[ "$provider" == own ]]; then
+		echo "$name is yours to keep pointed at this server: nothing here moves it. When the IP changes, $OWN_HOW (an IP that is static never changes)"
+		[[ -z "$ip6" ]] || has_line "$ip6" "$(getent ahostsv6 "$name" 2>/dev/null | awk '{print tolower($1)}' | sort -u)" \
+			|| echo "IPv6 is on: give $name an AAAA record for $ip6 too; until then devices reach it over IPv4"
+	fi
 	after "$ip"
 	exec 8>&-
 	drop_lock ;;
@@ -268,6 +292,24 @@ update)
 	[[ "$ip" =~ $ipv4_re ]] || exit 0
 	last=$(state_get ip) at=$(state_get at) err=$(state_get error) since=$(state_get since) last6=$(state_get ip6) ip6=$(want6)
 	[[ "$at" =~ ^[0-9]+$ ]] || at=0
+	if [[ "$provider" == own ]]; then
+		# only looked up: said once when it stops leading here (the alerts tell its owner), and when it does again
+		if own_here "$name" "$ip"; then
+			if [[ "$last" != "$ip" || -n "$err" ]]; then
+				state_put "$ip" "$(date +%s)" "" "" "$ip6"
+				echo "dynamic DNS: $name leads to $ip"
+				logger -t vpn-sync "dynamic DNS: $name leads to $ip" 2>/dev/null || true
+			fi
+			exit 0
+		fi
+		why=$(own_why "$name" "$ip")
+		if [[ "$err" != "$why" ]]; then
+			state_put "$last" "$at" "$why" "${since:-$(date +%s)}"
+			logger -t vpn-sync -p user.err "dynamic DNS: $name is a name of your own, and $why: $OWN_HOW" 2>/dev/null || true
+		fi
+		echo "! dynamic DNS: $name is a name of your own, and $why: $OWN_HOW" >&2
+		exit 1
+	fi
 	# (also when the name leads elsewhere: someone changed it)
 	if [[ "$last" == "$ip" && "$last6" == "$ip6" && -z "$err" ]] && (( $(date +%s) - at < 86400 )) && has_line "$ip" "$(leads "$name")"; then exit 0; fi
 	rc=0; why=$(push "$ip") || rc=$?
@@ -315,6 +357,12 @@ ipv6)
 	[[ "$ip" =~ $ipv4_re ]] || ip=$(detect_ip)
 	[[ "$ip" =~ $ipv4_re ]] || die "couldn't tell this server's public IPv4" 69
 	ip6=$(want6) rc=0
+	if [[ "$provider" == own ]]; then
+		state_put "$(state_get ip)" "$(state_get at)" "$(state_get error)" "$(state_get since)" "$ip6"
+		if [[ -n "$ip6" ]]; then echo "$name is a name of your own: give it an AAAA record for $ip6 where you keep your DNS; until then devices reach it over IPv4"
+		else echo "$name is a name of your own: take its AAAA record away where you keep your DNS; a device that tries IPv6 first can't connect until then"; fi
+		exit 0
+	fi
 	why=$(push6 "$ip" "$ip6") || rc=$?
 	[[ $rc -eq 0 ]] || die "$why" "$rc"
 	state_put "$(state_get ip)" "$(state_get at)" "$(state_get error)" "$(state_get since)" "$ip6"
