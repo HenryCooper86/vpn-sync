@@ -19,7 +19,7 @@ target_include_directories(vpnsync-openvpn SYSTEM PRIVATE ${SOURCES}/openvpn3/cl
 # the first one would end the app. Go's runtime, which is in the same process, is content with either.
 target_compile_definitions(vpnsync-openvpn PRIVATE USE_OPENSSL USE_ASIO ASIO_STANDALONE DISABLE_XKEY_PROVIDER
 	OPENVPN_OVPNCLI_SINGLE_THREAD OPENVPN_CORE_API_VISIBILITY_HIDDEN $<$<BOOL:${OVPN_LOG}>:OVPN_LOG>)
-# Small before fast: OpenSSL does the work that counts, and is built with -O2.
+# Small, for it's no slower that way as far as could be measured (README.md). OpenSSL is built with -O2.
 set(SMALL -Oz -flto CACHE STRING "how it's made small")
 target_compile_options(vpnsync-openvpn PRIVATE ${SMALL} -g0 -fexceptions -frtti -fvisibility=hidden -fvisibility-inlines-hidden
 	-ffunction-sections -fdata-sections -fstack-protector-strong

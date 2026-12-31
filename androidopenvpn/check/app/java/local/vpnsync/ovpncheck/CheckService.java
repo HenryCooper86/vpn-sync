@@ -54,7 +54,7 @@ public final class CheckService extends VpnService {
             case "get": { String got = soon(web, ms); check(got.startsWith("200") != i.getBooleanExtra("dead", false), "get: " + got); break; }
             case "told": say("ok told: " + now.told()); break;
             case "wait": check(now.await(i.getIntExtra("for", 1), ms), "wait: " + now.told()); break;
-            case "reconnect": reconnect(ms); break;
+            case "reconnect": reconnect(ms, i.getBooleanExtra("dead", false)); break;
             case "loop": loop(profile, web, n); break;
             case "busy": busy(profile, n); break;
             case "ends": ends(profile, i.getIntExtra("code", 0), ms); break;
@@ -70,12 +70,13 @@ public final class CheckService extends VpnService {
         }
     }
 
-    void reconnect(int ms) throws Exception {
+    /** dead: there's no network, so nothing may come of it. */
+    void reconnect(int ms, boolean dead) throws Exception {
         now.forget();
         long t = SystemClock.elapsedRealtime();
         int code = OpenVpnNative.reconnect(now.handle);
-        boolean up = now.await(2, ms) && now.await(1, ms);
-        check(code == 0 && up, "reconnect in " + (SystemClock.elapsedRealtime() - t) + " ms: " + now.told());
+        boolean up = now.await(1, ms); // (only said after a "reconnecting", which may have come before this: TCP notices by itself)
+        check(code == 0 && up != dead && now.times(-1) == 0, "reconnect in " + (SystemClock.elapsedRealtime() - t) + " ms: " + now.told());
     }
 
     /** Up, something fetched, down; and as many files and threads as before. */

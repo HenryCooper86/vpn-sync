@@ -10,7 +10,7 @@ if [ "${1:-}" = --stamp ]; then echo "$stamp"; exit; fi
 work=${1:-$here/build}
 mkdir -p "$work/dl"; work=$(cd "$work" && pwd)
 
-# (LICENSES.txt names these too, and check/library.sh compares)
+# (LICENSES.txt names these too, and check/notices.py compares)
 OPENVPN3=268396ca6762d0fbc29f3a5fa619765c3a664fa1          # release/3.11.9
 OPENSSL=3.5.10
 ASIO=asio-1-24-0          # (what openvpn3's deps/lib-versions names, with the same SHA-256)

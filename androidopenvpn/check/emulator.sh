@@ -5,6 +5,7 @@
 # runs check/answer.py for 10.8.0.1 and 10.9.0.1. PART is one or more of the parts at the end; without, all of them but these:
 #   network        turns the emulator's Wi-Fi and mobile data off and on
 #   ipv6           IPV6_TO is an address beyond the VPN with something listening on port 8001, such as fec0::2 for this computer's ::1
+#   speed          how long it takes to fetch 100 MB; directives: what becomes of a profile with one directive more
 #   both           the Go library in the same process: TUNNEL_SO, WG_SETTINGS (a file) and WG_WEB (ADDRESS:PORT) say with what
 # Needs JAVA_HOME, Android's SDK, python3 and openssl. It never touches another device than an emulator, takes its app off
 # again at the end, and never shows anything of a profile.
@@ -80,15 +81,19 @@ again() { # reconnect() with everything as it was
 	with tcp 30 up; act 30 reconnect; act 30 get --es web $tcp:8000; act 10 down
 }
 network() { # the way there goes, and another one comes
-	local k a
+	local k a gone ms
 	for k in udp tcp; do
-		a=$udp; [ $k = udp ] || a=$tcp
+		# (over UDP nobody notices that the way there is gone; a TCP connection is ended by Android, and the core tries again after 5 s)
+		if [ $k = udp ]; then a=$udp gone=true ms=4000; else a=$tcp gone=false ms=12000; fi
 		adb shell svc wifi enable; adb shell svc data enable; sleep 8
 		with $k 30 up; act 20 get --es web $a:8000
 		for _ in 1 2 3; do
-			adb shell svc wifi disable; sleep 4; act 40 reconnect; act 20 get --es web $a:8000
+			adb shell svc wifi disable; sleep 4; act 20 get --es web $a:8000 --ez dead $gone --ei ms $ms; act 40 reconnect; act 20 get --es web $a:8000
 			adb shell svc wifi enable; sleep 10; act 40 reconnect; act 20 get --es web $a:8000
 		done
+		# nowhere to go for a while: it tries by itself, and reconnect() when there's a network again is quicker than its next try
+		adb shell svc wifi disable; adb shell svc data disable; sleep 3; act 20 reconnect --ei ms 5000 --ez dead true; sleep 10
+		adb shell svc wifi enable; adb shell svc data enable; sleep 10; act 40 reconnect; act 20 get --es web $a:8000
 		act 10 down
 	done
 }
@@ -101,9 +106,10 @@ directives() { # (ONLY: those that begin so) one directive more each: how it goe
 ipv6() { with udp 60 ipv6 --es to "$IPV6_TO"; } # a server without IPv6: none of it may go past the VPN
 both() { with udp 300 both --es web $udp:8000 --es settings wg.settings --es web2 "$WG_WEB" --ei n "${N:-10}"; }
 
+speed() { with udp 200 speed --es web $udp:8000; with tcp 200 speed --es web $tcp:8000; } # 100 MB, five times; and the processor's time
 [ $# -gt 0 ] || set -- rounds stopping again ends busy
 for part in "$@"; do
-	case "$part" in rounds|stopping|again|ends|busy|network|directives|ipv6|both) echo "== $part"; $part ;; *) echo "no part $part" >&2; exit 64 ;; esac
+	case "$part" in rounds|stopping|again|ends|busy|network|directives|ipv6|both|speed) echo "== $part"; $part ;; *) echo "no part $part" >&2; exit 64 ;; esac
 done
 echo "== $said as they should be, $bad not"
 [ "$bad" = 0 ]

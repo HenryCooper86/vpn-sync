@@ -3,9 +3,9 @@
 #   androidopenvpn/build.sh                 for all three: out/jniLibs/arm64-v8a, out/jniLibs/armeabi-v7a, out/jniLibs/x86_64
 #   androidopenvpn/build.sh ABI...          only for these
 #   androidopenvpn/build.sh --work FOLDER   (first) downloads, unpacks and builds in FOLDER, not in androidopenvpn/build
-#   androidopenvpn/build.sh --stamp         builds nothing: says what out/stamps/ABI has when it was made from what is here now
 #   androidopenvpn/build.sh --log           (after that) for trying it only: the core's messages, which quote the profile, go to
 #                                           logcat. It goes to FOLDER/log/ABI, never to where the apps take it from
+#   androidopenvpn/build.sh --stamp         builds nothing: says what out/stamps/ABI has when it was made from what is here now
 # out/stamps/ABI says what each was made from. Needs curl, perl and make, and of Android's SDK the versions below:
 #   sdkmanager "ndk;29.0.14206865" "cmake;3.31.5"
 set -euo pipefail
@@ -18,8 +18,8 @@ work=$here/build log=OFF
 
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
 # What a library is made from, as one number: CMakeLists.txt, build.sh, fetch.sh (which names the versions of the rest) and
-# what is in jni/ and patches/. Whoever checks it works it out the same way: the files by their paths in byte order, a line "SHA-256, two
-# spaces, path" each, and the SHA-256 of that.
+# what is in jni/ and patches/. Whoever checks it works it out the same way: the files by their paths in byte order, a line
+# "SHA-256, two spaces, path" each, and the SHA-256 of that.
 stamp=$(cd "$here" && find CMakeLists.txt build.sh fetch.sh jni patches -type f ! -name '.*' -print | LC_ALL=C sort |
 	while IFS= read -r f; do echo "$(sha < "$f")  $f"; done | sha)
 
