@@ -1,7 +1,8 @@
 # libvpnsync-tunnel.so
 
 Connects the Android apps' device, phone or TV, to the person's own server. One library with every VPN type in it that is
-written in Go: WireGuard's own code (`golang.zx2c4.com/wireguard`, MIT) and AmneziaWG's (`github.com/amnezia-vpn/amneziawg-go/v3`, MIT).
+written in Go: WireGuard's own code (`golang.zx2c4.com/wireguard`, MIT), AmneziaWG's (`github.com/amnezia-vpn/amneziawg-go/v3`, MIT),
+and of Xray (`github.com/xtls/xray-core`, MPL-2.0) what Reality, Hysteria2 and Shadowsocks need.
 It's one because two libraries written in Go can't be in one Android process: each keeps its own state in the same place of a
 thread. So `libwg-go.so`, which comes with WireGuard's library for Android, mustn't be in the apps beside it.
 
@@ -22,6 +23,34 @@ library is: `TestNotices` fails when a module or Go is another one than it says,
 `core/tun_linux_test.go` says how to try it with a real tun, in a container.
 
 Nothing is logged, and no text comes back, only codes: the libraries' own messages quote the settings, with the keys in them.
+
+## What of Xray is in it
+
+Xray 26.12.22. Its releases are tagged in a way that Go's modules don't take, so `go.mod` has that tag's commit. Its own `core`
+package brings every protocol, transport and app it has, so it isn't used (only the tests do, as the server): `core/xray_instance.go`
+puts together what is needed, and nothing else gets into the library. That is:
+
+| | |
+|---|---|
+| `core/runtime`, `core/configpb` | what holds the parts together |
+| `app/dispatcher`, `app/router`, `app/proxyman`, `app/policy` | from the tun to the server; the router is empty, so there is one way |
+| `app/stats` | only its kind of counter, which the tun counts with: there are two of our own |
+| `proxy/tun` | TCP and UDP out of the tun's packets (with gVisor's network stack) |
+| `proxy/vless/outbound`, `transport/internet/raw`, `transport/internet/reality` | Reality |
+| `proxy/hysteria`, `transport/internet/hysteria`, `transport/internet/tls`, and two of `finalmask` | Hysteria2, its disguise and its port hopping |
+| `proxy/shadowsocks_2022` | Shadowsocks 2022 |
+| `transport/internet`, `app/dns/types` | where sockets are opened, to have each protected, and where names are looked up, to have none looked up |
+| `common/…` | what these are written with |
+
+These bring more of Xray along (its log, its own name server, its reader for geo files), which is never started.
+
+Xray, and two modules it uses, are under the Mozilla Public License 2.0, the one exception to MIT, BSD and Apache here. It wants the
+source of those files to be had, so `LICENSES.txt` says where each version's is. They are used as they are: who changes one has to
+publish the change. Nothing under the GPL, the LGPL or the AGPL may be in the library. Xray's Reality code asks for one that is,
+`github.com/juju/ratelimit`, for a server's side that is never used here: `ratelimit/` is a small one of our own in its place.
+
+A newer Xray: change `go.mod`, run `go mod tidy` and the tests. `TestNotices` says what `LICENSES.txt` lacks; `TestEveryDialIsProtected`,
+`TestEveryHopIsProtected` and `TestSilentServerNeverAnswers` are the ones to believe about the rest.
 
 ## Against a real server, without a phone
 
