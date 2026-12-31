@@ -406,6 +406,11 @@ flowchart LR
     m --> ios["iPhone: built from source in Xcode"]
 ```
 
+**Code scanning** (`.github/workflows/codeql.yml`) is GitHub's CodeQL over the workflows, C, Go, Kotlin, Python,
+Ruby and Swift, on every pull request, every push to `main` and once a week; what it finds is under **Security** on
+GitHub. Kotlin and Swift are compiled there with this project's own steps, so GitHub's "default setup" for code
+scanning stays off. Swift needs a Mac, so a pull request has it scanned only when it changes Swift.
+
 **Tests** (`.github/workflows/tests.yml`) run on every pull request and push to `main`. `main` takes pull requests
 only, and only with the `server`, `mac` and `mac-controls` checks passing. Every Monday `server`, `multiplatform`
 and `real` run again on their own:

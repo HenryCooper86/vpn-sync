@@ -1,0 +1,118 @@
+# GitHub's code scanning (CodeQL) over every language here; what it finds is under Security → Code scanning.
+# In a file of its own, not GitHub's "default setup": that one can't build the Kotlin apps (it packages them, which
+# wants the VPN library built first) and doesn't know how the Mac app is compiled. Here Kotlin and Swift are only
+# compiled, which is all the scan needs. With this file in place the default setup has to stay off, or GitHub
+# refuses what this one sends.
+name: CodeQL
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "41 5 * * 3"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: actions, build: none }
+          - { language: c-cpp, build: none }
+          - { language: go, build: autobuild }
+          - { language: python, build: none }
+          - { language: ruby, build: none }
+          - { language: java-kotlin, build: manual }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.language == 'java-kotlin'
+      - name: Android SDK platform
+        if: matrix.language == 'java-kotlin'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build }}
+      # (compiled only: nothing is packaged, so the VPN library isn't asked for. Not from Gradle's cache, and in Gradle's
+      # own process: the scan reads the code as the compiler is given it)
+      - name: The Kotlin apps, compiled
+        if: matrix.language == 'java-kotlin'
+        working-directory: multiplatform
+        run: ../.github/gradle.sh --no-daemon --no-build-cache -Pkotlin.compiler.execution.strategy=in-process :shared:compileKotlinDesktop :shared:compileAndroidMain :androidApp:compileDebugKotlin :tvApp:compileDebugKotlin :desktopApp:compileKotlin
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  # Swift needs a Mac, and the tests take all the Macs a pull request gets at once. So for pull requests only when
+  # they change Swift or this file; always on main and every week.
+  swift-changed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      yes: ${{ steps.look.outputs.yes }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: look
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if grep -E '\.swift$|^ios/|^\.github/workflows/codeql\.yml$' <<< "$changed"; then echo "yes=true" >> "$GITHUB_OUTPUT"; fi
+
+  swift:
+    name: Analyze (swift)
+    needs: swift-changed
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.swift-changed.outputs.yes == 'true') }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      # (one kind of simulator, and each module compiled in one go: the scan reads a module once for every time the
+      # compiler is started on it, which is once a file otherwise. The Mac app took 34 minutes that way)
+      IPHONE: -project ios/VPNSyncPhone.xcodeproj -scheme VPNSyncPhone -sdk iphonesimulator -destination generic/platform=iOS\ Simulator ARCHS=arm64 SWIFT_COMPILATION_MODE=wholemodule CODE_SIGNING_ALLOWED=NO
+    steps:
+      - uses: actions/checkout@v4
+      - name: The newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"; xcodebuild -version
+      # (before the scan watches: the packages the iPhone app is built on are others' code, and most of the compiling)
+      - name: The iPhone app with its packages, built before the scan watches
+        run: |
+          set -o pipefail
+          eval "xcodebuild $IPHONE -derivedDataPath \"\$RUNNER_TEMP/dd\" build" | grep -E 'error:|BUILD'
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: manual
+      # (as app/build.sh compiles it, for one kind of Mac and without making it fast; nothing is installed)
+      - name: The Mac app, compiled
+        run: |
+          cd app && SRC=(); for f in *.swift; do [ "$f" = make-icon.swift ] || SRC+=("$f"); done
+          xcrun swiftc -swift-version 5 -Onone -wmo -parse-as-library -target arm64-apple-macos14.0 -o "$RUNNER_TEMP/VPNSync" "${SRC[@]}" ../shared/*.swift
+      # (without what the app's own code was compiled to, so that it's compiled again, and the packages aren't)
+      - name: The iPhone app's own code, compiled again
+        run: |
+          set -o pipefail
+          rm -rf "$RUNNER_TEMP/dd/Build/Intermediates.noindex/VPNSyncPhone.build"
+          eval "xcodebuild $IPHONE -derivedDataPath \"\$RUNNER_TEMP/dd\" build" | grep -E 'error:|BUILD'
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:swift"

@@ -294,6 +294,9 @@ def header(r):
 
 # ---- what the owner tells everyone (vpn-sub notice): BASE/notice.json, written by root, read when a page is served
 NOTICE_MAX = 500
+# What a notice's text mustn't have, each a first and a last character: the control characters but the line end, the
+# ones that turn the direction of writing around, and the mark for bytes that weren't text.
+NOT_TEXT = ((0x00, 0x09), (0x0b, 0x1f), (0x7f, 0x9f), (0x202a, 0x202e), (0x2066, 0x2069), (0xfffd, 0xfffd))
 WEB = re.compile(r"https://[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~/?#@!$&()*+,;=%:-]{0,300})?")
 MAIL = re.compile(r"[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}")
 
@@ -320,7 +323,7 @@ def tell(path, what, *a):
     if what == "set" and len(a) <= 1:
         text = "\n".join(line.strip() for line in sys.stdin.buffer.read(8192).decode("utf-8", "replace").replace("\t", " ").splitlines()).strip()
         days = a[0] if a else "0"
-        if not text or len(text) > NOTICE_MAX or re.search("[\0-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufffd]", text):
+        if not text or len(text) > NOTICE_MAX or any(a <= ord(c) <= b for c in text for a, b in NOT_TEXT):
             print("a notice is 1 to %d characters of text" % NOTICE_MAX, file=sys.stderr)
             return 64
         if not re.fullmatch("[0-9]{1,3}", days) or int(days) > 365:

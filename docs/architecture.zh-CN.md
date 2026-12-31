@@ -259,6 +259,8 @@ flowchart LR
     m --> ios["iPhone：在 Xcode 中从源码构建"]
 ```
 
+**代码扫描**（`.github/workflows/codeql.yml`）是 GitHub 的 CodeQL，检查工作流、C、Go、Kotlin、Python、Ruby 和 Swift：每个拉取请求、每次推送到 `main`，以及每周一次；结果在 GitHub 的 **Security** 页面。Kotlin 和 Swift 在那里用本项目自己的步骤编译，所以 GitHub 代码扫描的“默认设置”保持关闭。Swift 需要 Mac，因此拉取请求只有在改动 Swift 时才扫描它。
+
 **测试**（`.github/workflows/tests.yml`）在每个拉取请求和每次推送到 `main` 时运行。`main` 只接受拉取请求，并且要求 `server`、`mac` 和 `mac-controls` 检查通过。每周一 `server`、`multiplatform` 和 `real` 会单独再运行一次：
 
 | 任务 | 运行于 | 检查什么 |
