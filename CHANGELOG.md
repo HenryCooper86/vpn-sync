@@ -30,13 +30,21 @@
   starts work as with the other types. When a connection ends for good the app says why: the server's certificate isn't
   the profile's, the server no longer takes this device's profile, the server's OpenVPN is set up in a way VPN Sync
   can't use, or the server ended the connection. If it was connected before, still nothing gets out: the app says
-  **No Answer** with the reason, and there is no internet until it's connected again or you press **Disconnect**.
-  Pressing **Connect** there opens nothing on the way, also when the server's name isn't found. **Get Its Profile Again**
-  has to turn the VPN off to fetch the profile, and says so before it does. As the phone goes over from UDP to TCP while
+  **No Answer** with the reason, and there is no internet. What ends that: a connection that works, **Disconnect**,
+  **Get Its Profile Again** or new keys (the app asks first), removing the server or this device from it, a Wi-Fi you trust when
+  that setting is on, or another VPN app. Pressing **Connect** there opens nothing on the way, also when the server's name isn't found.
+  **Get Its Profile Again** has to turn the VPN off to fetch the profile, and says so before it does; if the new one never
+  connects, the VPN ends up off. As the phone goes over from UDP to TCP while
   connected, or is connected again after that, something can get out for a few milliseconds, about a tenth of a second
   when the choice of apps is another one; Android's own block closes that too. An app from the choice of apps that is
   uninstalled meanwhile ends no connection. Only a profile as VPN Sync's server writes it is taken. One with other
   lines, added by hand or written by another server, can't be used.
+- **After Android ended the app while it was connected**, or restarted with **Connect when this phone starts** on, nothing gets
+  out from the moment the app is back until it's connected or you disconnect, with every type. Android starts the app again
+  between half a second and two seconds later when tried; until then everything is outside. A device whose clock is behind
+  after a restart first gets the time, outside the VPN.
+- **Disconnect works at once while the server's name is looked up**, with every type, and nothing connects afterwards. It
+  could take half a minute with a name server that doesn't answer.
 - **The apps read the server's links strictly**: only what a VPN Sync server writes is taken. A Hysteria2 link has to
   carry the server's certificate (`pinSHA256`), which links from server tools of before 5 December 2026 don't. An
   update of the server tools (**Set Up This Server…**) now writes the add-ons' links again, so such a link gets it.
@@ -74,7 +82,7 @@
   a server whose certificate became another one while connected, an app uninstalled while connected, and a TV that got the profile
   from the phone and went over from a dead UDP address to TCP. Its builds for 32-bit ARM and x86_64 were built and
   never run. OpenVPN over UDP on a TV hasn't been tried, nor a **Disconnect** that gets stuck. When Android ends the
-  app while it is connected, the VPN is gone until the app is back, about half a second when tried, unless Android's
+  app while it is connected, the VPN is gone until the app is back, between half a second and two seconds when tried, unless Android's
   own block is on.
 - **The notification on an Android phone says more.** While the phone is connected it counts the time and shows
   what has been received and sent. Pulled down, it also says how fast each is going now, which device this phone

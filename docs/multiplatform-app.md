@@ -70,8 +70,8 @@ phone's start, a quick-settings tile, and Android's Always-on VPN (`VpnSyncApp.k
 **Block connections without VPN**; the app only opens the settings and says what it finds. Android exempts the VPN
 app itself from the block, so the port checks still get out. While the tunnel is up the app's own SSH goes through
 it; **Get Its Profile Again** takes the tunnel down first, so it reaches a server that no longer answers the phone,
-with the block on too. Where nothing gets out because an OpenVPN connection ended for good, that opens everything until it's
-connected again, so the app asks before (`ThisDevice.blockLifts`).
+with the block on too. Where nothing gets out because an OpenVPN connection ended for good, or because Android ended the app while it was connected,
+that opens everything until it's connected again, and for good if the new profile never connects, so the app asks before (`ThisDevice.blockLifts`).
 
 **What runs the tunnel.** Two libraries of the app's own and one `VpnService` of its own, `TunnelService` (`shared/`,
 `androidMain/link/`), for every type. `libvpnsync-tunnel.so` ([androidtunnel/](../androidtunnel/README.md): Go) has

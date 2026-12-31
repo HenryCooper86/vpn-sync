@@ -123,14 +123,26 @@ Android puts the new tun in the place of the old one, and for a few milliseconds
 one a millisecond when tried, which only Android's own block prevents. The app keeps a second number (`dup`) of every
 tun that it hands to openvpn3. So when a connection that was up ends for good and openvpn3 closes its own, the tun stays, nobody
 reads from it and nothing gets out, until Disconnect or until another tunnel is in its place. `LinkStats.over` says that to the model, which shows
-**No Answer** with the reason; the setting `this.reached` (`tv.reached`) keeps it so when Android ends the app and
-starts it again. A first connection that fails for good is just over.
+**No Answer** with the reason. A first connection that fails for good is just over. What ends the held state: a connection that
+succeeds; Disconnect; Get Its Profile Again or new keys, after a warning; Stop Using, or removing the server or this device from it; a trusted
+Wi-Fi, when that setting is on (`Away.kt`); and another VPN app. A profile that was fetched again, and whatever connects after the
+state has ended, is a first connection.
+
+The setting `this.reached` (`tv.reached`) says that a connection was up. When Android ends the app and starts it again, or
+the device restarts and is to connect then, the empty tun goes up first, for every type (`LinkEngine.shutAgain`): before the profile is
+read and before the server's name is looked up. A profile that can't be read leaves it held, with that as the reason. One thing comes before it: on a
+device whose clock is behind the last time the server answered, the clock is waited for, up to 2 minutes and with everything outside, since Android's
+network time doesn't come in while a tun leads nowhere (tried on the emulator). Whatever leaves the app Off clears the setting.
 
 Nothing the app does from there opens it (`LinkEngine.shut`, `OneTunnel.shut`), whichever server, type or choice of apps comes next. The
-library is stopped and the tun stays. After Android ended the app, an empty one is put up before anything else. The server's
+library is stopped and the tun stays. The server's
 name can't be asked for through a tun that leads nowhere, so it's asked for on the networks under the VPN
 (`Network.getAllByName`). Android lets the app that is the VPN do that for itself, and no other app's packets get out with it. When that finds
-nothing, the addresses that the name led to last are used, for as long as the app runs (`Names` in `TunSpec.kt`). openvpn3
+nothing within 5 seconds on each network, the addresses that the name led to last are used, for as long as the app runs (`Names` in `TunSpec.kt`); without
+any, and with a name server that says nothing, the app said that the name wasn't found after 49 seconds, several tries together.
+
+A lookup can't be stopped, so it has a thread of its own that is left to itself. Disconnect, or anything else that is asked for meanwhile, calls the
+connection off (`LinkEngine.callOff`): the tun goes at once (0.05 to 0.4 seconds after the press when tried), and an answer that comes later starts nothing. openvpn3
 then begins with the tun that is there, if it takes all the apps that are to use the VPN, so Android changes over
 once, to the server's own tun. Every failure on the way leaves the tun where it is. What got out in the trial on the
 emulator, with a packet each millisecond:
@@ -141,7 +153,8 @@ emulator, with a packet each millisecond:
 | Connect that works, to OpenVPN or WireGuard | 4 to 10, as Android changes over |
 | The same with fewer apps in the VPN than before | 89; 0 when it fails |
 | With more apps in the VPN than before | 80, also when it fails: they are taken in at once |
-| The app's process killed, until Android has started it again | 1,658 |
+| The app's process killed, until Android has started it again | 1,658; between half a second and two seconds |
+| From then on, held, with a name that isn't found | 0 |
 | Get Its Profile Again, which says so first, with a server that answers in half a second | 1,028 |
 
 With other apps Android can't change its VPN over in one step, so it takes about a tenth of a second there. Only its own block closes these gaps.

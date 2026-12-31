@@ -941,17 +941,19 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
     - When the connection ends for good, the app says why: the server's certificate isn't the profile's, the server no
       longer takes this phone's profile, the server's OpenVPN is set up in a way VPN Sync can't use, or the server
       ended the connection. If the phone was connected before, still nothing gets out: the card says **No Answer** with the
-      reason, and the phone has no internet until it's connected again or you press **Disconnect**. If it never got as far
-      as connected, the VPN is off.
+      reason, and the phone has no internet. If it never got as far as connected, the VPN is off.
+    - What ends that: a connection that works; **Disconnect**, at once; **Get Its Profile Again** or **Replace Keys…**, after
+      the app has asked; **Stop Using the VPN on This Phone…**, or removing the server or this phone's device from it; a
+      Wi-Fi you trust, when **Connect away from Wi-Fi you trust** is on; and another VPN app that you connect with.
     - From there **Connect**, another server or another type opens nothing on the way, also when it doesn't work: the card
-      then says what went wrong this time, such as that the server's name wasn't found. **Get Its Profile Again** can only
-      fetch the new profile outside the VPN. The app says so and asks first; then everything on the phone uses the internet
-      outside the VPN until it's connected again, about a second with a server that answers quickly.
+      then says what went wrong this time, such as that the server's name wasn't found, which takes up to about a
+      minute when nothing answers. **Get Its Profile Again** can only fetch the new profile outside the VPN. The app
+      says so and asks first; then everything on the phone uses the internet outside the VPN until it's connected
+      again, about a second with a server that answers quickly. A profile fetched again counts as a new connection:
+      if it never connects, the VPN ends up off, and everything stays outside.
     - When the phone goes over from UDP to TCP while connected, or is connected again after a connection ended for good,
       Android puts one tunnel in the place of another, and for a few thousandths of a second something can get out. With
-      another choice of apps it's about a tenth of a second. If Android ends the app itself, everything is outside until
-      Android has started it again, 1 to 2 seconds when tried; from then on nothing gets out again. **Block the internet
-      without the VPN** (below) closes all of these.
+      another choice of apps it's about a tenth of a second. **Block the internet without the VPN** (below) closes these.
     - Only a profile as VPN Sync's server writes it is taken: the server's addresses and ports, a few fixed settings,
       and the certificates and keys. One with anything else in it, such as a line added by hand, a script, a proxy or
       a route, can't be used, and neither can one that another server wrote differently. Use OpenVPN Connect for those.
@@ -967,14 +969,22 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
   the app is closed. **No Answer** means the server has gone quiet: what goes into the VPN stays there, so those
   apps have no internet until it answers or you disconnect. **Get Its Profile Again** helps when its keys were
   replaced.
-- **Connect when this phone starts:** it comes back after a restart, if it was connected.
+- **If Android ends the app itself** while it's connected, with any type, everything is outside until Android has started
+  it again, between half a second and two seconds when tried. From then on nothing gets out until it's connected again or
+  you disconnect, also when the server's name isn't found.
+- **Connect when this phone starts:** it comes back after a restart, if it was connected. What the phone sends before the
+  app has started is outside; from then on nothing gets out until it's connected or you disconnect. Only when the phone's
+  clock is behind after the restart, it first gets the time, outside the VPN and for up to two minutes, as no server lets
+  it in with a wrong one.
 - **Connect away from Wi-Fi you trust:** on mobile data and on every Wi-Fi you haven't trusted it connects, and on a
   trusted one it disconnects. Add the Wi-Fi you're on with **Trust “…”**. It acts once each time the network changes,
-  so a press of yours holds until then. Android calls a Wi-Fi's name a location: the app asks for the precise location
-  when you turn this on, uses it only to recognise your networks, and doesn't ask for it in the background. So a Wi-Fi
-  whose name it can't see counts as untrusted: that includes every network after a restart, until you open VPN Sync
-  once, and any time the phone's location switch is off. It leaves another VPN app's connection alone. A Wi-Fi is
-  known by its name alone, so don't trust a common one like "Free WiFi".
+  so a press of yours holds until then. It also disconnects there when a connection has ended for good and nothing
+  gets out; away from there again it begins anew, and if that connection ends for good before it was up, the VPN is
+  off. Android calls a Wi-Fi's name a location: the app asks for the precise location when you turn this on, uses it
+  only to recognise your networks, and doesn't ask for it in the background. So a Wi-Fi whose name it can't see
+  counts as untrusted: that includes every network after a restart, until you open VPN Sync once, and any time the
+  phone's location switch is off. It leaves another VPN app's connection alone. A Wi-Fi is known by its name alone,
+  so don't trust a common one like "Free WiFi".
 - **Apps That Use the VPN:** **All apps**, **Only these apps** or **All except these**, from the apps on your home
   screen. VPN Sync itself always uses the VPN. With nothing ticked under **Only these apps**, all apps use it. A change
   applies when you close the list, by connecting again.
