@@ -58,6 +58,7 @@ public final class CheckService extends VpnService {
             case "loop": loop(profile, web, n); break;
             case "busy": busy(profile, n); break;
             case "ends": ends(profile, i.getIntExtra("code", 0), ms); break;
+            case "what": what(profile, ms); break;
             case "early": early(profile); break;
             case "inside": inside(profile); break;
             case "throws": throwing(profile); break;
@@ -133,6 +134,17 @@ public final class CheckService extends VpnService {
         }
         check(s.stop() == 0 && s.stopMs < 1000, "ends: stopped in " + s.stopMs + " ms, " + s.told());
         check(left()[2] == 0, "ends: no tun left");
+    }
+
+    /** What comes of a profile, without a view on it. */
+    void what(byte[] profile, int ms) throws Exception {
+        Session s = new Session(profile, null);
+        if (s.handle < 0) { say("refused at once, " + s.handle); return; }
+        long to = SystemClock.elapsedRealtime() + ms;
+        while (SystemClock.elapsedRealtime() < to && s.times(1) == 0 && s.times(-1) == 0) Thread.sleep(50);
+        if (s.times(1) > 0) Thread.sleep(300);
+        say((s.times(-1) > 0 ? "over, " + s.last() : s.times(1) > 0 ? "up" : "still trying") + ": " + s.told());
+        s.stop();
     }
 
     /** stop() at each moment of a connection. */
