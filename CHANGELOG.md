@@ -32,7 +32,7 @@
   can't use, or the server ended the connection. If it was connected before, still nothing gets out: the app says
   **No Answer** with the reason, and there is no internet. What ends that: a connection that works, **Disconnect**,
   **Get Its Profile Again** or new keys (the app asks first), removing the server or this device from it, a Wi-Fi you trust when
-  that setting is on, or another VPN app. Pressing **Connect** there opens nothing on the way, also when the server's name isn't found.
+  that setting is on and Always-on VPN isn't, or another VPN app. Pressing **Connect** there opens nothing on the way, also when the server's name isn't found.
   **Get Its Profile Again** has to turn the VPN off to fetch the profile, and says so before it does; if the new one never
   connects, the VPN ends up off. As the phone goes over from UDP to TCP while
   connected, or is connected again after that, something can get out for a few milliseconds, about a tenth of a second

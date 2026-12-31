@@ -125,7 +125,7 @@ tun that it hands to openvpn3. So when a connection that was up ends for good an
 reads from it and nothing gets out, until Disconnect or until another tunnel is in its place. `LinkStats.over` says that to the model, which shows
 **No Answer** with the reason. A first connection that fails for good is just over. What ends the held state: a connection that
 succeeds; Disconnect; Get Its Profile Again or new keys, after a warning; Stop Using, or removing the server or this device from it; a trusted
-Wi-Fi, when that setting is on (`Away.kt`); and another VPN app. A profile that was fetched again, and whatever connects after the
+Wi-Fi, when that setting is on and Android's Always-on VPN isn't (`Away.kt`); and another VPN app. A profile that was fetched again, and whatever connects after the
 state has ended, is a first connection.
 
 The setting `this.reached` (`tv.reached`) says that a connection was up. When Android ends the app and starts it again, or

@@ -944,7 +944,8 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
       reason, and the phone has no internet. If it never got as far as connected, the VPN is off.
     - What ends that: a connection that works; **Disconnect**, at once; **Get Its Profile Again** or **Replace Keys…**, after
       the app has asked; **Stop Using the VPN on This Phone…**, or removing the server or this phone's device from it; a
-      Wi-Fi you trust, when **Connect away from Wi-Fi you trust** is on; and another VPN app that you connect with.
+      Wi-Fi you trust, when **Connect away from Wi-Fi you trust** is on and Android's **Always-on VPN** isn't; and another
+      VPN app that you connect with.
     - From there **Connect**, another server or another type opens nothing on the way, also when it doesn't work: the card
       then says what went wrong this time, such as that the server's name wasn't found, which takes up to about a
       minute when nothing answers. **Get Its Profile Again** can only fetch the new profile outside the VPN. The app
