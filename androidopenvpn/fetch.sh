@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Fetches what libvpnsync-openvpn.so is made from, each in one version and checked against its SHA-256:
 #   androidopenvpn/fetch.sh [FOLDER]     (default: androidopenvpn/build; build.sh runs this when it has to)
-# FOLDER/dl keeps the archives, FOLDER/src has them unpacked, with OpenVPN's own patches in asio.
+# FOLDER/dl keeps the archives, FOLDER/src has them unpacked, with OpenVPN's own patches in asio, and patches/ in openvpn3.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
+stamp=$(cat "$here/fetch.sh" "$here"/patches/*.patch | sha)          # (build.sh: whether what is there is what this makes)
+if [ "${1:-}" = --stamp ]; then echo "$stamp"; exit; fi
 work=${1:-$here/build}
 mkdir -p "$work/dl"; work=$(cd "$work" && pwd)
 
@@ -12,7 +15,6 @@ OPENVPN3=268396ca6762d0fbc29f3a5fa619765c3a664fa1          # release/3.11.9
 OPENSSL=3.5.10
 ASIO=asio-1-24-0          # (what openvpn3's deps/lib-versions names, with the same SHA-256)
 
-sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
 get() { # get FILE SHA256 URL
 	local f=$work/dl/$1 is
 	if [ ! -f "$f" ] || [ "$(sha < "$f")" != "$2" ]; then
@@ -34,6 +36,7 @@ done
 for p in "$work"/src.new/openvpn3/deps/asio/patches/*.patch; do
 	patch -s -p1 -d "$work/src.new/asio" < "$p"
 done
-sha < "$here/fetch.sh" > "$work/src.new/stamp"          # (build.sh: these are the ones that this script names)
+for p in "$here"/patches/*.patch; do patch -s -p1 -d "$work/src.new/openvpn3" < "$p"; done
+echo "$stamp" > "$work/src.new/stamp"
 rm -rf "$work/src"; mv "$work/src.new" "$work/src"
 echo "fetched: $work/src"

@@ -3,6 +3,7 @@
 #   androidopenvpn/build.sh                 for all three: out/jniLibs/arm64-v8a, out/jniLibs/armeabi-v7a, out/jniLibs/x86_64
 #   androidopenvpn/build.sh ABI...          only for these
 #   androidopenvpn/build.sh --work FOLDER   (first) downloads, unpacks and builds in FOLDER, not in androidopenvpn/build
+#   androidopenvpn/build.sh --stamp         builds nothing: says what out/stamps/ABI has when it was made from what is here now
 #   androidopenvpn/build.sh --log           (after that) for trying it only: the core's messages, which quote the profile, go to
 #                                           logcat. It goes to FOLDER/log/ABI, never to where the apps take it from
 # out/stamps/ABI says what each was made from. Needs curl, perl and make, and of Android's SDK the versions below:
@@ -14,6 +15,16 @@ CMAKE=3.31.5
 API=26          # (the apps' minSdk)
 all="arm64-v8a armeabi-v7a x86_64"
 work=$here/build log=OFF
+
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
+# What a library is made from, as one number: CMakeLists.txt, build.sh, fetch.sh (which names the versions of the rest) and
+# what is in jni/ and patches/. Whoever checks it works it out the same way: the files by their paths in byte order, a line "SHA-256, two
+# spaces, path" each, and the SHA-256 of that.
+stamp=$(cd "$here" && find CMakeLists.txt build.sh fetch.sh jni patches -type f ! -name '.*' -print | LC_ALL=C sort |
+	while IFS= read -r f; do echo "$(sha < "$f")  $f"; done | sha)
+
+if [ "${1:-}" = --stamp ]; then echo "$stamp"; exit; fi
+
 if [ "${1:-}" = --work ]; then
 	[ -n "${2:-}" ] || { echo "--work needs a folder" >&2; exit 64; }
 	mkdir -p "$2"; work=$(cd "$2" && pwd); shift 2
@@ -42,19 +53,12 @@ for d in "$ndk"/toolchains/llvm/prebuilt/*/bin; do [ ! -x "$d/clang" ] || bin=$d
 [ -n "$bin" ] || { echo "the NDK in $ndk has no compiler for this computer" >&2; exit 1; }
 jobs=$(getconf _NPROCESSORS_ONLN)
 
-sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
-[ "$(cat "$work/src/stamp" 2>/dev/null)" = "$(sha < "$here/fetch.sh")" ] || "$here/fetch.sh" "$work"
+[ "$(cat "$work/src/stamp" 2>/dev/null)" = "$("$here/fetch.sh" --stamp)" ] || "$here/fetch.sh" "$work"
 
 # Nothing of the time or of this computer's folders goes in: OpenSSL writes down when it was built and its flags, and
 # takes __FILE__ as it was called. So: a fixed time, relative paths, and no flag with a folder in it.
 export SOURCE_DATE_EPOCH=1700000000 LC_ALL=C TZ=UTC
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CC CXX AR RANLIB
-
-# What a library is made from, as one number: CMakeLists.txt, build.sh, fetch.sh (which names the versions of the rest) and
-# what is in jni/. Whoever checks it works it out the same way: the files by their paths in byte order, a line "SHA-256, two
-# spaces, path" each, and the SHA-256 of that.
-stamp=$(cd "$here" && find CMakeLists.txt build.sh fetch.sh jni -type f ! -name '.*' -print | sort |
-	while IFS= read -r f; do echo "$(sha < "$f")  $f"; done | sha)
 
 # OpenSSL without what an OpenVPN client doesn't use
 options="no-shared no-tests no-apps no-docs no-engine no-dso no-module no-legacy no-autoload-config no-ui-console

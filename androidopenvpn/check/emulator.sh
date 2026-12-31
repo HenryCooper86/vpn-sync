@@ -33,7 +33,7 @@ adb shell appops set $app ACTIVATE_VPN allow
 act() {
 	local max=$1 what=$2 out=""; shift 2
 	adb logcat -c 2>/dev/null || true
-	adb shell am start -W -n $app/.Start --es do "$what" "$@" >/dev/null 2>&1
+	adb shell am start -W -n $app/.Start --es "do" "$what" "$@" >/dev/null 2>&1
 	for _ in $(seq $((max * 4))); do
 		sleep 0.25; out=$(adb logcat -d -v raw -s ovpncheck:I 2>/dev/null || true)
 		case "$out" in *"DONE $what"*) break ;; esac

@@ -1,0 +1,25 @@
+Sending never waits: neither to the server over UDP nor into the tun.
+
+--- a/openvpn/transport/client/udpcli.hpp
++++ b/openvpn/transport/client/udpcli.hpp
+@@ -292,6 +292,10 @@
+             }
+         }
+ 
++        // A packet that the system doesn't take at once is lost, as any may be. Else asio waits
++        // for it in poll(), without end, and nothing else happens meanwhile, stop() included.
++        socket.non_blocking(true);
++
+         socket.async_connect(server_endpoint, [self = Ptr(this)](const openvpn_io::error_code &error)
+                              {
+                                                 OPENVPN_ASYNC_HANDLER;
+--- a/openvpn/tun/builder/client.hpp
++++ b/openvpn/tun/builder/client.hpp
+@@ -57,6 +57,7 @@
+         : Base(read_handler_arg, frame_arg, stats_arg)
+     {
+         Base::stream = new openvpn_io::posix::stream_descriptor(io_context, socket);
++        Base::stream->non_blocking(true); // (a packet that isn't taken at once is lost; see udpcli.hpp)
+         Base::name_ = "tun";
+         Base::retain_stream = retain_sd_arg;
+         Base::tun_prefix = tun_prefix_arg;
