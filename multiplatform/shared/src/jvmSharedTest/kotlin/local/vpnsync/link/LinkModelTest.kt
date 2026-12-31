@@ -469,6 +469,21 @@ class LinkTypesTest {
         assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.TakenOver, f.m.note); assertTrue(f.fake.log.isEmpty()); assertNull(f.fake.up)
     }
 
+    /** It's noticed while it's tried again, and the card offers Connect until the service has gone, which can take 3 seconds. */
+    @Test fun connectWhileWhatAnotherAppTookIsStillGoingConnects() = test { f ->
+        f.openVpn(); over(f)
+        fun going() {
+            f.fake.dead = true; f.m.tryAgain(); advanceTimeBy(1_500); assertEquals(LinkState.Connecting, f.m.link)
+            f.fake.take(); f.fake.slow = 3_000; advanceTimeBy(1_600); assertTrue(f.m.on); assertEquals(1, f.fake.inside, "it's going"); f.fake.log.clear()
+        }
+        // it connects, as a first connection
+        going(); f.fake.dead = false; f.m.tryAgain(); advanceTimeBy(7_100)
+        assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note); assertEquals(listOf("up"), f.fake.log.map { it.substringBefore(" ") }); assertFalse(f.fake.options!!.hold); assertEquals(true, f.alive.last())
+        // without a press it's off, as ever
+        f.fake.slow = 0; f.fake.over = broken; advanceTimeBy(1_100); assertEquals("Broken off.", f.m.detail)
+        going(); advanceTimeBy(60_000); assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.TakenOver, f.m.note); assertTrue(f.fake.log.isEmpty())
+    }
+
     /** An engine that notices by itself, on the way. */
     @Test fun whatTheEngineSaysWasTakenIsOver() = test { f ->
         f.openVpn(); f.fake.fail += LinkFailed.Why.TakenOver; f.m.connect(); advanceTimeBy(60_000)

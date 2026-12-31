@@ -609,6 +609,7 @@ open class LinkModel(
     /** Off, and why; not when something else is wanted by now. (An engine may have put back the tunnel that was there before.) */
     private suspend fun gaveUp(p: LinkEntry, why: LinkNote?, said: String? = null, left: Boolean = false) {
         val type = use(p)
+        val n = asked
         // Where nothing gets out it stays so, also when something else is wanted by now, which is seen to next: only Disconnect opens it.
         if (engine.shut()) {
             engine.stopTrying()
@@ -622,9 +623,11 @@ open class LinkModel(
             return
         }
         // (with no reason there is nothing to take down, and asking would open the password window again)
-        if (why == LinkNote.TakenOver) { try { engine.lost() } catch (e: CancellationException) { throw e } catch (_: Exception) {}; gone() }
+        // (another app's place now: Connect, which is still offered during that, makes a first connection)
+        if (why == LinkNote.TakenOver) { reached = false; try { engine.lost() } catch (e: CancellationException) { throw e } catch (_: Exception) {}; gone() }
         else if (why == null) gone() else down()
-        if (!due(p) || use(p) != type) return
+        // (nor when the same was asked for once more meanwhile: that is seen to next)
+        if (!due(p) || use(p) != type || asked != n) return
         // (what may work the next time is tried again when the device starts the next time)
         wanted = null; prefs.setBool(kept + WAS_ON, why == LinkNote.NoName || why == LinkNote.Failed); reached = false
         link = LinkState.Off; since = null; stats = null; speed = null; endpoint = null; note = why; detail = said; keptOn = false; blocks = false
