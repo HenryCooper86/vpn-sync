@@ -2,7 +2,8 @@
 # Reality, Hysteria2, Shadowsocks and TUIC for real: a server with systemd and the newest Xray and sing-box, a
 # client with the links it makes, and a web server only the server reaches. What's counted and reported (on the
 # sing-box add-ons, to the byte, with the counter's memory), another port and site, XHTTP, settings of an earlier
-# version, port hopping.
+# version, port hopping. And the Android apps' own library (androidtunnel/cmd/try, tests/server/xray_try.sh) connects
+# with each device's Reality, Hysteria2 and Shadowsocks link.
 #   tests/server/test_reality.sh [debian] [debian13] [alma] [alma10] [fedora]     (all of them; needs docker, GitHub and
 # www.microsoft.com; alma and fedora have firewalld)
 # Everything it makes is called vpnsync-reality-* and removed again.
@@ -13,10 +14,13 @@ T=vpnsync-reality
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
-wipe() { docker rm -f $T-srv $T-cli $T-cli2 $T-web >/dev/null 2>&1; docker network rm $T-a $T-b $T-c >/dev/null 2>&1; }
+wipe() { docker rm -f $T-srv $T-cli $T-cli2 $T-web $T-try $T-build >/dev/null 2>&1; docker network rm $T-a $T-b $T-c >/dev/null 2>&1; }
 trap 'wipe; docker rmi -f $T-img-debian $T-img-debian13 $T-img-alma $T-img-alma10 $T-img-fedora >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 s() { docker exec -i $T-srv bash -c "$1"; }
 c() { docker exec -i $T-cli bash -c "$1"; }
+# shellcheck source=tests/server/xray_try.sh
+. tests/server/xray_try.sh
+golden
 image() {
 	case "$1" in
 	debian|debian13) printf 'FROM debian:%s\nENV DEBIAN_FRONTEND=noninteractive\nRUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus iproute2 iptables python3 openssl curl procps qrencode ca-certificates unzip tzdata >/dev/null 2>&1\nCMD ["/sbin/init"]\n' "$([[ $1 == debian13 ]] && echo 13 || echo 12)" ;;
@@ -139,6 +143,21 @@ places() {
 	s 'vpn-usage places phone none' >/dev/null 2>&1; ok "the limit gone: back" "$(paused),$(get "$(link)" 100),$(get "$(hlink)" 100)" ,100,100
 	c 'pkill curl; pkill xray; pkill sing-box; true' >/dev/null 2>&1
 	docker rm -f $T-cli2 >/dev/null; docker network disconnect $T-c $T-srv; docker network rm $T-c >/dev/null
+}
+
+# the Android apps' own library, with every device's links as the server has them now
+apps() {
+	local d
+	try_up $T-a $T-img-debian || { ok "a device with the apps' library starts" no yes; return; }
+	for d in phone tablet; do
+		ok "the apps' library: Reality, $d's link" "$(tryit "$(link $d)" $WEB:8000 | cut -d' ' -f1,2)" "ok answered"
+		ok "the apps' library: Hysteria2, $d's link" "$(tryit "$(s "cat /root/vpn-setup/addons/hysteria2/$d.txt")" $WEB:8000 | cut -d' ' -f1,2)" "ok answered"
+		ok "the apps' library: Shadowsocks, $d's link" "$(tryit "$(s "cat /root/vpn-setup/addons/shadowsocks/$d.txt")" $WEB:8000 | cut -d' ' -f1,2)" "ok answered"
+	done
+	s 'vpn-addon hop hysteria2 on 20000-20199' >/dev/null 2>&1
+	ok "the apps' library: Hysteria2 through its range of ports" "$([[ "$(hlink)" == *mport=20000-20199* ]] && tryit "$(hlink)" $WEB:8000 | cut -d' ' -f1,2)" "ok answered"
+	s 'vpn-addon hop hysteria2 off' >/dev/null 2>&1
+	docker rm -f $T-try >/dev/null
 }
 
 run() {
@@ -324,6 +343,7 @@ sleep 1; vpn-addon hop hysteria2 on 30000-30020' >/dev/null 2>&1; ok "a range in
 	ok "and the range is shut" "$(get "$(hopping "$l")" 100 '-m 5'),$(s 'iptables-save -t nat 2>/dev/null | grep -c 20000; firewall-cmd --list-forward-ports 2>/dev/null | grep -c 20000' | awk '{ n+=$1 } END { print n+0 }')" 0,0
 	s 'vpn-addon count off' >/dev/null 2>&1; ok "counting off: all of it goes" "$?,$(s 'ls /etc/systemd/system | grep -c vpnsync-count; grep -l vpnsync-api /etc/vpn-sync/addons/*/config.json | wc -l; ss -Hltn | grep -c ":298[0-9][0-9] "; pgrep -fc "[s]bcount\.py"; ls /etc/vpn-sync/addons/.count 2>/dev/null | wc -l' | paste -sd, -)" "0,0,0,0,0,0"
 	ok "they work as before, and say they're not counted" "$(get "$(slink shadowsocks)" 100),$(s 'vpn-usage report | grep UNCOUNTED | cut -f2 | paste -sd, -')" "100,hysteria2,shadowsocks,tuic"
+	apps          # (counting is off, so nothing measured here depends on these bytes)
 	s 'vpn-addon count on; vpn-addon uninstall shadowsocks; vpn-addon uninstall tuic' >/dev/null 2>&1
 	places
 	s 'vpn-addon hop hysteria2 on 20000-20199; vpn-addon uninstall hysteria2' >/dev/null 2>&1

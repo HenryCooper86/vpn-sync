@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -23,9 +24,9 @@ const device = "vpnsynctry"
 
 func main() {
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for the server's answer")
-	probe := flag.String("probe", "", "address:port inside the VPN that answers or refuses a TCP connection (default: port 80 of the first address of the profile's /24)")
+	probe := flag.String("probe", "", "address:port inside the VPN that answers or refuses a TCP connection (default: port 80 of the first address of the profile's /24); with an Xray configuration one beyond the server that answers HTTP, and there is no default")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: try [-timeout 30s] [-probe ADDRESS:PORT] PROFILE.conf     (as root, with /dev/net/tun and ip)")
+		fmt.Fprintln(os.Stderr, "usage: try [-timeout 30s] [-probe ADDRESS:PORT] PROFILE.conf|XRAY.json     (as root, with /dev/net/tun and ip)")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -54,7 +55,7 @@ func try(file, probe string, timeout time.Duration) (core.Stats, error) {
 		return none, err
 	}
 	to, err := target(probe, p.address.Addr())
-	if err != nil {
+	if err != nil || p.kind == core.Xray && probe == "" {
 		return none, errors.New("probe-address")
 	}
 	fd, err := tun()
@@ -82,6 +83,9 @@ func try(file, probe string, timeout time.Duration) (core.Stats, error) {
 		if !came {
 			conn, err := net.DialTimeout("tcp4", to.String(), 2*time.Second)
 			if came = err == nil || errors.Is(err, syscall.ECONNREFUSED); err == nil {
+				if p.kind == core.Xray { // (its own TCP takes every connection, before it knows of anybody there)
+					came = speaks(conn)
+				}
 				conn.Close()
 			}
 		}
@@ -99,6 +103,16 @@ func try(file, probe string, timeout time.Duration) (core.Stats, error) {
 			return none, fmt.Errorf("timeout no-reply-inside received=%d sent=%d", s.Received, s.Sent)
 		}
 	}
+}
+
+// speaks says whether something comes back from an HTTP server.
+func speaks(c net.Conn) bool {
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.Write([]byte("GET / HTTP/1.0\r\n\r\n")); err != nil {
+		return false
+	}
+	n, _ := io.Copy(io.Discard, io.LimitReader(c, 1<<20)) // (all of it: hung up on half-way, it wouldn't be counted)
+	return n > 0
 }
 
 // target is where the probe goes: what was asked for, or the server's own address inside the VPN.

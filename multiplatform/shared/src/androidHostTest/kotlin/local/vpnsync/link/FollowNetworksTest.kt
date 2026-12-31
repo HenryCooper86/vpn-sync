@@ -20,12 +20,12 @@ class FollowNetworksTest {
     private val mobile = mapOf("mobile" to true)
 
     /** Followed until [body] is done. [answers]: what the library says, one call after the other; 0 once they're used up. */
-    private class Followed(private val scope: TestScope, answers: List<Int>) {
+    private class Followed(private val scope: TestScope, answers: List<Int>, cuts: Boolean = false) {
         private val left = ArrayDeque(answers)
         private val networks = Channel<Map<String, Boolean>>(Channel.UNLIMITED)
         /** The times at which the library was told. */
         val calls = mutableListOf<Long>()
-        val job = scope.launch { followNetworks(networks.receiveAsFlow()) { calls += scope.currentTime; left.removeFirstOrNull() ?: 0 } }
+        val job = scope.launch { followNetworks(networks.receiveAsFlow(), cuts) { calls += scope.currentTime; left.removeFirstOrNull() ?: 0 } }
 
         fun now(there: Map<String, Boolean>) { networks.trySend(there); scope.runCurrent() }
         fun after(ms: Long) { scope.advanceTimeBy(ms); scope.runCurrent() }
@@ -117,5 +117,41 @@ class FollowNetworksTest {
         assertEquals(emptyList(), calls)
         now(mobile); after(60_000)
         assertEquals(1, calls.size)
+    }
+
+    // ---- where being told cuts every connection
+
+    private fun cut(vararg answers: Int, body: Followed.() -> Unit) = runTest {
+        val f = Followed(this, answers.toList(), cuts = true)
+        f.body()
+        f.job.cancel()
+    }
+
+    @Test fun cuttingWaitsForTheNetworksToSettle() = cut {
+        now(wifi); after(3_000)
+        now(emptyMap()); after(300)
+        now(mapOf("mobile" to false)); after(1_500)
+        now(mobile); after(1_999)
+        assertEquals(emptyList(), calls)
+        after(60_000)
+        assertEquals(listOf(6_800L), calls)
+    }
+
+    @Test fun theSameOnlyNetworkIsNoReasonToCut() = cut {
+        now(bad); after(3_000)
+        now(wifi); after(60_000)
+        now(bad); after(60_000)
+        now(emptyMap()); after(5_000)
+        now(wifi); after(60_000)
+        assertEquals(emptyList(), calls)
+        now(mobile); after(60_000)
+        assertEquals(1, calls.size)
+    }
+
+    @Test fun afterAFailureTheSameNetworkIsAReason() = cut(-5) {
+        now(wifi); after(3_000)
+        now(mobile); after(2_000)
+        now(mapOf("mobile" to false)); after(60_000)
+        assertEquals(listOf(5_000L, 7_000L), calls)
     }
 }

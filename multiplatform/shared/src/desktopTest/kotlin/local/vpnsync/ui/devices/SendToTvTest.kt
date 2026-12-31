@@ -43,6 +43,10 @@ import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.VPNSyncTheme
 import local.vpnsync.ui.settings.StoreFixture
 import local.vpnsync.ui.snapshot
+import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.realityLink
+import local.vpnsync.link.shadowsocksLink
+import androidx.compose.ui.test.assertIsDisplayed
 
 /** Send to TV: what is asked, what goes to the TV (its own receiver here), what is said when it doesn't, and pictures. */
 @OptIn(ExperimentalTestApi::class)
@@ -287,5 +291,84 @@ class SendToTvTest {
         shot("servers") { SendToTvModel(d.store, "", null, a, servers = true) }
         shot("servers-sent-dark", dark = true) { SendToTvModel(d.store, "", null, a, servers = true).apply { go(); d.advance(5_000) } }
         shot("sent-dark", dark = true) { SendToTvModel(d.store, "Tokyo", "living-room-tv", a).apply { go(); d.advance(5_000) } }
+    }
+
+    /** The types a current TV takes. */
+    private val every = LinkType.entries.toSet() - LinkType.OpenVPN
+
+    private fun links(d: String, host: String = "203.0.113.7") = arrayOf(
+        "Reality/$d.txt" to realityLink(host) + "\n", "Links/hysteria2/$d.txt" to hysteriaLink(host) + "\n",
+        "Links/shadowsocks/$d.txt" to shadowsocksLink(host) + "\n",
+    )
+
+    @Test fun theLinksAreOfferedAndGoToATvThatTakesThem() = fixture { f ->
+        f.connector.answers["vpn-export-profiles --device 'all'"] = ok(tar("WireGuard/all.conf" to CONF, "Links/amneziawg/all.conf" to awgProfile(), *links("all")))
+        val got = CopyOnWriteArrayList<TvProfile>()
+        fun tv() = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { got += it as TvProfile; TvReceiver.OK }, ended = {}, types = every)
+        fun model(on: TvReceiver) = on.start().let { real -> SendToTvModel(f.store, "Tokyo", "all", send = { _, p -> sendToTv(real, p) }) }.also { it.at = "192.168.1.20"; it.code = "7K2M9QXA4TBE" }
+        val about = mapOf(
+            LinkType.Reality to "Looks like a visit to an ordinary website. For strict networks.",
+            LinkType.Hysteria2 to "Fast on poor connections. Uses UDP, which some networks slow down.",
+            LinkType.Shadowsocks to "Simple and light. Encrypted, but not disguised.",
+        )
+        val receivers = mutableListOf<TvReceiver>()
+        try {
+            val m = model(tv().also { receivers += it })
+            english {
+                show(m)
+                assertEquals(every.sorted(), m.choices); onNodeWithTag("tv-send-type-wireguard").assertIsSelected()
+                for ((type, said) in about) { onNodeWithText(said).assertExists(); onNodeWithTag("tv-send-type-${type.id}").performScrollTo().assertIsDisplayed() }
+                onNodeWithTag("tv-send-type-shadowsocks").performClick(); waitForIdle(); onNodeWithTag("tv-send-type-shadowsocks").assertIsSelected()
+                // (the note is WireGuard's: it says nothing about a link)
+                onNodeWithText("is connected with WireGuard right now", substring = true).assertDoesNotExist()
+                onNodeWithTag("tv-send-go").performScrollTo().performClick()
+                waitUntil(timeoutMillis = 10_000) { m.sent || m.error != null }
+                assertTrue(m.sent, m.error)
+            }
+            assertEquals(listOf(TvProfile("Tokyo", "all", shadowsocksLink() + "\n")), got.toList())
+            for (type in listOf(LinkType.Reality, LinkType.Hysteria2)) {
+                val n = model(tv().also { receivers += it })
+                runBlocking { n.look() }; n.useType(type); english { n.go(); waitUntil(timeoutMillis = 10_000) { n.sent || n.error != null } }
+                assertTrue(n.sent, n.error)
+                assertEquals(if (type == LinkType.Reality) realityLink() + "\n" else hysteriaLink() + "\n", got.last().conf)
+            }
+        } finally { receivers.forEach { it.close() } }
+    }
+
+    @Test fun aDeviceWithOneLinkHasNothingToChoose() = fixture { f ->
+        f.connector.answers["vpn-export-profiles --device 'ss'"] = ok(tar("Links/shadowsocks/ss.txt" to shadowsocksLink()))
+        val got = mutableListOf<String>()
+        val m = SendToTvModel(f.store, "Tokyo", "ss", send = { _, p -> got += (p as TvProfile).conf; TvSender.Result.Sent }); m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
+        runBlocking { m.look() }; assertEquals(emptyList(), m.choices); assertEquals(LinkType.Shadowsocks, m.type)
+        m.go(); assertTrue(m.sent, m.error); assertEquals(listOf(shadowsocksLink()), got)
+    }
+
+    @Test fun aLinkTheTvWouldRefuseIsNotOffered() = fixture { f ->
+        // a server at home, and a Hysteria2 link from before links named the certificate
+        f.connector.answers["vpn-export-profiles --device 'home'"] = ok(tar("WireGuard/home.conf" to CONF, *links("home", "192.168.1.5")))
+        f.connector.answers["vpn-export-profiles --device 'nopin'"] = ok(tar("WireGuard/nopin.conf" to CONF, "Links/hysteria2/nopin.txt" to hysteriaLink(pin = ""), "Links/shadowsocks/nopin.txt" to shadowsocksLink()))
+        f.connector.answers["vpn-export-profiles --device 'only'"] = ok(tar(*links("only", "10.0.0.5")))
+        fun model(device: String) = SendToTvModel(f.store, "Tokyo", device, send = { _, _ -> error("not to be sent") }).also { it.at = "192.168.1.20"; it.code = "7K2M9QXA4TBE" }
+        val home = model("home"); runBlocking { home.look() }; assertEquals(emptyList(), home.choices); assertEquals(LinkType.WireGuard, home.type)
+        val pinless = model("nopin"); runBlocking { pinless.look() }; assertEquals(listOf(LinkType.WireGuard, LinkType.Shadowsocks), pinless.choices)
+        val only = model("only")
+        english { only.go() }
+        assertEquals("only has no profile that the TV can connect with.", only.error)
+    }
+
+    @Test fun aTvFromBeforeTheLinksIsSaidToBeTooOld() = fixture { f ->
+        f.connector.answers["vpn-export-profiles --device 'all'"] = ok(tar("WireGuard/all.conf" to CONF, *links("all")))
+        // (the version before: WireGuard and AmneziaWG)
+        val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { error("not to be taken") }, ended = {}, types = setOf(LinkType.WireGuard, LinkType.AmneziaWG))
+        val real = tv.start()
+        try {
+            for (type in listOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks)) {
+                val m = SendToTvModel(f.store, "Tokyo", "all", send = { _, p -> sendToTv(real, p) }); m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
+                runBlocking { m.look() }; m.useType(type)
+                english { m.go(); waitUntil(timeoutMillis = 10_000) { m.sent || m.error != null } }
+                assertTrue(!m.sent)
+                assertEquals("The TV's VPN Sync is too old for this. Update it there first.", m.error)
+            }
+        } finally { tv.close() }
     }
 }

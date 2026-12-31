@@ -553,7 +553,7 @@ func TestBadSettingsGiveTheCode(t *testing.T) {
 			}
 		}
 	}
-	for _, k := range []Kind{0, 3, -1} {
+	for _, k := range []Kind{0, 4, -1} {
 		fd, _ := newPair(t)
 		if _, err := Start(k, fd, good, yes); err != ErrKind || open(fd) {
 			t.Errorf("kind %d: %v", k, err)

@@ -3,14 +3,16 @@ package local.vpnsync.link
 import local.vpnsync.tv.WireGuardConf
 
 /**
- * What a profile's text is, and whether it can be kept. Only WireGuard and AmneziaWG are known yet: Reality, Hysteria2
- * and Shadowsocks links (Stage 2) and OpenVPN's files (Stage 3) each add their case to the three functions here.
+ * What a profile's text is, and whether it can be kept: WireGuard's and AmneziaWG's files, and the links of Reality,
+ * Hysteria2 and Shadowsocks ([ShareLink]). OpenVPN's files (Stage 3) add their case to the three functions here.
  */
 object ProfileCheck {
     /** The type [text] is, told from the text alone, or null when it is none that is known. */
     fun typeOf(text: String): LinkType? {
+        // a link is one of its type only when it reads whole: what merely starts like one is nothing
+        if (ShareLink.schemeOf(text) != null) return ShareLink.parse(text)?.type
         val lines = AmneziaConf.parse(text) ?: return null
-        // (Stage 2's links and Stage 3's files are told apart here, before the sections are looked for)
+        // (Stage 3's files are told apart here, before the sections are looked for)
         if (lines.none { it.section == "interface" } || lines.none { it.section == "peer" }) return null
         return if (lines.any { it.section == "interface" && it.key in AmneziaConf.DISGUISE }) LinkType.AmneziaWG else LinkType.WireGuard
     }
@@ -19,23 +21,35 @@ object ProfileCheck {
     fun problem(p: TypedProfile): WireGuardConf.Problem? = when (p.type) {
         LinkType.WireGuard -> WireGuardConf.problem(p.text)
         LinkType.AmneziaWG -> amnezia(p.text)
-        // (Stage 2 and Stage 3; until then nothing of these is kept)
-        LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks, LinkType.OpenVPN -> WireGuardConf.Problem.NotAProfile
+        LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks -> link(p)
+        // (Stage 3; until then nothing of it is kept)
+        LinkType.OpenVPN -> WireGuardConf.Problem.NotAProfile
     }
 
     /**
      * [problem] for a profile that came from someone else over the home network (a TV takes one). A WireGuard one then has,
      * like a disguised one, only the keys the server writes: WireGuard's library takes more than that, among them which
-     * apps use the VPN.
+     * apps use the VPN. A link must then lead out onto the internet, not to this device or its own network. (One from this
+     * device's own server may: it can be a server at home.)
      */
-    fun problemFromOutside(p: TypedProfile): WireGuardConf.Problem? = problem(p)
-        ?: if (p.type == LinkType.WireGuard && AmneziaConf.parse(p.text)?.let(::strange) != false) WireGuardConf.Problem.NotAProfile else null
+    fun problemFromOutside(p: TypedProfile): WireGuardConf.Problem? = problem(p) ?: when (p.type) {
+        LinkType.WireGuard -> if (AmneziaConf.parse(p.text)?.let(::strange) != false) WireGuardConf.Problem.NotAProfile else null
+        LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks ->
+            if (ShareLink.parse(p.text)?.let { ShareLink.isPublic(it.host) } != true) WireGuardConf.Problem.NotAProfile else null
+        LinkType.AmneziaWG, LinkType.OpenVPN -> null
+    }
 
     /** "203.0.113.7:443", for the screen. */
     fun endpoint(p: TypedProfile): String? = when (p.type) {
         LinkType.WireGuard, LinkType.AmneziaWG -> WireGuardConf.endpoint(p.text)
-        // (Stage 2 and Stage 3)
-        LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks, LinkType.OpenVPN -> null
+        LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks -> ShareLink.parse(p.text)?.takeIf { it.type == p.type }?.endpoint
+        // (Stage 3)
+        LinkType.OpenVPN -> null
+    }
+
+    private fun link(p: TypedProfile): WireGuardConf.Problem? {
+        val link = ShareLink.parse(p.text)?.takeIf { it.type == p.type } ?: return WireGuardConf.Problem.NotAProfile
+        return if (link is ShareLink.Hysteria2 && link.pin == null) WireGuardConf.Problem.NoPin else null
     }
 
     /** Only the keys the server writes; the rest of the look is WireGuard's own, on what is left without the disguise. */

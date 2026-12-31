@@ -21,6 +21,8 @@ internal object Native {
 
     const val WIREGUARD = 1
     const val AMNEZIAWG = 2
+    /** Reality, Hysteria2 and Shadowsocks: the settings say which. */
+    const val XRAY = 3
 
     const val NO_ADDRESS = -3
     /** The tun is gone, as when another VPN app takes over; the tunnel still has to be stopped. */

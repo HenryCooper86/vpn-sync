@@ -69,3 +69,11 @@ func TestTryConversionOfWireGuard(t *testing.T) {
 		}
 	}
 }
+
+// Xray's configuration goes on as it is: only the core says whether it takes it.
+func TestTryTakesAnXrayConfiguration(t *testing.T) {
+	p, err := convert(`{"outbounds":[]}`)
+	if err != nil || p.kind != core.Xray || p.settings != `{"outbounds":[]}` || p.address.String() != "172.19.0.1/30" || p.mtu != 1500 {
+		t.Errorf("%+v %v", p, err)
+	}
+}

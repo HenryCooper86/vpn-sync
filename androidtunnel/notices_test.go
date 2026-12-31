@@ -20,7 +20,8 @@ var allowed = []string{"MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC
 // Not a module: what jni.c and android.go are modelled on.
 const modelled = "WireGuard for Android's libwg-go e7b3a3c118836e112620b1302a8ba1873ad4daac"
 
-// licenceOf says which licence a text is, "" for one that isn't known here.
+// licenceOf says which licence a text is, "" for one that isn't known here. A text with several in it is all of them, as
+// "Apache-2.0, MIT".
 func licenceOf(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
 	has := func(s string) bool { return strings.Contains(text, s) }
@@ -29,18 +30,25 @@ func licenceOf(text string) string {
 		return "MPL-2.0"
 	case regexp.MustCompile(`(?i)general public licen[sc]e`).MatchString(text):
 		return "GPL"
-	case has("Apache License Version 2.0"):
-		return "Apache-2.0"
-	case has("Redistribution and use in source and binary forms") && regexp.MustCompile(`(?i)neither the name`).MatchString(text):
-		return "BSD-3-Clause"
-	case has("Redistribution and use in source and binary forms"):
-		return "BSD-2-Clause"
-	case has("Permission is hereby granted, free of charge, to any person"):
-		return "MIT"
-	case has("Permission to use, copy, modify, and/or distribute this software for any purpose"), has("Permission to use, copy, modify, and distribute this software for any purpose"):
-		return "ISC"
 	}
-	return ""
+	var all []string
+	if has("Apache License Version 2.0") {
+		all = append(all, "Apache-2.0")
+	}
+	if has("Redistribution and use in source and binary forms") {
+		if regexp.MustCompile(`(?i)neither the name`).MatchString(text) {
+			all = append(all, "BSD-3-Clause")
+		} else {
+			all = append(all, "BSD-2-Clause")
+		}
+	}
+	if has("Permission to use, copy, modify, and/or distribute this software for any purpose") || has("Permission to use, copy, modify, and distribute this software for any purpose") {
+		all = append(all, "ISC")
+	}
+	if has("Permission is hereby granted, free of charge, to any person") {
+		all = append(all, "MIT")
+	}
+	return strings.Join(all, ", ")
 }
 
 type pkg struct {
@@ -49,6 +57,7 @@ type pkg struct {
 	Module          *struct {
 		Path, Version, Dir string
 		Main               bool
+		Replace            *struct{ Path, Version string }
 	}
 	GoFiles, CgoFiles, CFiles, HFiles, SFiles []string
 }
@@ -76,6 +85,42 @@ func compiled(t *testing.T) (all []pkg) {
 	return all
 }
 
+// further is which other licences a module has for a package of its own, or for a part of it: in the package's folder and
+// in those above it. (PATENTS, beside Go's own licence, gives more than that and asks for nothing.)
+func further(t *testing.T, dir, module string) (all []string) {
+	for ; ; dir = filepath.Dir(dir) {
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			of := regexp.MustCompile(`(?i)^(licen[sc]e|copying|unlicense|notice)`).MatchString(f.Name())
+			if of && !f.IsDir() && (dir != module || !regexp.MustCompile(`^(LICENSE|COPYING)(\.(txt|md))?$`).MatchString(f.Name())) {
+				rel, _ := filepath.Rel(module, filepath.Join(dir, f.Name()))
+				all = append(all, filepath.ToSlash(rel))
+			}
+		}
+		if dir == module || len(dir) <= len(module) {
+			return all
+		}
+	}
+}
+
+// licenceOfFile is licenceOf for a module's folder.
+func licenceOfFile(dir string) string {
+	b, _ := os.ReadFile(filepath.Join(dir, "LICENSE"))
+	return licenceOf(string(b))
+}
+
+// source is what names a version in its repository on GitHub: a tag, or as much of the commit as Go puts in a version
+// without one.
+func source(version string) string {
+	if at := strings.LastIndex(version, "-"); at > 0 {
+		return version[at+1:]
+	}
+	return "/tree/" + version
+}
+
 // LICENSES.txt, which goes with the apps, has the licences of what is compiled into the library, each in the version that
 // is, and no others; and none that the apps couldn't be passed on with.
 func TestNotices(t *testing.T) {
@@ -96,8 +141,17 @@ func TestNotices(t *testing.T) {
 			continue
 		}
 		seen[p.ImportPath] = true
-		if !p.Module.Main {
-			want[p.Module.Path+" "+p.Module.Version] = p.Module.Dir
+		switch m := p.Module; {
+		case m.Main:
+		case m.Replace != nil: // (our own in place of another's: it's under our licence, and only a folder of ours can be)
+			if m.Path != "github.com/juju/ratelimit" || m.Replace.Path != "./ratelimit" || m.Replace.Version != "" {
+				t.Errorf("%s is %+v", m.Path, *m.Replace)
+			}
+		default:
+			want[m.Path+" "+m.Version] = m.Dir
+			for _, f := range further(t, p.Dir, m.Dir) {
+				want[m.Path+" "+m.Version+", "+f] = filepath.Join(m.Dir, f)
+			}
 		}
 		// a file can be under another licence than its module
 		for _, f := range slices.Concat(p.GoFiles, p.CgoFiles, p.CFiles, p.HFiles, p.SFiles) {
@@ -116,9 +170,15 @@ func TestNotices(t *testing.T) {
 
 	line := "\n" + strings.Repeat("-", 80) + "\n"
 	head, texts, _ := strings.Cut(string(b), line)
+	// under MPL-2.0 there's more to say: where the source is, of this very version
+	for _, name := range slices.Sorted(maps.Keys(want)) {
+		if _, version, _ := strings.Cut(name, " "); licenceOfFile(want[name]) == "MPL-2.0" && !strings.Contains(head, source(version)) {
+			t.Errorf("%s: it doesn't say where its source is (%s)", name, source(version))
+		}
+	}
 	listed := map[string]string{}
 	for _, l := range strings.Split(head, "\n") {
-		if l, ok := strings.CutPrefix(l, "  "); ok {
+		if l, ok := strings.CutPrefix(l, "  "); ok && !strings.HasPrefix(l, " ") {
 			name, licence, _ := strings.Cut(l, " (")
 			listed[name] = strings.TrimSuffix(licence, ")")
 		}
@@ -127,8 +187,10 @@ func TestNotices(t *testing.T) {
 		if _, ok := want[name]; !ok {
 			t.Errorf("%s isn't compiled into it", name)
 		}
-		if !slices.Contains(allowed, listed[name]) {
-			t.Errorf("%s: %s isn't a licence it may have", name, listed[name])
+		for _, l := range strings.Split(listed[name], ", ") {
+			if !slices.Contains(allowed, l) {
+				t.Errorf("%s: %s isn't a licence it may have", name, l)
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(want)) {
@@ -138,15 +200,19 @@ func TestNotices(t *testing.T) {
 		_, text, _ := strings.Cut("\n"+texts, "\n"+name+line+"\n")
 		text, _, _ = strings.Cut(text, "\n"+line)
 		text = strings.Trim(text, "\n")
-		if got := licenceOf(text); got != listed[name] || got == "" {
+		if strings.HasSuffix(name, ", NOTICE.txt") { // (not a licence, but Apache-2.0 has it passed on)
+			if listed[name] != "Apache-2.0" {
+				t.Errorf("%s: the list says %q", name, listed[name])
+			}
+		} else if got := licenceOf(text); got != listed[name] || got == "" {
 			t.Errorf("%s: its text is %q, and the list says %q", name, got, listed[name])
 		}
 		if name == modelled {
 			continue
 		}
 		var own string
-		// (Go's own is one folder up when Homebrew installed it)
-		for _, f := range []string{"LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING", "../LICENSE"} {
+		// (Go's own is one folder up when Homebrew installed it, and one of the further ones is named itself)
+		for _, f := range []string{"", "LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING", "../LICENSE"} {
 			if b, err := os.ReadFile(filepath.Join(want[name], f)); err == nil {
 				own = strings.Trim(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
 				break
@@ -197,13 +263,21 @@ func TestNoticesOutsideTheLibrary(t *testing.T) {
 
 func TestLicenceOf(t *testing.T) {
 	for want, text := range map[string]string{
-		"GPL":     "GNU LESSER GENERAL PUBLIC\n   LICENSE Version 3",
-		"MPL-2.0": "Mozilla Public License Version 2.0\n ... the GNU General Public License, Version 2.0",
-		"ISC":     "Permission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee",
-		"":        "All rights reserved.",
+		"GPL":             "GNU LESSER GENERAL PUBLIC\n   LICENSE Version 3",
+		"MPL-2.0":         "Mozilla Public License Version 2.0\n ... the GNU General Public License, Version 2.0",
+		"ISC":             "Permission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee",
+		"":                "All rights reserved.",
+		"Apache-2.0, MIT": "Permission is hereby granted, free of charge, to any person\n---\nApache License\nVersion 2.0, January 2004",
 	} {
 		if got := licenceOf(text); got != want {
 			t.Errorf("%q: %q", text, got)
 		}
+	}
+}
+
+// Our own ratelimit is a module of its own, so "go test ./..." leaves its tests out: they are run from here.
+func TestRatelimit(t *testing.T) {
+	if out, err := exec.Command("go", "test", "github.com/juju/ratelimit").CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

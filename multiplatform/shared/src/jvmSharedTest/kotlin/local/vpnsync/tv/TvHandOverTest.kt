@@ -16,6 +16,9 @@ import local.vpnsync.link.STANDARD
 import local.vpnsync.link.STRONGER
 import local.vpnsync.link.awgProfile
 import local.vpnsync.model.BackupSeal
+import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.realityLink
+import local.vpnsync.link.shadowsocksLink
 
 internal const val KEY = "aGVsbG8gdGhpcyBpcyBhIGtleSBvZiAzMiBieXRlcyE="
 internal const val CONF = "[Interface]\nPrivateKey = $KEY\nAddress = 10.7.0.9/24\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = $KEY\nPresharedKey = $KEY\nEndpoint = 203.0.113.7:443\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
@@ -168,5 +171,40 @@ class TvHandOverTest {
     @Test fun aClosedOneTakesNothing() {
         val t = Tv(home); t.r.close()
         assertEquals(TvSender.Result.NoTV, TvSender.send(t.at, profile, connectMs = 1000)); assertNull(t.end.poll(300, TimeUnit.MILLISECONDS))
+    }
+
+    private val linked = listOf(
+        LinkType.Reality to realityLink(), LinkType.Hysteria2 to hysteriaLink(hop = "20000-20199"), LinkType.Shadowsocks to shadowsocksLink(),
+    )
+
+    @Test fun aLinkIsTakenByATvThatCanUseIt() {
+        for ((type, link) in linked) {
+            val t = Tv(home, types = setOf(LinkType.WireGuard, type))
+            val p = profile.copy(conf = "$link\n")
+            assertEquals(TvSender.Result.Sent, TvSender.send(t.at, p, type = type))
+            assertEquals(p, t.got.poll(5, TimeUnit.SECONDS)); assertEquals(TvReceiver.End.Taken, t.end.poll(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun aLinkIsRefusedByATvThatCannotUseIt() {
+        for ((type, link) in linked) {
+            // every other type, but not this one
+            val t = Tv(home, types = LinkType.entries.toSet() - type - LinkType.OpenVPN)
+            val p = profile.copy(conf = link)
+            assertEquals(TvSender.Result.TooOld, TvSender.send(t.at, p, type = type))
+            assertTrue(t.got.isEmpty()); assertTrue(t.end.isEmpty())
+            t.r.close()
+        }
+    }
+
+    @Test fun aHostileLinkIsRefused() {
+        val t = Tv(home, types = LinkType.entries.toSet())
+        for (c in listOf(
+            realityLink("192.168.1.1"), hysteriaLink("127.0.0.1"), shadowsocksLink("[fe80::1]"), realityLink("router.localhost"),
+            hysteriaLink(pin = ""), realityLink().replace("#phone", "&x=1#phone"), realityLink().replace("type=tcp", "type=xhttp"),
+            realityLink() + "\n" + realityLink(), "ss://x@203.0.113.7:8388", "tuic://a@203.0.113.7:443",
+        )) assertEquals(TvSender.Result.NotTaken, TvSender.send(t.at, profile.copy(conf = c)), c)
+        assertTrue(t.got.isEmpty()); assertTrue(t.end.isEmpty())
+        t.r.close()
     }
 }

@@ -15,6 +15,7 @@ import local.vpnsync.cloud.AWSKey
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.cloud.FirewallPlan
 import local.vpnsync.link.LinkType
+import local.vpnsync.link.ShareLink
 import local.vpnsync.model.ConnectionReport
 import local.vpnsync.model.DemoReport
 import local.vpnsync.model.ProfileFile
@@ -296,6 +297,8 @@ suspend fun Profiles.fetch(device: String, server: String, store: Store): List<P
     withContext(store.io) { save(files, store.profilesDir) }
 }
 
+private val LINKS = setOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks)
+
 /**
  * One device's profiles as text, by type, in the order a choice lists them; empty when it has none that can be used. One
  * fetch brings them all. Read from the server and never written here.
@@ -313,10 +316,17 @@ suspend fun Store.deviceProfiles(server: String, device: String): Map<LinkType, 
         val type = when {
             addon == null && file == "$device.conf" -> LinkType.WireGuard
             addon == "amneziawg" && file == "amneziawg-$device.conf" -> LinkType.AmneziaWG
-            // (Stage 2 adds the Reality, Hysteria2 and Shadowsocks links here, Stage 3 OpenVPN's .ovpn)
+            // (Reality's own folder; its XHTTP links are an add-on's place, "reality-xhttp", and left out)
+            addon == null && file == "$device.txt" -> LinkType.Reality
+            addon == "hysteria2" && file == "hysteria2-$device.txt" -> LinkType.Hysteria2
+            addon == "shadowsocks" && file == "shadowsocks-$device.txt" -> LinkType.Shadowsocks
+            // (Stage 3 adds OpenVPN's .ovpn here)
             else -> continue
         }
-        if (type !in found) found[type] = data.decodeToString()
+        val text = data.decodeToString()
+        // a link's file with no link in it is no profile; one that has a link this app can't read is one that can't be used
+        if (type in LINKS && !ShareLink.holdsLink(text, type)) continue
+        if (type !in found) found[type] = text
     }
     found.toSortedMap()
 }

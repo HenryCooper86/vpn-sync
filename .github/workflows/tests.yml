@@ -88,7 +88,7 @@ jobs:
       # (after setup-java: one test loads the library into a real Java, and on CI no JDK counts as a failure)
       - name: The VPN library's own tests
         working-directory: androidtunnel
-        run: go vet ./... && go test ./...
+        run: go vet ./... && go test -race ./...
       - name: The VPN library
         if: steps.tunnel.outputs.cache-hit != 'true'
         run: androidtunnel/build.sh
@@ -446,9 +446,9 @@ jobs:
             if [ -e "$f" ]; then sudo apparmor_parser -R "$f" 2>/dev/null && echo "taken out: $f" || true; fi
           done
           sudo aa-status 2>/dev/null | grep -iE 'chkpwd|rsyslogd' || echo "no profile for either is loaded"
-      # (AmneziaWG's test also connects with the Android apps' own library, built here: androidtunnel/cmd/try)
+      # (AmneziaWG's, Reality's and the certificates' tests also connect with the Android apps' own library, built here: androidtunnel/cmd/try)
       - uses: actions/setup-go@v5
-        if: startsWith(matrix.test, 'test_amneziawg.sh')
+        if: startsWith(matrix.test, 'test_amneziawg.sh') || startsWith(matrix.test, 'test_reality.sh') || matrix.test == 'test_certs.sh'
         with: { go-version-file: androidtunnel/go.mod, cache-dependency-path: androidtunnel/go.sum }
       - run: tests/server/${{ matrix.test }}
       - name: What AppArmor refused, if the test failed

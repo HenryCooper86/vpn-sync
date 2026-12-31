@@ -24,10 +24,15 @@ your own servers. There are three kinds of machines:
   the VPNs and a small set of VPN Sync tools that count, limit and report.
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
   AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync
-  can also connect with it, with WireGuard or AmneziaWG: the app fetches its own profiles over SSH and brings the
-  tunnel up with a VPN service and library of its own ([androidtunnel/](../androidtunnel/README.md)), as the TV app
-  does. It keeps a WireGuard profile as the secret `this.<server>`, another as `this/<type>/<server>`, and the
-  choice in the setting `this.types` ([more](multiplatform-app.md#connecting-this-phone)). The other types still
+  can also connect with it, with WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks: the app fetches its own
+  profiles over SSH and brings the tunnel up with a VPN service and library of its own
+  ([androidtunnel/](../androidtunnel/README.md)), as the TV app does. The library has three cores: WireGuard's code,
+  AmneziaWG's, and the parts of Xray that Reality, Hysteria2 and Shadowsocks need (kind 3). For kind 3 the settings
+  are JSON, which the library reads strictly and builds Xray's configuration from. The app makes that JSON from the
+  server's link ([`link/ShareLink.kt` and `link/XrayConfig.kt`](../multiplatform/shared/src/jvmShared/kotlin/local/vpnsync/link/)).
+  The golden files in `androidtunnel/testdata/xray/` hold links and the settings they become; the Kotlin tests, the Go
+  tests and the server tests all use them. It keeps a WireGuard profile as the secret `this.<server>`, another as `this/<type>/<server>`, and the
+  choice in the setting `this.types` ([more](multiplatform-app.md#connecting-this-phone)). TUIC and OpenVPN still
   need their own apps. A Linux computer that has the app can too, with the kernel's WireGuard
   ([below](#what-runs-as-root-on-a-linux-computer)), and a Windows computer, with WireGuard's driver
   ([below](#what-runs-as-system-on-a-windows-computer)). The Mac and iPhone apps don't yet: what would connect them
@@ -73,7 +78,7 @@ iPhone app and the Android/desktop app can all do the same things and agree on w
 | `shared/` | Swift used by the Mac app, the iPhone app and the demo: parsers for what the server tools print, cloud provider APIs, the sealed export file, the English and Chinese strings | Swift |
 | `apple/` | What would connect the Mac and the iPhone, compiled only with `VPNSYNC_TUNNEL` and never run: WireGuard's Apple library (`WireGuardKit/`), the tunnel extension (`Tunnel/`, `Mac/`, `Phone/`), what the app tells the system (`Engine/`) and what app and extension share (`Link/`) | Swift, C, Go |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app, one codebase (`shared/`, `androidApp/`, `desktopApp/`, `tvApp/`), with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
-| `androidtunnel/` | The library that connects the Android phone's and TV's apps, with WireGuard's code and AmneziaWG's | Go, C |
+| `androidtunnel/` | The library that connects the Android phone's and TV's apps, with WireGuard's code, AmneziaWG's and parts of Xray | Go, C |
 | `wintunnel/` | The Windows service that connects the Windows app's computer, on WireGuard's own tunnel code and signed driver | Go |
 | `homegate/` | The program that lets this Mac be the one at home for Reach Home | Go |
 | `server/` | Everything that goes onto a server: `install.sh`, the tools in `bin/`, their libraries in `lib/`, add-ons in `addons/`, systemd units in `systemd/` | bash, Python |

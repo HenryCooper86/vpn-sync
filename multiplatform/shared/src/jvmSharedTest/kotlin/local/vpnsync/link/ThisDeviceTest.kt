@@ -599,4 +599,76 @@ class ThisDeviceTest : StoreTest() {
         assertFailsWith<StoreError.Failed> { t.setUp(s, "Tokyo", "tv") }
         check("the old one as it was", listOf(kept("Tokyo"), disguised("Tokyo"), t.entry("Tokyo")?.device), listOf(tokyo.profile("pixel"), tokyo.amneziaProfile("pixel"), "pixel"))
     }
+
+    /** [engine] as Android's, with every type it has a core for. */
+    private class Every(private val inner: FakeEngine) : LinkEngine by inner {
+        override val types = LinkType.entries.toSet() - LinkType.OpenVPN
+        override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text, options)
+    }
+
+    @Test fun aDeviceWithOnlyLinksIsSetUpWithTheFirst() = storeTest {
+        val now = { start.toEpochMilli() + testScheduler.currentTime }
+        engine = FakeEngine(now)
+        servers()
+        val t = ThisDevice(platform.prefs, platform.secrets, Every(engine), backgroundScope, now)
+        val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO), exported("Paris", PARIS)))
+        val real = connector.respondOn
+        fun gives(vararg files: Pair<String, String>) { connector.respondOn = { c, x -> if ("--device" in x) ok(tars(files.toList())) else real(c, x) } }
+        gives("Links/shadowsocks/pixel.txt" to shadowsocksLink(), "Reality/pixel.txt" to realityLink(), "Links/hysteria2/pixel.txt" to hysteriaLink())
+        t.setUp(s, "Tokyo", "pixel")
+        val tokyo = LinkEntry("Tokyo", "pixel")
+        check("the three, Reality first", t.has(tokyo).toList() to t.use(tokyo), listOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks) to LinkType.Reality)
+        check("no WireGuard", kept("Tokyo"), null)
+        t.connect(); advanceTimeBy(3_000); check("connects", t.link to engine.up, LinkState.Connected to realityLink())
+        t.disconnect(); advanceTimeBy(3_000)
+
+        // a Hysteria2 link from before links named the certificate: left out beside another, and said alone
+        gives("Links/hysteria2/pixel.txt" to hysteriaLink(pin = ""), "Links/shadowsocks/pixel.txt" to shadowsocksLink())
+        t.setUp(s, "Paris", "pixel")
+        val paris = LinkEntry("Paris", "pixel")
+        check("Shadowsocks alone", t.has(paris) to t.use(paris), setOf(LinkType.Shadowsocks) to LinkType.Shadowsocks)
+        t.forget("Paris")
+        gives("Links/hysteria2/pixel.txt" to hysteriaLink(pin = ""))
+        val e = assertFailsWith<StoreError.Failed> { t.setUp(s, "Paris", "pixel") }
+        check("what to do", e.message, "This Hysteria2 link has no certificate pin, so VPN Sync can't tell your server from another. " +
+            "Choose Set Up This Server… in the server's menu, then try again.")
+    }
+
+    @Test fun aTypeTheServerGotLaterIsFoundWhateverIsHere() = storeTest {
+        val now = { start.toEpochMilli() + testScheduler.currentTime }
+        engine = FakeEngine(now)
+        servers()
+        val t = ThisDevice(platform.prefs, platform.secrets, Every(engine), backgroundScope, now)
+        val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO)))
+        val real = connector.respondOn
+        var fetched = 0
+        fun gives(vararg files: Pair<String, String>) { connector.respondOn = { c, x -> if ("--device" in x) { fetched++; ok(tars(files.toList())) } else real(c, x) } }
+        val wireGuard = "WireGuard/pixel.conf" to tokyo.profile("pixel")
+        gives(wireGuard, "Reality/pixel.txt" to realityLink())
+        t.setUp(s, "Tokyo", "pixel")
+        check("two, WireGuard in use", t.has(tokyoEntry) to t.use(tokyoEntry), setOf(LinkType.WireGuard, LinkType.Reality) to LinkType.WireGuard)
+        t.connect(); advanceTimeBy(5_000)
+        val before = kept("Tokyo"); val since = t.since
+        engine.log.clear(); fetched = 0
+
+        // the server got Shadowsocks since: found by itself, once while the app runs, with two types here already
+        gives(wireGuard, "Reality/pixel.txt" to realityLink(), "Links/shadowsocks/pixel.txt" to shadowsocksLink())
+        t.lookForTypes(s, "Tokyo"); t.lookForTypes(s, "Tokyo")
+        check("found, asked once", t.has(tokyoEntry) to fetched, setOf(LinkType.WireGuard, LinkType.Reality, LinkType.Shadowsocks) to 1)
+        check("the one in use is the one it was", listOf(kept("Tokyo"), t.use(tokyoEntry)), listOf(before, LinkType.WireGuard))
+        check("never down", listOf(engine.log, t.link, t.since), listOf(mutableListOf<String>(), LinkState.Connected, since))
+
+        // and Hysteria2 after that: not by itself a second time, but when the person asks
+        gives(wireGuard, "Reality/pixel.txt" to realityLink(), "Links/shadowsocks/pixel.txt" to shadowsocksLink(), "Links/hysteria2/pixel.txt" to hysteriaLink())
+        t.lookForTypes(s, "Tokyo"); check("not by itself again", (LinkType.Hysteria2 in t.has(tokyoEntry)) to fetched, false to 1)
+        t.lookForTypes(s, "Tokyo", again = true)
+        check("asked", (LinkType.Hysteria2 in t.has(tokyoEntry)) to fetched, true to 2)
+        check("still never down", listOf(engine.log, t.link, t.since), listOf(mutableListOf<String>(), LinkState.Connected, since))
+
+        // the server has nothing more: asking again fetches, and changes nothing
+        val all = t.has(tokyoEntry)
+        t.lookForTypes(s, "Tokyo", again = true); check("as it was", t.has(tokyoEntry) to fetched, all to 3)
+    }
 }

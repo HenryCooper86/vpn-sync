@@ -4,7 +4,8 @@ import local.vpnsync.model.ServerDisguise
 
 /** What the TV looks at in a WireGuard profile before it's kept. The tunnel's library reads it whole when it connects. */
 object WireGuardConf {
-    enum class Problem { NotAProfile, Disguised, NotWhole, Programs }
+    /** ([NoPin] is a Hysteria2 link's, [local.vpnsync.link.ProfileCheck]: a TV answers with these names, whatever the type.) */
+    enum class Problem { NotAProfile, Disguised, NotWhole, Programs, NoPin }
 
     /** Why [conf] can't be used on the TV, or null. */
     fun problem(conf: String): Problem? {

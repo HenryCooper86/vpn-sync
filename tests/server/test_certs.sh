@@ -4,7 +4,9 @@
 # the link as it is. Each gets through to a web server only the server reaches; when the server shows another
 # certificate, neither goes on, though an app that skips the check would. And Clash Meta, sing-box and Xray through
 # Reality, with the newest Xray. Xray as an app (v2rayNG and others are built on it) holds Hysteria2's server to the
-# link's certificate the same way, and no longer starts when told only to skip the check.
+# link's certificate the same way, and no longer starts when told only to skip the check. The Android apps' own library
+# (androidtunnel/cmd/try, tests/server/xray_try.sh) connects with the Hysteria2 and Reality links too, and to no other
+# certificate.
 #   tests/server/test_certs.sh     (needs docker, GitHub and www.microsoft.com)
 # Everything it makes is called vpnsync-certs-* and removed again.
 set -uo pipefail
@@ -13,10 +15,13 @@ T=vpnsync-certs
 fails=0
 ok() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
 tmp=$(mktemp -d)
-wipe() { docker rm -f $T-srv $T-cli $T-web >/dev/null 2>&1; docker network rm $T-a $T-b >/dev/null 2>&1; }
+wipe() { docker rm -f $T-srv $T-cli $T-web $T-try $T-build >/dev/null 2>&1; docker network rm $T-a $T-b >/dev/null 2>&1; }
 trap 'wipe; docker rmi -f $T-img >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 s() { docker exec -i $T-srv bash -c "$1"; }
 c() { docker exec -i $T-cli bash -c "$1"; }
+# shellcheck source=tests/server/xray_try.sh
+. tests/server/xray_try.sh
+golden
 printf 'FROM debian:12\nENV DEBIAN_FRONTEND=noninteractive\nRUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus iproute2 iptables python3 openssl curl procps qrencode ca-certificates unzip tzdata >/dev/null 2>&1\nCMD ["/sbin/init"]\n' \
 	| docker build -q -t $T-img - >/dev/null || { echo "FAIL no image"; exit 1; }
 wipe
@@ -87,6 +92,9 @@ own "$(sed -E 's/&pinSHA256=[0-9a-f]+//' <<< "$l")"; ok "where the link without 
 s 'vpn-addon profiles' >/dev/null 2>&1; n=$(link hysteria2)
 ok "links written again name the certificate there is" "$([[ "$n" != "$l" ]] && grep -o 'pinSHA256=[0-9a-f]*' <<< "$n")" "pinSHA256=$(pin hysteria2)"
 own "$n"; ok "and get through" "$(got 1083)" 100
+# a link from older tools has no certificate in it; an update of the tools writes the links again (the installer's own line)
+s "sed -i -E 's/&pinSHA256=[0-9a-f]+//' /root/vpn-setup/addons/hysteria2/phone.txt"; again=$(grep -m1 'vpn-addon profiles' server/install.sh)
+ok "an update gives an older link its certificate" "$(link hysteria2 | grep -c pinSHA256),${again:+found},$(s "$again"; link hysteria2 | grep -o 'pinSHA256=[0-9a-f]*')" "0,found,pinSHA256=$(pin hysteria2)"
 s 'rm /etc/vpn-sync/addons/tuic/cert.pem; vpn-addon profiles' >/dev/null 2>&1
 ok "no certificate to read: a link without one, not a wrong one" "$(link tuic | grep -c pinSHA256),$(link tuic | grep -c 'allow_insecure=1')" 0,1
 # ---- Reality: Clash Meta says it knows the newer key exchange, or Xray takes it for a stranger
@@ -134,5 +142,13 @@ xray "$l"; ok "hysteria2: Xray not to a server with another certificate" "$(got 
 back hysteria2
 xconf "$l" insecure; r=$(c 'xray run -test -c /x.json 2>&1'); st=$?
 ok "hysteria2: Xray refuses to start when told only to skip the check" "$([[ $st -ne 0 ]] && grep -o -m1 allowInsecure <<< "$r" | head -1)" allowInsecure
+# ---- the Android apps' own library, with the links as the server wrote them
+try_up $T-a $T-img || { ok "a device with the apps' library starts" no yes; exit 1; }
+ok "the apps' library: Reality" "$(tryit "$(link reality)" $WEB:8000 | cut -d' ' -f1,2)" "ok answered"
+ok "the apps' library: Hysteria2 with the link's certificate" "$(tryit "$l" $WEB:8000 | cut -d' ' -f1,2)" "ok answered"
+other hysteria2
+ok "the apps' library: not to a server with another certificate" "$(tryit "$l" $WEB:8000 10 | cut -d' ' -f1-3)" "failed timeout no-answer"
+back hysteria2
+ok "the apps' library: and with its own again, through" "$(tryit "$l" $WEB:8000 | cut -d' ' -f1,2)" "ok answered"
 clash reality older; echo "     (as profiles were up to 1.18.0: $(got 1082 6) of 100 bytes)"          # (not a check: a later Clash Meta or Xray may do without)
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

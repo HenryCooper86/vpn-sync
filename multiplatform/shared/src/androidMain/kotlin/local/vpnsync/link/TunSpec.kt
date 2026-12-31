@@ -2,7 +2,10 @@ package local.vpnsync.link
 
 import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.UnknownHostException
 
 /** What Android is to be told of the tun, whichever core reads from it. */
 internal data class TunSpec(
@@ -24,6 +27,19 @@ internal data class TunSpec(
                 LinkProfile.Apps(own.includedApplications.toList(), own.excludedApplications.toList()),
                 besides = c.peers.size != 1 || routes.none { it.prefix == 0 })
         }
+
+        /**
+         * For the types whose profile is a link, which says nothing of a tun. The address is only this device's end of it. All
+         * of IPv6 goes in too: without an address for it, and with the server maybe without any, it's blocked and doesn't
+         * go past the VPN. The name servers are those that the server names to apps with a subscription (server/lib/subrender.py).
+         */
+        fun ofLink(apps: LinkProfile.Apps?): TunSpec = TunSpec(
+            listOf(net("172.19.0.1", 30)), listOf(net("0.0.0.0", 0), net("::", 0)), listOf("1.1.1.1", "8.8.8.8").map { InetAddress.getByName(it) }, emptyList(),
+            // (what [XrayConfig] says too: the library takes the smaller of the two)
+            mtu = 1500, apps ?: LinkProfile.Apps(emptyList(), emptyList()), besides = false,
+        )
+
+        private fun net(address: String, prefix: Int) = Net(InetAddress.getByName(address), prefix)
     }
 }
 
@@ -32,8 +48,15 @@ internal class Ready(val kind: Int, val settings: String, val tun: TunSpec) {
     override fun toString(): String = "Ready($kind)"
 }
 
-/** [profile] made ready. Looks up the server's name, so it may take a while; throws [LinkFailed]. */
-internal fun ready(profile: TypedProfile, options: LinkOptions, own: String, installed: (String) -> Boolean): Ready {
+/**
+ * [profile] made ready. Looks up the server's name, so it may take a while; throws [LinkFailed]. [fromOutside]: the
+ * profile came from someone else ([ProfileCheck.problemFromOutside]).
+ */
+internal fun ready(
+    profile: TypedProfile, options: LinkOptions, own: String, fromOutside: Boolean = false,
+    lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName, installed: (String) -> Boolean,
+): Ready {
+    if (profile.type in LINKS) return readyLink(profile, options, own, fromOutside, lookUp, installed)
     // (WireGuard's parser refuses the disguise's lines)
     val disguise = when (profile.type) {
         LinkType.WireGuard -> null
@@ -46,6 +69,35 @@ internal fun ready(profile: TypedProfile, options: LinkOptions, own: String, ins
     if (c.peers.any { p -> p.endpoint.isPresent && !p.endpoint.get().resolved.isPresent }) throw LinkFailed(LinkFailed.Why.NoName)
     val settings = c.toWgUserspaceString()
     return if (disguise == null) Ready(Native.WIREGUARD, settings, TunSpec.of(c)) else Ready(Native.AMNEZIAWG, disguised(settings, disguise.uapi), TunSpec.of(c))
+}
+
+private val LINKS = setOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks)
+
+private fun readyLink(
+    profile: TypedProfile, options: LinkOptions, own: String, fromOutside: Boolean, lookUp: (String) -> Array<InetAddress>, installed: (String) -> Boolean,
+): Ready {
+    val problem = if (fromOutside) ProfileCheck.problemFromOutside(profile) else ProfileCheck.problem(profile)
+    val link = ShareLink.parse(profile.text)
+    if (problem != null || link == null) throw LinkFailed(LinkFailed.Why.Other)
+    val address = addressOf(link.host, fromOutside, lookUp) ?: throw LinkFailed(LinkFailed.Why.NoName)
+    return Ready(Native.XRAY, XrayConfig.config(profile, address), TunSpec.ofLink(LinkProfile.chosenApps(options, own, installed)))
+}
+
+/**
+ * Where [host] leads, for the library, which looks nothing up; null when it leads nowhere. IPv4 if there is one, as
+ * WireGuard's library chooses: Android leaves out the kind that the device's network doesn't have. What no server can be at
+ * is as good as nothing: a name that is blocked often leads to 0.0.0.0. [fromOutside]: neither to this device nor to its own
+ * network, which a name can do as well as an address. It's looked at here and not when the profile comes, since a name can
+ * lead elsewhere later, and what is looked at here is what is connected to. As no name found it's tried again: a Wi-Fi with
+ * a page to sign in on leads every name to itself until then.
+ */
+internal fun addressOf(host: String, fromOutside: Boolean, lookUp: (String) -> Array<InetAddress>): String? {
+    val there = try { lookUp(host).toList() } catch (_: UnknownHostException) { emptyList() }.filter {
+        // (one on the link itself is nothing without its interface, which the library doesn't take)
+        !it.isAnyLocalAddress && !it.isMulticastAddress && !(it is Inet6Address && it.isLinkLocalAddress) &&
+            (!fromOutside || ShareLink.isPublic(it.hostAddress.orEmpty()))
+    }
+    return (there.firstOrNull { it is Inet4Address } ?: there.firstOrNull())?.hostAddress
 }
 
 /** The disguise's lines come right after the key: they have to be there before the first peer. */

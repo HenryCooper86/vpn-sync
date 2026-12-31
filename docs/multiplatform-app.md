@@ -61,7 +61,8 @@ has its notification while it's on).
 ## Connecting this phone
 
 A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches that device's
-profiles over SSH and connects with WireGuard or AmneziaWG (`androidMain/link/AndroidTunnel.kt`, also the TV's).
+profiles over SSH and connects with WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks
+(`androidMain/link/AndroidTunnel.kt`, also the TV's).
 The model is shared and tested without a phone (`link/`): what is wanted against what is up (`LinkModel.kt`), this
 device's profiles (`ThisDevice.kt`), the apps (`AppChoice.kt`, `LinkProfile.kt`) and trusted Wi-Fi (`Away.kt`). It
 lives outside the activity and the app lock: a foreground service (`androidApp/LinkService.kt`), a receiver for the
@@ -72,8 +73,9 @@ it; **Get Its Profile Again** takes the tunnel down first, so it reaches a serve
 with the block on too.
 
 **What runs the tunnel.** One library of the app's own, `libvpnsync-tunnel.so`
-([androidtunnel/](../androidtunnel/README.md): Go, with WireGuard's own code and AmneziaWG's), and one `VpnService`
-of its own, `TunnelService` (`shared/`, `androidMain/link/`), for every type. WireGuard's Android library is still
+([androidtunnel/](../androidtunnel/README.md): Go, with three cores: WireGuard's own code, AmneziaWG's and the parts
+of Xray that Reality, Hysteria2 and Shadowsocks need), and one `VpnService` of its own, `TunnelService` (`shared/`,
+`androidMain/link/`), for every type. WireGuard's Android library is still
 there, only to read profiles: its service is taken out of the manifest and its native libraries are left out of the
 APK. The libraries are compressed in the APK. They are built for arm64-v8a, armeabi-v7a and x86_64, not 32-bit x86.
 
@@ -83,7 +85,18 @@ server. A WireGuard profile is kept as the secret `this.<server>`, any other as 
 there are and which is chosen, and nothing when it's WireGuard alone. A chosen type that the server no longer has
 is never swapped for another, and neither is a choice that can't be read (a later version's type, or broken settings):
 connecting is refused until a type is chosen. A type other than WireGuard goes straight to its server, not through another one
-first. The Linux and Windows engines have WireGuard only, so their apps show no choice.
+first. Other types are looked up once each time the app runs, for whatever the device doesn't have yet, and when the
+person asks. The Linux and Windows engines have WireGuard only, so their apps show no choice.
+
+**Reality, Hysteria2 and Shadowsocks.** Their profile is the server's link. `link/ShareLink.kt` reads it and takes only
+what the server writes: a parameter too many, one twice or one missing refuses the link, and so does a Reality link over
+XHTTP. A Hysteria2 link without the server's certificate (`pinSHA256`) isn't connected with. `link/XrayConfig.kt` turns
+a link into the JSON the library takes (kind 3), with the server's name already looked up; the library reads it strictly
+again ([its README](../androidtunnel/README.md#what-settings-is)). The golden files in `androidtunnel/testdata/xray/`
+are what `XrayConfig` gives, and the Go tests and the server tests (`tests/server/xray_try.sh`) use them too. A link
+says nothing about the tun, so `TunSpec.kt` does: all of IPv4 and IPv6 goes in, IPv6 is blocked there, and the DNS
+servers are 1.1.1.1 and 8.8.8.8. Telling Xray of another network cuts its connections, so the app tells it only when it
+has to. Being connected means something came back through the tunnel.
 
 Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
 precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type
@@ -363,7 +376,8 @@ The Android and TV apps need the VPN library built first: `androidtunnel/build.s
   Windows 10 or 11, or on ARM, and a restart is only imitated.
 - A UI test on the desktop in demo mode that opens every screen.
 - The Android VPN library: `go test` in `androidtunnel/`; `tests/server/test_amneziawg.sh` connects its code to a
-  real AmneziaWG server in containers. On an Android device it has only been tried by hand, on emulators.
+  real AmneziaWG server in containers, and `test_reality.sh` and `test_certs.sh` to Reality, Hysteria2 and Shadowsocks
+  from the server's own links. On an Android device all five types have only been tried by hand, on emulators.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
 

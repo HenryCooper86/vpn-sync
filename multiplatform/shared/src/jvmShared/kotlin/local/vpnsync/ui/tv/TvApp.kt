@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -349,18 +351,22 @@ private fun TvTypes(m: TvModel, e: TvEntry, close: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(tr("Connect with"), fontSize = 36.sp, fontWeight = FontWeight.Bold)
         Text(e.server, Modifier.padding(top = 8.dp), fontSize = 19.sp, color = palette.secondary)
-        TvGroup(null, Modifier.padding(top = 24.dp).width(640.dp)) {
-            for (type in has) TvRow(
-                { m.useType(e, type); close() },
-                Modifier.then(if (type == (use.takeIf { it in has } ?: has.firstOrNull())) Modifier.focusRequester(start) else Modifier)
-                    .semantics { selected = type == use }.testTag("tv-type-${type.id}"),
-                Role.RadioButton,
-            ) { focused ->
-                if (type == use) LucideIcon("circle-check", size = 24.dp, tint = if (focused) LocalContentColor.current else palette.online)
-                else Box(Modifier.padding(2.dp).size(20.dp).border(2.dp, LocalContentColor.current.copy(alpha = 0.4f), CircleShape))
-                Column(Modifier.weight(1f)) {
-                    Text(type.shown, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    Text(typeAbout(type), fontSize = 15.sp, lineHeight = 19.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
+        // (with many types the list is taller than the screen: it scrolls, and Cancel stays where it can be seen)
+        TvGroup(null, Modifier.padding(top = 24.dp).width(640.dp).weight(1f, fill = false)) {
+            val scroll = rememberScrollState()
+            Column(Modifier.weight(1f, fill = false).fades({ scroll.canScrollBackward }, { scroll.canScrollForward }).verticalScroll(scroll)) {
+                for (type in has) TvRow(
+                    { m.useType(e, type); close() },
+                    Modifier.then(if (type == (use.takeIf { it in has } ?: has.firstOrNull())) Modifier.focusRequester(start) else Modifier)
+                        .semantics { selected = type == use }.testTag("tv-type-${type.id}"),
+                    Role.RadioButton,
+                ) { focused ->
+                    if (type == use) LucideIcon("circle-check", size = 24.dp, tint = if (focused) LocalContentColor.current else palette.online)
+                    else Box(Modifier.padding(2.dp).size(20.dp).border(2.dp, LocalContentColor.current.copy(alpha = 0.4f), CircleShape))
+                    Column(Modifier.weight(1f)) {
+                        Text(type.shown, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        Text(typeAbout(type), fontSize = 15.sp, lineHeight = 19.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
+                    }
                 }
             }
         }

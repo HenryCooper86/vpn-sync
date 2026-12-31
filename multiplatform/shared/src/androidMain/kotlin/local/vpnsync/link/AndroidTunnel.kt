@@ -7,7 +7,11 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +44,12 @@ import local.vpnsync.platform.ActivityBridge
  * **protect** is called by the library on the thread that starts the tunnel or tells of another network. It only asks
  * Android, and waits for nothing of this.
  */
-class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge) : LinkEngine {
-    override val types: Set<LinkType> get() = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+class AndroidTunnel(
+    private val app: Context, private val bridge: ActivityBridge,
+    /** The profiles come from someone else, over the home network, as a TV's do: a link's name may then not lead back into it. */
+    private val fromOutside: Boolean = false,
+) : LinkEngine {
+    override val types: Set<LinkType> get() = setOf(LinkType.WireGuard, LinkType.AmneziaWG, LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks)
 
     /** (When Android's answer is yes, another app that is the VPN stops being it at that moment: only asked when connecting comes next.) */
     override fun allowed(): Boolean = try { VpnService.prepare(app) == null } catch (_: Exception) { false }
@@ -58,7 +66,7 @@ class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge
         try {
             // (the name first: it's asked for through what is up, and that stays when it isn't found. The library too: a
             // tun that nobody reads would take everything and lead nowhere)
-            val ready = ready(profile, options, app.packageName, ::installed)
+            val ready = ready(profile, options, app.packageName, fromOutside, installed = ::installed)
             Native.load()
             turn.withLock {
                 if (VpnService.prepare(app) != null) throw LinkFailed(LinkFailed.Why.NotAllowed)
@@ -84,7 +92,7 @@ class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge
         // (the library's from here on, and closed by it whatever comes)
         val handle = Native.start(ready.kind, tun.detachFd(), ready.settings, service)
         if (handle < 0) { Log.w(TunnelService.TAG, "the tunnel didn't start: $handle"); throw LinkFailed(whyOf(handle)) }
-        running = Up(handle, service, at, io.launch { follow(handle) })
+        running = Up(handle, service, at, io.launch { follow(handle, cuts = ready.kind == Native.XRAY) })
     }
 
     /**
@@ -113,10 +121,31 @@ class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge
      * Tells the library when the device is on another network, for as long as the tunnel is up ([followNetworks] says when).
      * Android itself sends what a socket outside the VPN sends over the network that is there now; what is missing without
      * this is the word to the server, which goes on sending to the old address until something comes from the new one.
+     * [cuts]: the word ends every connection through the tunnel, as with Xray, so it's only said when it has to be.
      */
-    private suspend fun follow(handle: Int) = followNetworks(networks()) {
+    private suspend fun follow(handle: Int, cuts: Boolean) = followNetworks(if (cuts && Build.VERSION.SDK_INT >= 31) network() else networks(), cuts) {
         Native.networkChanged(handle).also { Log.i(TunnelService.TAG, "another network: $it") }
     }
+
+    /**
+     * Only the network that Android sends over now: with mobile data on beside the Wi-Fi, what becomes of it there is
+     * nothing to a tunnel over the Wi-Fi. (Android tells that of the network under a VPN from Android 12 on.)
+     */
+    @RequiresApi(31)
+    private fun network(): Flow<Map<Network, Boolean>> = callbackFlow {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val seen = object : ConnectivityManager.NetworkCallback() {
+            private var now: Network? = null
+            override fun onAvailable(n: Network) { if (now != n) { now = n; trySend(mapOf(n to true)) } }
+            override fun onLost(n: Network) { if (now == n) { now = null; trySend(emptyMap()) } }
+        }
+        val asked = try { cm.registerBestMatchingNetworkCallback(internet(), seen, Handler(Looper.getMainLooper())); true }
+            catch (e: RuntimeException) { Log.w(TunnelService.TAG, "the network: ${e.javaClass.simpleName}"); false }
+        awaitClose { if (asked) cm.unregisterNetworkCallback(seen) }
+    }.conflate()
+
+    /** (a request leaves VPNs out unless it asks for them) */
+    private fun internet() = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
 
     /** The networks under the VPN, and whether each leads to the internet as far as Android knows. */
     private fun networks(): Flow<Map<Network, Boolean>> = callbackFlow {
@@ -128,9 +157,9 @@ class AndroidTunnel(private val app: Context, private val bridge: ActivityBridge
             override fun onLost(n: Network) = say { there.remove(n) }
             private fun say(what: () -> Unit) { val was = there.toMap(); what(); if (there != was) trySend(there.toMap()) }
         }
-        // (a request leaves VPNs out unless it asks for them. Without an answer it goes on as it is: see [follow])
+        // (without an answer it goes on as it is: see [follow])
         val asked = try {
-            cm.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), seen); true
+            cm.registerNetworkCallback(internet(), seen); true
         } catch (e: RuntimeException) { Log.w(TunnelService.TAG, "the networks: ${e.javaClass.simpleName}"); false }
         awaitClose { if (asked) cm.unregisterNetworkCallback(seen) }
     }.conflate()

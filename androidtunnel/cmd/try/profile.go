@@ -48,6 +48,9 @@ var lookup = func(host string) ([]netip.Addr, error) {
 
 // convert turns a profile with one peer into what core.Start takes (README.md, "What settings is").
 func convert(conf string) (profile, error) {
+	if strings.HasPrefix(conf, "{") { // Xray's configuration, as the app makes it out of a link: it's the settings already
+		return profile{kind: core.Xray, settings: conf, address: netip.MustParsePrefix("172.19.0.1/30"), mtu: 1500}, nil
+	}
 	p := profile{kind: core.WireGuard, mtu: 1280}
 	var section, private, public, psk, endpoint, keepalive string
 	var lines, allowed []string

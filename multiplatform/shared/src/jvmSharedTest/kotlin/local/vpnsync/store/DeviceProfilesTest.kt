@@ -44,6 +44,23 @@ class DeviceProfilesTest : StoreTest() {
         check("nothing of pixel's", s.deviceProfiles("Tokyo", "pixel"), emptyMap<LinkType, String>())
     }
 
+    @Test fun theLinksAreFound() = storeTest {
+        val s = serverWith("Reality/pixel.txt" to "vless://id@203.0.113.7:443#pixel", "Reality/pixel-reality-qr.png" to "png",
+            "Links/hysteria2/pixel.txt" to "hysteria2://p@203.0.113.7:8444/#pixel", "Links/shadowsocks/pixel.txt" to "ss://u@203.0.113.7:8388#pixel",
+            "Links/reality-xhttp/pixel.txt" to "vless://id@203.0.113.7:8448#pixel", "Links/tuic/pixel.txt" to "tuic://x@203.0.113.7:8443#pixel",
+            "Reality/pixel2.txt" to "vless://id@203.0.113.7:443#pixel2", "Links/hysteria2/tv.txt" to "hysteria2://p@203.0.113.7:8444/#tv",
+            "WireGuard/pixel.conf" to "wg")
+        // (one the app can't read is listed all the same: it is there, and is said to be one that can't be used)
+        check("by type", s.deviceProfiles("Tokyo", "pixel").keys.toList(),
+            listOf(LinkType.WireGuard, LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks))
+        check("the link", s.deviceProfiles("Tokyo", "pixel")[LinkType.Reality], "vless://id@203.0.113.7:443#pixel")
+    }
+
+    @Test fun aLinkFileWithoutALinkIsNone() = storeTest {
+        val s = serverWith("Reality/pixel.txt" to "vless://", "Links/hysteria2/pixel.txt" to "", "Links/shadowsocks/pixel.txt" to "vless://a@b:1")
+        check("nothing", s.deviceProfiles("Tokyo", "pixel"), emptyMap<LinkType, String>())
+    }
+
     @Test fun theSampleHasBoth() = storeTest {
         val s = store(demo = true)
         check("on Tokyo", s.deviceProfiles("Tokyo", "alex-iphone").keys.toList(), listOf(LinkType.WireGuard, LinkType.AmneziaWG))
