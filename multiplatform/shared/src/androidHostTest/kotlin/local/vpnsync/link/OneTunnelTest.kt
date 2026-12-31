@@ -409,13 +409,13 @@ class OneTunnelTest {
     @Test fun afterTheAppWasEndedTheOtherTypesBeginWithTheName() = runTest {
         for (it in listOf(wireGuard, TypedProfile(LinkType.AmneziaWG, wireGuard.text.replace("[Peer]", STANDARD + "[Peer]")), link, TypedProfile(LinkType.Hysteria2, hysteriaLink(name)), TypedProfile(LinkType.Shadowsocks, shadowsocksLink(name)))) {
             val s = System(); val t = OneTunnel(backgroundScope); val id = it.type.id
-            // (WireGuard's own library asks for its names, the usual way, and not where this sees it)
-            val asked = if (it.type == LinkType.WireGuard || it.type == LinkType.AmneziaWG) emptyList() else listOf("usual $name")
+            // (WireGuard's own library asks Java for its names, the usual way, and not where this sees it: for the tests, names lead where androidHostTest/hosts says)
+            val itself = it.type == LinkType.WireGuard || it.type == LinkType.AmneziaWG; val asked = if (itself) emptyList() else listOf("usual $name")
             assertFalse(t.shutAgain(it.type, hold, s), id); assertTrue(s.log.isEmpty(), id)
             repeat(2) { _ -> assertEquals(LinkFailed.Why.NoName, t.fails(it, hold, s), id) }
             assertEquals(asked + asked, s.asked, id); assertEquals(asked.map { "name" } + asked.map { "name" }, s.log, id); assertEquals(0, s.asks, id); assertFalse(t.shut, id); assertNull(s.now, id)
             // found: Android is asked, and there is its own tun
-            val there = it.copy(text = it.text.replace(name, "198.51.100.9")); s.log.clear()
+            val there = it.copy(text = it.text.replace(name, "found.example.org")); s.leads["found.example.org"] = "198.51.100.9"; s.log.clear()
             t.connect(there, hold, s); assertEquals(1, s.asks, id); assertEquals(listOf("come", "tun 1", "go start"), s.log.filter { l -> l != "name" }.map { l -> l.substringBefore(" +") }, id); t.down()
         }
     }

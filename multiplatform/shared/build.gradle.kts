@@ -167,3 +167,10 @@ tasks.configureEach { if (name != "zhStrings" && name != "serverTools" && name !
 // The TV's tests press key after key through whole pages. Linux draws each step without a graphics chip there, and the
 // longest take more than the minute a test has otherwise (runComposeUiTest's own testTimeout can't make it longer).
 tasks.withType<Test>().configureEach { systemProperty("kotlinx.coroutines.test.default_timeout", "10m") }
+
+// WireGuard's library asks Java itself where a name leads. In these tests that is what this file says, and no name server is asked.
+val hosts = file("src/androidHostTest/hosts")
+tasks.withType<Test>().matching { it.name == "testAndroidHostTest" }.configureEach {
+    inputs.file(hosts).withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("jdk.net.hosts.file", hosts.path)
+}
