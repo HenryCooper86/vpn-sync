@@ -34,9 +34,9 @@ class AwayTest {
     private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs()) {
         init { Strings.language = Strings.Language.English }
         val now = { scope.testScheduler.currentTime + 1_800_000_000_000L }
-        val engine = FakeEngine(now)
+        val engine = FakeEngine(now); val typed = TypedEngine(engine)
         val secrets = MemorySecrets().apply { set("this.Lab", profile(TOKYO)) }
-        val t = run { prefs.setString("this.profiles", "[\"Lab/phone\"]"); ThisDevice(prefs, secrets, engine, scope.backgroundScope, now) }
+        val t = run { prefs.setString("this.profiles", "[\"Lab/phone\"]"); ThisDevice(prefs, secrets, typed, scope.backgroundScope, now) }
         var other = false
         var may = true
         val away = Away(prefs, { t }, allowed = { may }) { other }
@@ -65,6 +65,25 @@ class AwayTest {
         assertEquals(LinkState.Connected, f.t.link)
         f.away.forget("home")
         f.t.disconnect(); runCurrentAll(f)
+    }
+
+    /** A trusted Wi-Fi is one of the ways out of a connection that is over and lets nothing out: the person said that there's to be no VPN there. */
+    @Test fun aTrustedWifiEndsOneThatLetsNothingOut() = runTest {
+        val f = Fx(this); f.engine.keepsShut = true
+        val broken = LinkFailed(LinkFailed.Why.Other, sentence = "Broken off.")
+        f.away.enable(true); f.away.trust("home"); f.away.seen(Net.Other); f.later(); assertEquals(LinkState.Connected, f.t.link)
+        f.engine.over = broken; f.later(); assertEquals(LinkState.NoAnswer, f.t.link); assertEquals("true", f.prefs.values["this.reached"])
+        // no network, and another that isn't trusted: it stays so
+        for (net in listOf(Net.None, Net.Other, Net.Wifi("cafe"), Net.Wifi(null))) { f.away.seen(net); f.later(); assertEquals(LinkState.NoAnswer, f.t.link); assertEquals(0, f.engine.opened) }
+        f.away.seen(Net.Wifi("home")); f.later()
+        assertEquals(LinkState.Off, f.t.link); assertNull(f.engine.up); assertEquals(1, f.engine.opened); assertNull(f.prefs.values["this.reached"]); assertNull(f.t.note)
+        // away again: a first connection, which is off when it fails for good
+        f.engine.answers = false; f.away.seen(Net.Other); f.scope.advanceTimeBy(1_100); assertEquals(LinkState.Connecting, f.t.link); assertEquals(false, f.engine.options!!.hold)
+        f.typed.ended = broken; f.later(); assertEquals(LinkState.Off, f.t.link); assertEquals("Broken off.", f.t.detail); assertNull(f.engine.up)
+        // the same while it's being tried again from there
+        f.engine.answers = true; f.away.seen(Net.Wifi("cafe")); f.later(); f.engine.over = broken; f.later(); f.engine.dead = true; f.t.tryAgain(); f.scope.advanceTimeBy(1_100)
+        f.away.seen(Net.Wifi("home")); f.scope.advanceTimeBy(60_000); f.away.look(); f.scope.advanceTimeBy(1_100)
+        assertEquals(LinkState.Off, f.t.link); assertNull(f.engine.up)
     }
 
     @Test fun aPersonsPressStandsUntilTheNetworkIsAnother() = runTest {
