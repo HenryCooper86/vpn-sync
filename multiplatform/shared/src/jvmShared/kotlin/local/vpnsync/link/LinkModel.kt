@@ -365,8 +365,10 @@ open class LinkModel(
     fun connectAgain(started: Boolean) {
         if (on || prefs.bool(kept + WAS_ON) != true) return
         // (turned off with the device, then: opening the app later doesn't connect either)
-        if (started && !atStart) { prefs.setBool(kept + WAS_ON, false); return }
-        if (chosen != null && engine.allowed()) want(chosen, pressed = false)
+        if (started && !atStart) prefs.setBool(kept + WAS_ON, false)
+        else if (chosen != null && engine.allowed()) { want(chosen, pressed = false); return }
+        // (it's off, and everything goes outside: whatever connects next is a first one)
+        reached = false
     }
 
     /** The system started the app to be its VPN (Android's Always-on): up, as after the device's start, and again and again. */
@@ -700,7 +702,7 @@ open class LinkModel(
     }
 
     open fun remove(e: LinkEntry) {
-        if (wanted == e) want(null) else if (chosen == e && !on) prefs.setBool(kept + WAS_ON, false)
+        if (wanted == e) want(null) else if (chosen == e && !on) { prefs.setBool(kept + WAS_ON, false); reached = false }
         // (also a type the engine knows that no record names: left from a save that didn't finish; and a later version's)
         val gone = kindsOf(e).has + listOfNotNull(kindsOf(e).use) + (engine.types + LinkType.WireGuard).map { it.id }
         profiles.remove(e); write()

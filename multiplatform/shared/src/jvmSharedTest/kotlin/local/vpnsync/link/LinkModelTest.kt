@@ -412,6 +412,32 @@ class LinkTypesTest {
         i.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, i.m.link); assertNull(i.fake.up); assertNull(f.prefs.values["x.reached"])
     }
 
+    /** What was connected once doesn't make a later connection one that was. */
+    @Test fun whatConnectsNextIsAFirstOne() = test { f ->
+        f.openVpn(); f.m.keep("Paris", "phone", profile(PARIS)); f.m.choose(f.tokyo)
+        fun reached() = f.prefs.values["x.reached"]
+        /** The app as it comes back, after it was connected. */
+        fun back(): Fx { f.prefs.setBool("x.on", true); f.prefs.setString("x.reached", "true"); return Fx(this, f.prefs, f.secrets, keepsShut = true).also { it.fake.dead = true } }
+        fun first(g: Fx, what: String) {
+            advanceTimeBy(60_000); assertFalse("shut" in g.fake.log, what); assertNull(g.fake.up, what); assertNull(reached(), what)
+            g.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, g.m.link, what)
+        }
+        // the device was started, and isn't to connect then
+        back().let { it.m.connectAgain(started = true); assertNull(reached()); assertEquals(LinkState.Off, it.m.link); it.m.connectAway(); first(it, "away") }
+        back().let { it.m.connectAgain(started = true); it.m.systemAsks(); first(it, "always on") }
+        // another app was the VPN by then: it was off
+        back().let { it.fake.may = false; it.m.connectAgain(started = false); assertNull(reached()); it.fake.may = true; it.m.connectAgain(started = false); first(it, "another VPN") }
+        back().let { it.fake.may = false; it.m.connectAgain(started = false); it.m.choose(LinkEntry("Paris", "phone")); it.fake.may = true; it.m.connectAway(); first(it, "another server") }
+        f.prefs.setString("x.chosen", f.tokyo.id)
+        back().let { it.m.fetched("Tokyo", "phone", LinkType.OpenVPN to ovpnProfile("remote $TOKYO 1195\n")); it.m.connect(); first(it, "a new profile") }
+        back().let { it.m.remove(it.tokyo); assertNull(reached()); it.m.connectAway(); first(it, "removed") }
+        // Disconnect, and after that by itself
+        f.openVpn(); f.m.connect(); advanceTimeBy(2_100); assertEquals("true", reached()); f.m.disconnect(); runCurrent(); assertNull(reached())
+        f.fake.dead = true; f.m.connectAway(); first(f, "disconnected")
+        // (and one that is up when it's removed)
+        f.fake.dead = false; f.m.connect(); advanceTimeBy(2_100); f.m.remove(f.tokyo); assertNull(reached()); runCurrent(); assertNull(f.fake.up)
+    }
+
     @Test fun oneThatWasOverBeforeTheFirstLookWasUpAllTheSame() = test { f ->
         f.openVpn(); f.fake.answers = false
         f.m.connect(); runCurrent(); f.fake.over = broken; advanceTimeBy(1_100)          // (connected and broken off between two looks)

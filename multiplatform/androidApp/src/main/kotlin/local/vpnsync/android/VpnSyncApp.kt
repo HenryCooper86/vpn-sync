@@ -7,6 +7,6 @@ import local.vpnsync.link.AndroidTunnel
 class VpnSyncApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        AndroidTunnel.onAlwaysOn { Phone.device(this).systemAsks() }
+        AndroidTunnel.onAlwaysOn { Phone.systemAsks(this) }
     }
 }
