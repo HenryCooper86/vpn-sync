@@ -27,7 +27,7 @@ try to the next.
 
 `patches/` changes two lines of openvpn3's source: sending never waits. As published, a packet that the system doesn't take at
 once holds up the core's one thread for good, and `stop` with it. That happened on the emulator while other apps were sending as much
-as they could, once in 178 connections; with the change not in 1,200. Such a packet is lost now, as any may be.
+as they could, once in 178 connections; with the change not in 1,600. Such a packet is lost now, as any may be.
 
 `LICENSES.txt` has the licences of all that is compiled in, and has to be wherever the library is. openvpn3 is there under the
 MPL-2.0 or the AGPL-3.0, whichever one chooses, and it's the MPL here: whoever changes its files has to publish the change, as
@@ -124,7 +124,8 @@ The signatures, for whoever writes it otherwise: `start([BLlocal/vpnsync/link/Op
   comes, so each app waits for its own timeout first (5 seconds of 5, when tried): the Go library answers such packets itself, this core
   doesn't. One IPv6 name server is enough to undo Android's block, so the app mustn't add its own there.
 - Where Android's block isn't enough the library sees to it: when the server gives only a part of IPv6 while all of IPv4 goes through
-  the VPN, or the profile says `block-ipv6` and `besides` is true, `::/0` is in `routes`. The same goes for IPv4 the other way round.
+  the VPN, or the profile says `block-ipv6` and `besides` is true, `::/0` is in `routes`. The same goes for IPv4 the other way round. A server that
+  does have IPv6 was tried as well: the tun gets its address, routes and name server, and it answers there.
 - The core says "IPv6 is allowed" of every tunnel that nobody forbade it for. The library doesn't pass that on: it isn't a reason to let it out.
 - **`besides`**: neither all of IPv4 nor all of IPv6 is routed in (less than half of its public addresses). Then the app calls `allowFamily` for both, as it does for the other types.
 - **`dns`** may be empty, also when everything goes through the VPN: the server gave none, or one that doesn't parse, for which the core drops
