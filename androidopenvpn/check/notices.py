@@ -52,7 +52,7 @@ def main(work):
         for f in d.rglob("*.d"):
             for name in re.sub(r"\\\n", " ", read(f)).split()[1:]:
                 seen.add((d / name.rstrip(":")).resolve())
-    for f in sorted(seen):
+    for f in sorted(f for f in seen if f.suffix != ".o"):
         if f.is_relative_to(HERE / "jni"):
             kind = "our own"
         elif f.is_relative_to(src / "openvpn3"):
@@ -72,7 +72,9 @@ def main(work):
             if re.search(r"general public licen[sc]e", head, re.I):
                 bad.append(f"{f}: speaks of the GPL")
         elif "/toolchains/llvm/prebuilt/" in str(f):
-            kind = "Android's NDK"
+            kind = "Android's NDK"          # (its headers; Linux's among them have lost their comments: only constants and structures)
+            if re.search(r"general public licen[sc]e", read(f), re.I):
+                bad.append(f"{f}: speaks of the GPL")
         else:
             bad.append(f"{f}: not known here")
             continue

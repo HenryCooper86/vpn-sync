@@ -4,6 +4,7 @@
 # PHONE.ovpn is a profile of server/install.sh's with a UDP address and a TCP one (10.0.2.2 is this computer), and the server
 # runs check/answer.py for 10.8.0.1 and 10.9.0.1. PART is one or more of the parts at the end; without, all of them but these:
 #   network        turns the emulator's Wi-Fi and mobile data off and on
+#   ipv6           IPV6_TO is an address beyond the VPN with something listening on port 8001, such as fec0::2 for this computer's ::1
 #   both           the Go library in the same process: TUNNEL_SO, WG_SETTINGS (a file) and WG_WEB (ADDRESS:PORT) say with what
 # Needs JAVA_HOME, Android's SDK, python3 and openssl. It never touches another device than an emulator, takes its app off
 # again at the end, and never shows anything of a profile.
@@ -48,7 +49,7 @@ with() { local p=$1; shift; act "$@" --es profile "$p.ovpn"; }
 load() { # load ADDRESS|off
 	adb shell rm -f /data/local/tmp/vpnsync-load; sleep 1
 	[ "$1" = off ] && return
-	adb push "$here/load.sh" /data/local/tmp/vpnsync-load.sh >/dev/null
+	adb push "$here/load.sh" /data/local/tmp/vpnsync-load.sh >/dev/null 2>&1
 	adb shell touch /data/local/tmp/vpnsync-load
 	adb shell "sh /data/local/tmp/vpnsync-load.sh $1" >/dev/null 2>&1 &
 }
@@ -59,7 +60,7 @@ rounds() { # up, something fetched, down: thirty times each; no file and no thre
 }
 stopping() { # stop() at every moment, from every thread, and a callback that throws
 	with udp 100 early; with tcp 100 early
-	with udp 150 inside; with udp 100 throws; with udp 60 numbers
+	with udp 150 inside --es ends ca-udp.ovpn; with udp 100 throws; with udp 60 numbers
 }
 busy() { # while everything else on the device sends and fetches as much as it can
 	load $udp; with udp 300 busy --ei n "${N:-200}"
@@ -91,17 +92,18 @@ network() { # the way there goes, and another one comes
 		act 10 down
 	done
 }
-directives() { # one directive more each: how it goes, for README.md's table; nothing here is right or wrong
+directives() { # (ONLY: those that begin so) one directive more each: how it goes, for README.md's table; nothing here is right or wrong
 	local p
-	for p in "$t"/profiles/x-*.ovpn; do
+	for p in "$t"/profiles/x-${ONLY:-}*.ovpn; do
 		p=$(basename "$p" .ovpn); printf '%s: ' "${p#x-}"; with "$p" 20 what --ei ms 6000
 	done
 }
+ipv6() { with udp 60 ipv6 --es to "$IPV6_TO"; } # a server without IPv6: none of it may go past the VPN
 both() { with udp 300 both --es web $udp:8000 --es settings wg.settings --es web2 "$WG_WEB" --ei n "${N:-10}"; }
 
 [ $# -gt 0 ] || set -- rounds stopping again ends busy
 for part in "$@"; do
-	case "$part" in rounds|stopping|again|ends|busy|network|directives|both) echo "== $part"; $part ;; *) echo "no part $part" >&2; exit 64 ;; esac
+	case "$part" in rounds|stopping|again|ends|busy|network|directives|ipv6|both) echo "== $part"; $part ;; *) echo "no part $part" >&2; exit 64 ;; esac
 done
 echo "== $said as they should be, $bad not"
 [ "$bad" = 0 ]

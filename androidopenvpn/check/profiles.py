@@ -50,7 +50,7 @@ ONE_MORE = {
     "dns-tls": "dns server 1 address 9.9.9.9\ndns server 1 transport DoT", "dhcp-proxy": "dhcp-option PROXY_HTTP 10.0.2.2 19998",
     "block-outside-dns": "block-outside-dns", "block-ipv6": "block-ipv6", "block-ipv4": "block-ipv4",
     # the rest
-    "tun-mtu": "tun-mtu 1300", "dev-tap": "dev tap", "ifconfig": "ifconfig 10.8.0.9 255.255.255.0", "keepalive": "keepalive 1 3",
+    "tun-mtu": "tun-mtu 1300", "ifconfig": "ifconfig 10.8.0.9 255.255.255.0", "keepalive": "keepalive 1 3",
     "inactive": "inactive 3", "compress": "compress lz4-v2", "comp-lzo": "comp-lzo", "cipher-old": "cipher BF-CBC",
     "tls-cipher": "tls-cipher DEFAULT:@SECLEVEL=0", "tls-version-min": "tls-version-min 1.0", "push-peer-info": "push-peer-info",
     "user": "user nobody", "mlock": "mlock", "mark": "mark 5", "local": "local 127.0.0.1", "lport": "lport 5",
@@ -103,6 +103,15 @@ def main(source, folder):
     write("name", re.sub(r"^remote \S+", "remote no-such-name.invalid", udp, flags=re.M))
     for name, lines in ONE_MORE.items():
         write("x-" + name, lines + "\n" + udp)
+    alone = re.sub(r"^(remote|proto) .*\n", "", whole, flags=re.M)          # (else the address outside a block is the one taken)
+    there = re.search(r"^remote (\S+ \d+)$", udp, re.M)[1]
+    write("x-connection-alone", f"<connection>\nremote {there} udp\n</connection>\n" + alone)
+    write("x-connection-alone-more", f"<connection>\nremote {there} udp\nmanagement 127.0.0.1 7505\nup /system/bin/id\nhttp-proxy 10.0.2.2 19998\n</connection>\n" + alone)
+    write("x-dev-tap", re.sub(r"^dev tun$", "dev tap", udp, flags=re.M))
+    write("x-not-client", re.sub(r"^client$\n", "", udp, flags=re.M))
+    write("x-http-proxy-tcp", "http-proxy 10.0.2.2 19998\n" + tcp)
+    write("x-setenv-opt-http-proxy-tcp", "setenv opt http-proxy 10.0.2.2 19998\n" + tcp)
+    write("x-connection-http-proxy-tcp", f"<connection>\nremote {re.search(r'^remote (.*)$', tcp, re.M)[1]}\nhttp-proxy 10.0.2.2 19998\n</connection>\n" + alone)
     for tag in ("ca", "cert", "key", "tls-crypt"):          # a file where the text itself usually is
         write("file-" + tag, re.sub(rf"<{tag}>.*?</{tag}>", f"{tag} {FILE}", udp, flags=re.S))
 

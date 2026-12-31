@@ -122,12 +122,21 @@ struct Tun
     static bool whole(const Family &f) { return f.share >= 0.5; }
     bool everything() const { return whole(v4) || whole(v6); }
 
-    // When everything is to use the VPN, that goes for the kind of address too that the server has nothing for: it's
-    // routed in here all the same, where it leads nowhere. Else it would go past the VPN.
+    // When everything is to use the VPN, that goes for the kind of address too that the server has nothing for, or only a
+    // part. Android refuses a kind of address by itself, and at once, as long as the tun has nothing at all of it: no
+    // address, no route, no name server, and nobody allows it. Where that isn't so, all of it is routed in here, where it
+    // leads nowhere. Else it would go past the VPN.
     void close()
     {
+        const bool besides = !everything();
         for (Family *f : {&v4, &v6})
-            if (!f->all && (f->blocked || (everything() && !whole(*f)))) routes.push_back(f->everything), f->all = true;
+        {
+            const bool six = f == &v6;
+            const auto ours = [six](const std::string &a) { return (a.find(':') != std::string::npos) == six; };
+            if (!f->address) dns.erase(std::remove_if(dns.begin(), dns.end(), ours), dns.end());
+            const bool nothing = !f->address && std::none_of(routes.begin(), routes.end(), ours);
+            if (!f->all && (f->blocked || (!besides && !whole(*f))) && (besides || !nothing)) routes.push_back(f->everything), f->all = true;
+        }
         if (mtu <= 0) mtu = 1500;
     }
 };

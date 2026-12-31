@@ -60,7 +60,7 @@ public final class CheckService extends VpnService {
             case "ends": ends(profile, i.getIntExtra("code", 0), ms); break;
             case "what": what(profile, ms); break;
             case "early": early(profile); break;
-            case "inside": inside(profile); break;
+            case "inside": inside(profile, Files.readAllBytes(new File(getFilesDir(), i.getStringExtra("ends")).toPath())); break;
             case "throws": throwing(profile); break;
             case "numbers": numbers(profile); break;
             case "both": both(profile, web, i.getStringExtra("settings"), i.getStringExtra("web2"), n); break;
@@ -166,7 +166,7 @@ public final class CheckService extends VpnService {
     }
 
     /** stop() while a callback is running: from another thread, and from the callback itself. */
-    void inside(byte[] profile) throws Exception {
+    void inside(byte[] profile, byte[] ends) throws Exception {
         for (String where : new String[] {"protect", "establish", "event"}) {
             // the callback goes on for a second, and stop() waits for it
             Session s = new Session(profile, where + "-slow");
@@ -188,10 +188,11 @@ public final class CheckService extends VpnService {
             Thread.sleep(500);
             check(s.inner == -15 && s.stop() == -7 && left()[2] == 0, "inside " + where + ", by the callback itself: " + s.inner + ", " + s.told());
         }
-        byte[] none = "client\nremote 10.0.2.2 1\nmanagement 127.0.0.1 7505\n".getBytes();
-        Session s = new Session(none, "last-stop");
+        // the core has ended by itself, and stop() is said in the very call that tells so
+        Session s = new Session(ends, "last-stop");
+        check(s.await(-1, 20_000), "inside the last event: there");
         Thread.sleep(300);
-        check(s.handle < 0 || s.inner == 0 && s.stop() == -7, "inside the last event: " + s.inner + ", " + s.told());
+        check(s.inner == 0 && s.stop() == -7 && left()[2] == 0, "inside the last event, by the callback itself: " + s.inner + ", " + s.told());
         s = new Session(profile, null);
         check(s.await(1, 20_000) && s.stop() == 0, "inside: a new one goes on as ever");
     }
@@ -248,18 +249,18 @@ public final class CheckService extends VpnService {
         check(good == n, "both: " + good + " of " + n);
     }
 
-    /** What becomes of IPv6 while the server has none: with the route that the library asks for, and without. */
+    /** What becomes of IPv6 while the server has none: as the library asks for it, and with all of it routed into the tun. */
     void ipv6(byte[] profile, String to) throws Exception {
-        say("before: " + reach(to));
-        for (String how : new String[] {"routed", "left out"}) {
-            Session s = new Session(profile, how.equals("routed") ? null : "establish-only4");
+        String before = reach(to);
+        check(before.startsWith("reached"), "ipv6, without the VPN: " + before);
+        for (String how : new String[] {"as it comes", "routed"}) {
+            Session s = new Session(profile, how.equals("routed") ? "establish-all6" : null);
             boolean up = s.await(1, 20_000);
             Thread.sleep(500);
             String got = reach(to);
             check(up && !got.startsWith("reached"), "ipv6, " + how + ": " + got + "; " + s.told());
             s.stop();
         }
-        say("after: " + reach(to));
     }
     static String reach(String to) {
         long t = SystemClock.elapsedRealtime();
@@ -380,7 +381,8 @@ public final class CheckService extends VpnService {
             if (odd("establish")) return -1;
             Builder b = new Builder().setSession("check").setMtu(t.mtu).setBlocking(true);
             for (String a : t.addresses) b.addAddress(a.split("/")[0], Integer.parseInt(a.split("/")[1]));
-            for (String a : t.routes) if (!odd.endsWith("only4") || !a.contains(":")) b.addRoute(a.split("/")[0], Integer.parseInt(a.split("/")[1]));
+            if (odd.endsWith("all6")) b.addRoute("::", 0);
+            for (String a : t.routes) b.addRoute(a.split("/")[0], Integer.parseInt(a.split("/")[1]));
             for (String a : t.dns) b.addDnsServer(a);
             for (String a : t.search) b.addSearchDomain(a);
             if (t.besides) b.allowFamily(OsConstants.AF_INET).allowFamily(OsConstants.AF_INET6);
