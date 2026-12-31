@@ -32,6 +32,7 @@
 #   syncing:SERVER  that server's background sync runs for the next 20 seconds: what is asked of the server waits for it
 #   server:SERVER   that server is chosen, as the menu bar's panel does it, also while a question or a sheet is open
 # {+30d} is the day thirty days from today, {home} the demo home, {file} and {folder} what a file panel is answered with.
+# rsakey:SERVER, before the other steps, gives that server an RSA key (the test makes it; no press)
 # Check Now fetches the probe keys with probe-info and knocks on the ports itself; vpn-sync reach fetches them the same way and has
 # the app's own code knock.
 
@@ -243,6 +244,9 @@ Settings;Alerts;Send with;choose:Webhook;https://=https://example.com/hook;Save 
 Settings;Limits;Usage-limit notifications	saves limitAlerts=1	asks notifications	menus: vpn-sync prefs limit-notify on
 Settings;Limits;Show in the menu bar	saves menuBarLimits=0	menus: vpn-sync prefs menubar off
 Settings;Limits;Warn at;choose:70%	saves usageWarnAt=70	menus: vpn-sync prefs warn 70
+
+# a server whose key an iPhone can't use is offered a new one there
+rsakey:Oregon;Settings;Other Devices;Make a New Key…;Make New Key	vpn-sync server newkey Oregon
 
 # the other devices' file, once made; a device's limit from the menu bar's panel and from Settings; leaving
 Settings;Other Devices;Export to Other Devices…;AirDrop…	shares {home}/Desktop/VPN Sync servers.vpnsync	menus: vpn-sync iphone --no-key --airdrop

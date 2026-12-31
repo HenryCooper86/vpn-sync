@@ -84,6 +84,21 @@ def demo_home(demo, home):
     os.makedirs(home + "/Chosen")
 
 
+def rsa_key(home, server):
+    """That server's key becomes an RSA one of its own, which the export sheet offers to put a new key beside."""
+    cfg = home + "/.config/vpn-sync"; key = "%s/keys/%s.pem" % (cfg, server)
+    if sh("ssh-keygen", "-q", "-t", "rsa", "-b", "2048", "-m", "PEM", "-N", "", "-C", "demo", "-f", key).returncode: sys.exit("no RSA key for the demo home")
+    with open(cfg + "/%s.conf" % server, encoding="utf-8") as f: conf = f.read()
+    with open(cfg + "/%s.conf" % server, "w", encoding="utf-8") as f: f.write(re.sub(r"(?m)^SSH_KEY=.*$", lambda _: "SSH_KEY=" + key, conf))
+
+
+def set_up(home, steps):
+    """What a line's steps ask of the demo home before they are pressed; returns the steps to press."""
+    steps = steps.split(";")
+    while steps and steps[0].startswith("rsakey:"): rsa_key(home, steps.pop(0)[7:])
+    return ";".join(steps)
+
+
 def press(binary, home, steps, wait=300, expected=()):
     """Starts the copy, has it press the steps, and returns (what it wrote about that, the command lines it ran)."""
     sh("defaults", "delete", DOMAIN)
@@ -258,7 +273,7 @@ def run(args):
         os.makedirs(built, exist_ok=True); demo, binary = build(built)
         if args[:1] == ["--show"]:
             home = work + "/home"; demo_home(demo, home)
-            said, asked = press(binary, home, args[1] if len(args) > 1 else "")
+            said, asked = press(binary, home, set_up(home, args[1] if len(args) > 1 else ""))
             lists = [set(c for c in s[1:] if not re.match(r"(Show QR|Menu after|Pin |This month|\S+ running since)", c)) for s in said if s[0] == "CONTROLS"]
             for s in said:
                 if s[0] == "ITEMS": print("the menu: " + " | ".join(s[1:]))
@@ -279,14 +294,16 @@ def run(args):
             home = os.path.realpath(home).replace("/private/var/", "/var/")
             here = lambda t: t.replace("{home}", home).replace("{file}", home + "/chosen.sh").replace("{folder}", home + "/Chosen")
             if entries is None: entries = plan(sorted(f[:-5] for f in os.listdir(home + "/.config/vpn-sync") if f.endswith(".conf")))
-            said, asked = press(binary, home, steps, expected=[words_of(here(c)) for c in cmds])
+            pressed = set_up(home, steps)
+            said, asked = press(binary, home, pressed, expected=[words_of(here(c)) for c in cmds])
             leaves = any(mark == "LEFT" for mark, _ in does)
             twice = steps and not leaves and (["DONE"] not in said or not any(s[0] in ("PRESSED", "CHOSEN", "TYPED") for s in said))
             if twice:
                 # (nothing of its window was there to press at all, as happens once in a long while when the copy starts, or it ran out of
                 # time, as it does on a slow Mac nobody sits at: once more, from the start, and the line says so)
                 home = "%s/home-%d-again" % (work, i); demo_home(demo, home); home = os.path.realpath(home).replace("/private/var/", "/var/")
-                said, asked = press(binary, home, steps, expected=[words_of(here(c)) for c in cmds])
+                set_up(home, steps)
+                said, asked = press(binary, home, pressed, expected=[words_of(here(c)) for c in cmds])
             wrong, menu = [], []
             missed = [" ".join(s) for s in said if s[0].startswith("NO")]
             if missed:

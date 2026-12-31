@@ -35160,6 +35160,106 @@
           }
         }
       }
+    },
+    "This is an RSA key. An iPhone can't use this kind of key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 RSA 密钥。iPhone 不能使用这种密钥。"
+          }
+        }
+      }
+    },
+    "This is an ECDSA key. An iPhone can't use this kind of key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 ECDSA 密钥。iPhone 不能使用这种密钥。"
+          }
+        }
+      }
+    },
+    "This key is saved in the PKCS#8 format, which an iPhone can't read.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个密钥以 PKCS#8 格式保存，iPhone 无法读取。"
+          }
+        }
+      }
+    },
+    "This is a PuTTY key (.ppk), which an iPhone can't read.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 PuTTY 密钥（.ppk），iPhone 无法读取。"
+          }
+        }
+      }
+    },
+    "Make a New Key…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成新密钥…"
+          }
+        }
+      }
+    },
+    "Make a new key for %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 %@ 生成新密钥？"
+          }
+        }
+      }
+    },
+    "Make New Key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成新密钥"
+          }
+        }
+      }
+    },
+    "A new key is added to the server beside the present one, and this Mac uses it from now on. The present key keeps working.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新密钥会添加到服务器上，和现有密钥并存，这台 Mac 从现在起使用新密钥。现有密钥继续有效。"
+          }
+        }
+      }
+    },
+    "Making a new key for %@…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在为 %@ 生成新密钥…"
+          }
+        }
+      }
+    },
+    "To fix this, open VPN Sync on a Mac, go to Settings, then Other Devices, click Make a New Key… under the server and export it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要解决此问题，请在 Mac 上打开 VPN Sync，进入“设置”的“其他设备”，点按这台服务器下面的“生成新密钥…”，然后重新导出。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -2077,6 +2077,44 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
         do { _ = try OpenSSHKey.ed25519(fromPEM: "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n"); check("OpenSSHKey requires END marker", false, true) }
         catch SSHKeyError.notOpenSSH { check("OpenSSHKey requires END marker", true, true) }
         catch { check("OpenSSHKey requires END marker", false, true) }
+
+        // what a key that can't be used IS, with keys made here and thrown away
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vpnsync-keys-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func made(_ name: String, _ args: [String]) -> String {
+            let file = dir.appendingPathComponent(name)
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
+            p.arguments = ["-q", "-C", "test", "-f", file.path] + args
+            p.standardOutput = FileHandle.nullDevice
+            try? p.run(); p.waitUntilExit()
+            return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        }
+        func why(_ pem: String) -> (String, Bool) {
+            do { _ = try OpenSSHKey.ed25519(fromPEM: pem); return ("usable", false) }
+            catch let e as SSHKeyError { return (e.errorDescription ?? "", e.newKeyHelps) }
+            catch { return ("\(error)", false) }
+        }
+        func said(_ name: String, _ pem: String, _ sentence: String, newKey: Bool) {
+            let w = why(pem)
+            check("OpenSSHKey says what \(name) is", w.0, sentence)
+            check("OpenSSHKey: a new key \(newKey ? "helps" : "doesn't help") with \(name)", w.1, newKey)
+        }
+        let isRSA = "This is an RSA key. An iPhone can't use this kind of key."
+        let isECDSA = "This is an ECDSA key. An iPhone can't use this kind of key."
+        said("an old RSA key", made("rsa", ["-t", "rsa", "-b", "2048", "-m", "PEM", "-N", ""]), isRSA, newKey: true)
+        said("an RSA key in OpenSSH's format", made("rsa2", ["-t", "rsa", "-b", "2048", "-N", ""]), isRSA, newKey: true)
+        said("an old ECDSA key", made("ec", ["-t", "ecdsa", "-m", "PEM", "-N", ""]), isECDSA, newKey: true)
+        said("an ECDSA key in OpenSSH's format", made("ec2", ["-t", "ecdsa", "-N", ""]), isECDSA, newKey: true)
+        said("a PKCS#8 key", made("p8", ["-t", "rsa", "-b", "2048", "-m", "PKCS8", "-N", ""]),
+             "This key is saved in the PKCS#8 format, which an iPhone can't read.", newKey: true)
+        let locked = "The key has a passphrase; use a key without one."
+        said("an old key with a passphrase", made("rsa3", ["-t", "rsa", "-b", "2048", "-m", "PEM", "-N", "secret123"]), locked, newKey: false)
+        said("a PKCS#8 key with a passphrase", made("p83", ["-t", "rsa", "-b", "2048", "-m", "PKCS8", "-N", "secret123"]), locked, newKey: false)
+        said("an OpenSSH key with a passphrase", made("ed3", ["-t", "ed25519", "-N", "secret123"]), locked, newKey: false)
+        said("a PuTTY key", "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n", "This is a PuTTY key (.ppk), which an iPhone can't read.", newKey: false)
+        said("something else", "hello\n", "The key isn't in OpenSSH format.", newKey: false)
+        check("OpenSSHKey takes what ssh-keygen -t ed25519 writes", why(made("ed", ["-t", "ed25519", "-N", ""])).0, "usable")
     }
 
     final class LightsailStub: CloudTransport {
