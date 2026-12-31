@@ -559,6 +559,17 @@ class LinkTypesTest {
         f.fake.fail += LinkFailed.Why.Other; f.m.useType(f.tokyo, LinkType.OpenVPN); advanceTimeBy(1_100); assertEquals(LinkState.Off, f.m.link)
     }
 
+    /** Its tunnel lets nothing out while it's up, answered or not. But it's a connection like any other: what is chosen after it is an ordinary change. */
+    @Test fun anotherTypeThatIsUpEndsItAlsoWithoutAnAnswer() = test { f ->
+        f.openVpn(wg to f.plain, awg to f.disguised); f.m.useType(f.tokyo, LinkType.OpenVPN); over(f); assertTrue(f.engine.shut())
+        f.fake.answers = false; f.m.useType(f.tokyo, wg); advanceTimeBy(20_000)
+        assertEquals(LinkState.NoAnswer, f.m.link); assertNull(f.m.note); assertNull(f.m.stats!!.over); assertEquals(f.plain, f.fake.up)
+        assertFalse(f.engine.shut()); assertEquals(0, f.fake.opened)
+        // so a name that isn't found then takes it down, and this one never was connected
+        f.fake.dead = true; f.m.useType(f.tokyo, LinkType.OpenVPN); advanceTimeBy(1_100); assertEquals(1, f.fake.opened); assertNull(f.fake.up); assertNull(f.prefs.values["x.reached"])
+        advanceTimeBy(60_000); assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.NoName, f.m.note)
+    }
+
     @Test fun anEngineThatKeepsNothingShutIsNotToldOfIt() = test { f ->
         f.all(); f.m.connect(); advanceTimeBy(1_100); f.m.optionsChanged(); runCurrent()
         assertEquals(LinkOptions(), f.fake.options); assertFalse("x.reached" in f.prefs.values)          // (a Linux computer compares them)
