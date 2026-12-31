@@ -66,7 +66,8 @@ options="no-shared no-tests no-apps no-docs no-engine no-dso no-module no-legacy
 no-quic no-dtls no-ssl3 no-tls1 no-tls1_1 no-comp no-zlib no-async no-srp no-srtp no-psk no-ct no-ts no-cmp no-cms no-nextprotoneg no-sctp
 no-ml-dsa no-slh-dsa no-aria no-bf no-camellia no-cast no-gost no-idea no-md4 no-mdc2 no-rc2 no-rc4 no-rc5 no-rmd160 no-seed
 no-sm2 no-sm3 no-sm4 no-whirlpool no-siphash no-siv no-ec2m no-static-engine no-afalgeng no-padlockeng no-capieng no-http no-integrity-only-ciphers"
-flags="-D__ANDROID_API__=$API -O2 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections"
+# (the last two are what the NDK's own CMake file gives the rest, which openvpn.cpp and openvpn3 are)
+flags="-D__ANDROID_API__=$API -O2 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fstack-protector-strong -D_FORTIFY_SOURCE=2"
 
 openssl() { # openssl TARGET: libcrypto.a and libssl.a for $abi in $ssl, unless they are there and were made the same way
 	local made b=$work/ssl-build-$abi
