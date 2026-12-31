@@ -55,7 +55,8 @@ internal class OpenVpnLink(
     override fun establish(tun: OpenVpnNative.Tun): Int {
         val made = make(TunSpec.of(tun, apps)) { !stopped } ?: return -1
         val mine = try { made.again() } catch (e: Exception) { made.close(); throw e }
-        // (the new one is there before the old one goes)
+        // (the new one is there before the old one goes. Android itself takes a few milliseconds to change over, in which
+        // something can get outside: only its own block prevents that)
         val (wanted, old) = synchronized(lock) { if (stopped) false to null else (true to held).also { held = mine } }
         if (!wanted) { mine.close(); made.close(); return -1 }
         old?.close()

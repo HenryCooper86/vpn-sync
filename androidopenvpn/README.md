@@ -104,6 +104,7 @@ The signatures, for whoever writes it otherwise: `start([BLlocal/vpnsync/link/Op
 - **A connection that was up may end for good** (the codes below), and then the tun goes, with everything on the device going outside again. An app that
   doesn't want that keeps a second number of each tun it hands over (`ParcelFileDescriptor.dup()`): the tun is there for as long as one of them is open, and what
   goes into it when the library has gone leads nowhere. Another tun in its place, made in the last event, isn't as good: Android takes about 2 ms to change over.
+  The same goes for each new tun that `establish` asks for: 1 to 8 packets of one a millisecond got out as the app went from UDP to TCP.
 - **`protect`** is asked for every socket before it's connected, also when it connects anew. A no or an exception is a no: that try fails, and
   the core tries again after 2 seconds, asking again. It never becomes an event of its own.
 - An exception in any of the three is taken as a no (`event`: as nothing), and is gone.
@@ -121,7 +122,8 @@ The signatures, for whoever writes it otherwise: `start([BLlocal/vpnsync/link/Op
 
 `VpnService.Builder` gets `addresses`, `routes`, `dns`, `search` and `mtu` as they are, and nothing else but the session's name and the choice of apps.
 
-- **IPv6**: this project's OpenVPN server has none. Then `ipv6` is false, there is no IPv6 in `addresses`, `routes` or `dns`, and `besides` is
+- **IPv6**: this project's OpenVPN server has it when the server had a public IPv6 address as OpenVPN was installed (`server-ipv6`, and all of IPv6
+  is routed in). Then `ipv6` is true, and its address and `::/0` are in `addresses` and `routes`. Otherwise it has none: `ipv6` is false, there is no IPv6 in `addresses`, `routes` or `dns`, and `besides` is
   false. **The app then adds nothing for IPv6 at all, and doesn't call `allowFamily`**: Android blocks a kind of address that a VPN has nothing
   of, and says so to the apps at once, which go on with IPv4. That is in the documentation of `Builder.allowFamily`, and was so when tried (Android 17:
   "Host unreachable" after 1 ms, nothing got out). To route `::/0` into the tun as well blocks it just the same, but no answer
@@ -129,7 +131,8 @@ The signatures, for whoever writes it otherwise: `start([BLlocal/vpnsync/link/Op
   doesn't. One IPv6 name server is enough to undo Android's block, so the app mustn't add its own there.
 - Where Android's block isn't enough the library sees to it: when the server gives only a part of IPv6 while all of IPv4 goes through
   the VPN, or the profile says `block-ipv6` and `besides` is true, `::/0` is in `routes`. The same goes for IPv4 the other way round. A server that
-  does have IPv6 was tried as well: the tun gets its address, routes and name server, and it answers there.
+  does have IPv6 was tried as well, through the phone's app too: the tun gets its address and routes, 1 MB came over IPv6 through the server, and
+  nothing of IPv6 got outside.
 - The core says "IPv6 is allowed" of every tunnel that nobody forbade it for. The library doesn't pass that on: it isn't a reason to let it out.
 - **`besides`**: neither all of IPv4 nor all of IPv6 is routed in (less than half of its public addresses). Then the app calls `allowFamily` for both, as it does for the other types.
 - **`dns`** may be empty, also when everything goes through the VPN: the server gave none, or one that doesn't parse, for which the core drops
