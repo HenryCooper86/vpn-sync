@@ -85,8 +85,8 @@ server. A WireGuard profile is kept as the secret `this.<server>`, any other as 
 there are and which is chosen, and nothing when it's WireGuard alone. A chosen type that the server no longer has
 is never swapped for another, and neither is a choice that can't be read (a later version's type, or broken settings):
 connecting is refused until a type is chosen. A type other than WireGuard goes straight to its server, not through another one
-first. Other types are looked up by themselves only while the device has WireGuard alone, or once the chosen one is
-gone. The Linux and Windows engines have WireGuard only, so their apps show no choice.
+first. Other types are looked up once each time the app runs, for whatever the device doesn't have yet, and when the
+person asks. The Linux and Windows engines have WireGuard only, so their apps show no choice.
 
 **Reality, Hysteria2 and Shadowsocks.** Their profile is the server's link. `link/ShareLink.kt` reads it and takes only
 what the server writes: a parameter too many, one twice or one missing refuses the link, and so does a Reality link over
