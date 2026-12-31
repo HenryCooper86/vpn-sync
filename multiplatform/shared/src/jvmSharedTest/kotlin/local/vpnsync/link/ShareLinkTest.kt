@@ -102,6 +102,12 @@ class ShareLinkTest {
         refused(hysteriaLink().replace("&sni=www.bing.com", ""), hysteriaLink().replace(Regex("obfs-password=[0-9a-f]*&"), ""))
     }
 
+    // (the core wouldn't take it, so it isn't kept to fail when connecting: core/xray_settings.go, hostName)
+    @Test fun aSiteThatIsNoNameIsRefused() {
+        for (site in listOf("-www.microsoft.com", ".microsoft.com", ".com")) refused(realityLink().replace("www.microsoft.com", site), hysteriaLink().replace("www.bing.com", site))
+        assertNotNull(ShareLink.parse(realityLink().replace("www.microsoft.com", "x.co")))
+    }
+
     @Test fun aRepeatedParameterIsRefused() {
         refused(
             realityLink().replace("#phone", "&sid=$SHORT#phone"),
