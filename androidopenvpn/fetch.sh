@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 # Fetches what libvpnsync-openvpn.so is made from, each in one version and checked against its SHA-256:
-#   androidopenvpn/fetch.sh [FOLDER]     (default: androidopenvpn/build)
+#   androidopenvpn/fetch.sh [FOLDER]     (default: androidopenvpn/build; build.sh runs this when it has to)
 # FOLDER/dl keeps the archives, FOLDER/src has them unpacked, with OpenVPN's own patches in asio.
 set -euo pipefail
-cd "$(dirname "$0")"
-work=${1:-$PWD/build}
+here=$(cd "$(dirname "$0")" && pwd)
+work=${1:-$here/build}
 mkdir -p "$work/dl"; work=$(cd "$work" && pwd)
 
+# (LICENSES.txt names these too, and check/library.sh compares)
 OPENVPN3=268396ca6762d0fbc29f3a5fa619765c3a664fa1          # release/3.11.9
 OPENSSL=3.5.10
 ASIO=asio-1-24-0          # (what openvpn3's deps/lib-versions names, with the same SHA-256)
 
-sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
 get() { # get FILE SHA256 URL
-	local f=$work/dl/$1
-	if [ ! -f "$f" ] || [ "$(sha "$f")" != "$2" ]; then
+	local f=$work/dl/$1 is
+	if [ ! -f "$f" ] || [ "$(sha < "$f")" != "$2" ]; then
 		curl -fsSL --retry 3 -o "$f.part" "$3"
-		[ "$(sha "$f.part")" = "$2" ] || { echo "$1 isn't what it should be: $(sha "$f.part")" >&2; rm -f "$f.part"; exit 1; }
+		is=$(sha < "$f.part")
+		[ "$is" = "$2" ] || { echo "$1 isn't what it should be: $is" >&2; rm -f "$f.part"; exit 1; }
 		mv "$f.part" "$f"
 	fi
 }
@@ -32,5 +34,6 @@ done
 for p in "$work"/src.new/openvpn3/deps/asio/patches/*.patch; do
 	patch -s -p1 -d "$work/src.new/asio" < "$p"
 done
+sha < "$here/fetch.sh" > "$work/src.new/stamp"          # (build.sh: these are the ones that this script names)
 rm -rf "$work/src"; mv "$work/src.new" "$work/src"
 echo "fetched: $work/src"

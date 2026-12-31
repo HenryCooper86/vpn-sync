@@ -1,6 +1,6 @@
 package local.vpnsync.link;
 
-/** The other library, androidtunnel/'s, under the name that it's found by: for trying both in one process. */
+/** The other library, androidtunnel/'s: both have to do in one process. */
 public final class Native {
     static { System.loadLibrary("vpnsync-tunnel"); }
     private Native() {}

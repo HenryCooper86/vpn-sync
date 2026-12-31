@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.vpnsync.ovpntrial">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.vpnsync.ovpncheck">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <application android:label="OpenVPN trial" android:debuggable="true" android:usesCleartextTraffic="true" android:extractNativeLibs="true">
+    <application android:label="OpenVPN check" android:debuggable="true" android:usesCleartextTraffic="true" android:extractNativeLibs="true">
         <activity android:name=".Start" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN" /></intent-filter>
         </activity>
-        <service android:name=".TrialService" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE">
+        <service android:name=".CheckService" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
         </service>
     </application>
