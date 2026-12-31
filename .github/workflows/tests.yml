@@ -88,7 +88,8 @@ jobs:
       # (after setup-java: one test loads the library into a real Java, and on CI no JDK counts as a failure)
       - name: The VPN library's own tests
         working-directory: androidtunnel
-        run: go vet ./... && go test -race ./...
+        # (twice: under the race detector Reality's traffic is left out, for a race that is Xray's own)
+        run: go vet ./... && go test ./... && go test -race ./...
       - name: The VPN library
         if: steps.tunnel.outputs.cache-hit != 'true'
         run: androidtunnel/build.sh

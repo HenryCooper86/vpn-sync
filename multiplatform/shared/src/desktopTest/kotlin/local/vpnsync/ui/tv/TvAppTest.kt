@@ -260,13 +260,13 @@ class TvAppTest {
         focus("tv-press"); onNodeWithText("as tv", useUnmergedTree = true).assertExists()
         press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown); focus("tv-type")
         press(Key.DirectionCenter); focus("tv-type-wireguard")
-        // the whole of what has the focus is on the screen: not cut off at the list's edge, nor squeezed to fit (each has
-        // a name and one line about it, so they are all as tall as the first)
+        // the whole of what has the focus is on the screen: not cut off at the list's edge, nor squeezed to fit (none is
+        // lower than the first, whose line about it is the shortest; in a wider font, as on Linux, a longer one takes two)
         var tall = 0
         fun whole(tag: String) {
             focus(tag)
             if (tall == 0) tall = onNodeWithTag(tag).fetchSemanticsNode().size.height
-            waitUntil(timeoutMillis = 5_000) { onNodeWithTag(tag).fetchSemanticsNode().let { it.size.height == tall && it.boundsInRoot.height >= tall - 0.5f } }
+            waitUntil("all of $tag is on the screen", timeoutMillis = 5_000) { onNodeWithTag(tag).fetchSemanticsNode().let { it.size.height >= tall && it.boundsInRoot.height >= it.size.height - 0.5f } }
             onNodeWithTag("tv-type-cancel").assertIsDisplayed()
         }
         val ids = listOf("wireguard", "amneziawg", "reality", "hysteria2", "shadowsocks")

@@ -8,7 +8,7 @@ thread. So `libwg-go.so`, which comes with WireGuard's library for Android, must
 
 ```
 go test ./...            # on any computer; with a JDK in JAVA_HOME also from Java (else that one is skipped, but not on CI)
-go test -race ./...
+go test -race ./...       # the same without Reality's traffic: Xray's Vision has a race of its own (see carried in core/xray_test.go)
 ./build.sh               # out/jniLibs/<ABI>/libvpnsync-tunnel.so for arm64-v8a, armeabi-v7a and x86_64; or only for those named
 ```
 
