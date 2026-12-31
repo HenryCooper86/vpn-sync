@@ -377,7 +377,7 @@ The Android and TV apps need the VPN library built first: `androidtunnel/build.s
 - A UI test on the desktop in demo mode that opens every screen.
 - The Android VPN library: `go test` in `androidtunnel/`; `tests/server/test_amneziawg.sh` connects its code to a
   real AmneziaWG server in containers, and `test_reality.sh` and `test_certs.sh` to Reality, Hysteria2 and Shadowsocks
-  from the server's own links. On an Android device WireGuard and AmneziaWG have only been tried by hand, on emulators.
+  from the server's own links. On an Android device all five types have only been tried by hand, on emulators.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
 

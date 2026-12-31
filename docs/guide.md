@@ -922,10 +922,16 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
     - IPv6 is blocked rather than carried, and names are looked up at 1.1.1.1 and 8.8.8.8 through the tunnel.
     - When the phone changes networks, open connections are cut and apps make new ones.
     - Reality doesn't carry UDP to port 443, so a browser goes over TCP instead of QUIC.
+    - A ping is answered on the phone itself, and a connection seems to open at once, whether the server is there or
+      not. To know whether the server answers, look at the app: it says **Connected** only once a real answer has come
+      back, **No Answer** about 15 seconds after a wrong key, and within 3 minutes of a server that stopped.
+    - With Reality and a server on a private address (one at home), the app itself can't reach the server while
+      connected: the server's Reality doesn't pass traffic to private addresses. A TV doesn't take a link whose
+      server is on a private address at all.
     - Reality over XHTTP can't be used here.
   - **Hysteria2 isn't in the list though the server has it?** Its link may be from older server tools, without the
-    server's certificate. Choose **Set Up This Server…** in the server's menu, which writes the links again, then get
-    the profiles as above. When the device has nothing else to connect with, the app says so: "This Hysteria2 link has
+    server's certificate. Choose **Set Up This Server…** in the server's menu, which writes the links again, then
+    **Look for Other Types**. When the device has nothing else to connect with, the app says so: "This Hysteria2 link has
     no certificate pin, so VPN Sync can't tell your server from another. Choose Set Up This Server… in the server's
     menu, then try again."
 - **Connect** and **Disconnect** are on the card. Android asks once whether VPN Sync may be the VPN. While it's

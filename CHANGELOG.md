@@ -14,9 +14,11 @@
   were.
 - **With Reality, Hysteria2 and Shadowsocks**, IPv6 is blocked rather than carried, names are looked up at 1.1.1.1
   and 8.8.8.8 through the tunnel, and a change of network cuts the connections that are open, which apps then make
-  again. Reality doesn't carry UDP to port 443, so a browser goes over TCP instead of QUIC. Reality over XHTTP and
-  TUIC aren't among the types (TUIC's client code is under the GPL), and OpenVPN comes later. As with the others,
-  **Connected** is shown only once a real answer has come back through the tunnel.
+  again. Reality doesn't carry UDP to port 443, so a browser goes over TCP instead of QUIC. A ping is answered on
+  the phone itself and a connection seems to open at once, whether the server is there or not, so they say nothing
+  about the server: **Connected** in the app does, as it is shown only once a real answer has come back through the
+  tunnel. A wrong key shows as **No Answer** after about 15 seconds, a server that stops within 3 minutes. Reality
+  over XHTTP and TUIC aren't among the types (TUIC's client code is under the GPL), and OpenVPN comes later.
 - **The apps read the server's links strictly**: only what a VPN Sync server writes is taken. A Hysteria2 link has to
   carry the server's certificate (`pinSHA256`), which links from server tools of before 5 December 2026 don't. An
   update of the server tools (**Set Up This Server…**) now writes the add-ons' links again, so such a link gets it.
@@ -38,10 +40,13 @@
   REALITY code and a small scripting bridge it uses (gopher-luar), are under the Mozilla Public License 2.0; the page
   says where their source is. Nothing under the GPL or the LGPL is in the apps: an LGPL rate limiter that Xray's
   Reality code asks for is replaced by a small one of VPN Sync's own.
-- **Known:** WireGuard and AmneziaWG have been tried only on Android emulators (a phone with API 37, a TV with API 36)
-  against servers in containers. For Reality, Hysteria2 and Shadowsocks only the apps' library has been tried, on
-  Linux, against servers in containers. No real phone or TV, a real sleep, a 32-bit device, an Android below 16, or an
-  update over the published app has been tried.
+- **Known:** all five types have been tried only on Android emulators (a phone with API 37, a TV with API 36)
+  against servers in containers, set up by the server tools. No real phone or TV, a server on the internet, a real
+  sleep, a 32-bit device, an Android below 16, or an update over the published app has been tried. On the TV
+  emulator Reality, Hysteria2 and Shadowsocks were tried with profiles put there for the trial, not sent from a
+  phone. That IPv6 doesn't leak with these three has not been measured. With Reality and a server on a private
+  address (one at home), the app itself can't reach the server while connected, because the server's Reality doesn't
+  pass traffic to private addresses.
 - **The notification on an Android phone says more.** While the phone is connected it counts the time and shows
   what has been received and sent. Pulled down, it also says how fast each is going now, which device this phone
   is on the server, and since when it has been connected. The figures move every two seconds while the screen is
