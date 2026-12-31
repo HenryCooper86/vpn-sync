@@ -318,8 +318,9 @@ with the remote:
 - While the TV is set to another type than WireGuard for a server, a profile for another device of that server is added
   to the list but isn't switched to: choose it under **Connect through**.
 - The TV takes only profiles written the way the servers write them. One you edited by hand to add settings is
-  refused. So is a Reality, Hysteria2 or Shadowsocks link, or an OpenVPN profile, whose server is on a home network:
-  WireGuard or AmneziaWG work for that.
+  refused. So is a Reality, Hysteria2 or Shadowsocks link, or an OpenVPN profile, whose server has an address on a
+  home network. One with a name that leads to such an address is taken, but doesn't connect: the TV says that the
+  server's name wasn't found. WireGuard and AmneziaWG work for a server at home, with an address or a name.
 - **Licences**, the open-source code inside the app's VPN, is on the TV's first screen, or in **Settings** under
   **Manage Servers** once it has servers.
 - For a TV that is sold or lost: **Replace Keys…** or **Remove Device…**, as for any device.
@@ -942,14 +943,20 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
       longer takes this phone's profile, the server's OpenVPN is set up in a way VPN Sync can't use, or the server
       ended the connection. If the phone was connected before, still nothing gets out: the card says **No Answer** with the
       reason, and the phone has no internet. If it never got as far as connected, the VPN is off.
-    - What ends that: a connection that works; **Disconnect**, at once; **Get Its Profile Again** or **Replace Keys…**, after
+    - What ends that: a connection that works; another type, once its tunnel is up; **Disconnect**, at once; **Get Its Profile Again** or **Replace Keys…**, after
       the app has asked; **Stop Using the VPN on This Phone…**, or removing the server or this phone's device from it; a
       Wi-Fi you trust, when **Connect away from Wi-Fi you trust** is on and Android's **Always-on VPN** isn't; and another
       VPN app that you connect with.
-    - From there **Connect**, another server or another type opens nothing on the way, also when it doesn't work: the card
+    - From there **Connect** or another OpenVPN server opens nothing on the way, also when it doesn't work: the card
       then says what went wrong this time, such as that the server's name wasn't found, which takes up to about a
       minute when nothing answers. Once you have connected with another VPN app, VPN Sync stops trying and says so, until
-      you press **Connect**. **Get Its Profile Again** can only fetch the new profile outside the VPN. The app
+      you press **Connect**. With **Connect away from Wi-Fi you trust** on, it also connects on the next network that isn't
+      trusted, if no other VPN is up then.
+    - Another type opens nothing on the way to it either, also when its server's name isn't found. Once its tunnel is up,
+      it's that type's connection, answered or not: nothing gets out past it while it's up, but what you choose after
+      that is an ordinary change, which can let things out for a few seconds, and **Get Its Profile Again** doesn't ask
+      first there.
+    - Where nothing gets out, **Get Its Profile Again** can only fetch the new profile outside the VPN. The app
       says so and asks first; then everything on the phone uses the internet outside the VPN until it's connected
       again, about a second with a server that answers quickly. A profile fetched again counts as a new connection:
       if it never connects, the VPN ends up off, and everything stays outside.

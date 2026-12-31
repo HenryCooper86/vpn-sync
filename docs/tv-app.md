@@ -32,10 +32,11 @@ server's word that it's up), **No answer** when it hasn't within 15 seconds (27 
 or three addresses), or when the last answer is older than 3 minutes.
 While there is no answer the TV's traffic isn't let out past the VPN: it stays up until Disconnect is pressed. That is also
 so when an OpenVPN connection that was up ends for good: the screen says **No answer** and why, and that the TV has no
-internet until you disconnect. What ends that is a connection that works, **Disconnect**, removing the server from the TV, or another VPN app that you connect with.
+internet until you disconnect. What ends that is a connection that works, another type once its tunnel is up, **Disconnect**, removing the server from the TV, or another VPN app that you connect with.
 A profile sent to the TV then, or another server chosen, takes its place: when that one connects, something can get out for
 the few milliseconds in which Android changes over (3 to 10 packets in 3 to 8 ms when tried, with one sent each millisecond); when it
-doesn't, nothing does, and the screen says what went wrong. When Android ends the app itself while it's connected,
+doesn't, nothing does, and the screen says what went wrong. Another type opens nothing on the way to it either, but once its tunnel is up, answered or not, it's
+a connection like any other: nothing gets out past it, and what is chosen after it is an ordinary change, which can let things out for a few seconds. When Android ends the app itself while it's connected,
 everything is outside until Android has started it again, between half a second and two seconds when tried. With OpenVPN nothing gets out from then on until it's
 connected or you disconnect. With the other types, a server given by its address lets nothing out once its tunnel is up, which is at once; with one given by a
 name everything is outside until the name is found. The same after the TV has started, if it connects then. Only a TV whose clock is behind, as after a power cut, first gets the
@@ -68,8 +69,9 @@ set to connect as.
 
 It keeps one profile of each type for a server and device, and takes
 only the sections and keys that the servers write (`link/ProfileCheck.kt`, and `link/ShareLink.kt` for links): a
-profile edited by hand with other settings is refused. A link that was sent must also lead out onto the internet: one
-whose server is an address of a home network is refused, and a name that leads to one isn't connected to.
+profile edited by hand with other settings is refused. A link or an OpenVPN profile that was sent must also lead out onto
+the internet: one whose server is an address of a home network is refused, and with a name that leads to one the TV doesn't
+connect and says that the server's name wasn't found. WireGuard and AmneziaWG connect to a server at home either way.
 
 The seal is the one of the backups (`model/BackupSeal.kt`: PBKDF2-SHA256, AES-256-CTR, HMAC-SHA256 over everything, checked
 before anything is decrypted) under another first line, with 200,000 rounds: the code is random, not chosen by a person.

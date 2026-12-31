@@ -124,7 +124,7 @@ one a millisecond when tried, which only Android's own block prevents. The app k
 tun that it hands to openvpn3. So when a connection that was up ends for good and openvpn3 closes its own, the tun stays, nobody
 reads from it and nothing gets out, until Disconnect or until another tunnel is in its place. `LinkStats.over` says that to the model, which shows
 **No Answer** with the reason. A first connection that fails for good is just over. What ends the held state: a connection that
-succeeds; Disconnect; Get Its Profile Again or new keys, after a warning; Stop Using, or removing the server or this device from it; a trusted
+succeeds; another type's tunnel, once it's up; Disconnect; Get Its Profile Again or new keys, after a warning; Stop Using, or removing the server or this device from it; a trusted
 Wi-Fi, when that setting is on and Android's Always-on VPN isn't (`Away.kt`); and another VPN app. A profile that was fetched again, and whatever connects after the
 state has ended, is a first connection.
 
@@ -138,7 +138,12 @@ device whose clock is behind the last time the server answered, the clock is wai
 network time doesn't come in while a tun leads nowhere (tried on the emulator). Whatever leaves the app Off clears the setting.
 
 Nothing the app does from there opens it (`LinkEngine.shut`, `OneTunnel.shut`), whichever server, type or choice of apps comes next. The
-library is stopped and the tun stays. The server's
+library is stopped and the tun stays. That goes as far as the next tunnel. OpenVPN's is held until it's connected. The Go library's types have no held
+state: once the tunnel of one is up, answered or not, it's that type's connection. It lets nothing out while it's up, but what is chosen after it is an
+ordinary change, as between any two types: the name is asked for through the tunnel, which is taken down when it isn't found, so things can get out for a few
+seconds, and Get Its Profile Again doesn't warn first.
+
+The server's
 name can't be asked for through a tun that leads nowhere, so it's asked for on the networks under the VPN
 (`Network.getAllByName`). Android lets the app that is the VPN do that for itself, and no other app's packets get out with it. When that finds
 nothing within 5 seconds on each network, the addresses that the name led to last are used, for as long as the app runs (`Names` in `TunSpec.kt`); without
@@ -147,7 +152,8 @@ lead otherwise with that type: on a TV a WireGuard or AmneziaWG server may be on
 
 While it's held and tried again, the app looks once a second, and before each try, at whether its tun is still the VPN (`LinkModel.up`). Asking
 Android for the VPN takes it from any other app, so once another VPN app has it, it isn't asked: the state is over, the app says that another
-app took over, and nothing is tried until Connect. The same look says whether Always-on VPN is on, so that a trusted Wi-Fi doesn't end
+app took over, and nothing is tried until Connect or, with Connect away from Wi-Fi you trust on, until the next network that isn't trusted, if no
+other VPN is up then. The same look says whether Always-on VPN is on, so that a trusted Wi-Fi doesn't end
 the state and the notification doesn't offer Disconnect then.
 
 A lookup can't be stopped, so it has a thread of its own that is left to itself. Disconnect, or anything else that is asked for meanwhile, calls the

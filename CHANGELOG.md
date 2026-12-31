@@ -30,11 +30,13 @@
   starts work as with the other types. When a connection ends for good the app says why: the server's certificate isn't
   the profile's, the server no longer takes this device's profile, the server's OpenVPN is set up in a way VPN Sync
   can't use, or the server ended the connection. If it was connected before, still nothing gets out: the app says
-  **No Answer** with the reason, and there is no internet. What ends that: a connection that works, **Disconnect**,
+  **No Answer** with the reason, and there is no internet. What ends that: a connection that works, another type once its tunnel is up, **Disconnect**,
   **Get Its Profile Again** or new keys (the app asks first), removing the server or this device from it, a Wi-Fi you trust when
-  that setting is on and Always-on VPN isn't, or another VPN app, which
-  then keeps the VPN until you press **Connect**. Pressing **Connect** there opens nothing on the way, also when the
-  server's name isn't found.
+  that setting is on and Always-on VPN isn't, or another VPN app. That app then keeps the VPN until you press **Connect** or,
+  with **Connect away from Wi-Fi you trust** on, until the phone comes to another Wi-Fi or mobile data that isn't
+  trusted while no other VPN is up. Pressing **Connect** there opens nothing on the way, also when the
+  server's name isn't found. Nor does choosing another type; but once that type's tunnel is up, answered or not, it's a
+  connection like any other: nothing gets out past it, and what you choose after it can let things out for a few seconds.
   **Get Its Profile Again** has to turn the VPN off to fetch the profile, and says so before it does; if the new one never
   connects, the VPN ends up off. As the phone goes over from UDP to TCP while
   connected, or is connected again after that, something can get out for a few milliseconds, about a tenth of a second
@@ -62,8 +64,9 @@
 - **The other types go to a TV too**, from the Android, Windows and Linux app, which let you choose when the device has
   more than one. A TV that has more than one has its own **Connect with** row, and that is where its type is switched:
   sending a profile again, from the Mac too, doesn't switch it. While it is set to another type than WireGuard for a
-  server, a profile for another device of that server is added but not switched to. A link whose server is on a home
-  network isn't taken by a TV. The Mac app, the command and the iPhone send WireGuard for now. A TV with an older VPN
+  server, a profile for another device of that server is added but not switched to. A link or an OpenVPN profile
+  whose server has an address on a home network isn't taken by a TV. With a name that leads to one, the TV says that the
+  server's name wasn't found; WireGuard and AmneziaWG work there. The Mac app, the command and the iPhone send WireGuard for now. A TV with an older VPN
   Sync says it is too old for the other types.
 - **The TV takes only profiles written the way the servers write them** now. One with settings added by hand is refused.
 - **Licences**: a page in the Android apps with the licences of the open-source code inside their VPN. On the phone in
