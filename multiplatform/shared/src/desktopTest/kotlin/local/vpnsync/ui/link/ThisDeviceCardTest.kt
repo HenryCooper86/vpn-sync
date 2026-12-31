@@ -192,6 +192,11 @@ class ThisDeviceCardTest {
         // the name isn't found: that in the place of what was said, and still nothing gets out
         x.engine.dead = true; onNodeWithText("Connect").performClick(); later(x, 60_000); x.engine.dead = false
         says("No Answer"); says("The server's name wasn't found. Is this computer online? Until it's connected again, or you disconnect, this phone has no internet.")
+        // a new profile can only be fetched outside: said before it is
+        onNodeWithText("Get Its Profile Again").performClick(); waitForIdle(); assertEquals("Get its profile again?", x.sheets.asking?.title)
+        says("VPN Sync turns the VPN off to fetch the new profile. Until it's connected again, everything on this device uses the internet outside the VPN.")
+        assertEquals(0, x.engine.opened); onNodeWithText("Cancel").performClick(); later(x)
+        assertEquals(0, x.engine.opened); says("No Answer")
         onNodeWithText("Disconnect").performClick(); later(x)
         says("Not connected"); assertNull(x.engine.up)
     }

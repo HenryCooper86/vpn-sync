@@ -35240,6 +35240,16 @@
           }
         }
       }
+    },
+    "VPN Sync turns the VPN off to fetch the new profile. Until it's connected again, everything on this device uses the internet outside the VPN.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN Sync 要先断开 VPN 才能获取新配置。在重新连接上之前，这台设备上的所有流量都不经过 VPN。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

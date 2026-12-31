@@ -156,15 +156,16 @@ class ThisDevice(
 
     // MARK: a block of the engine's own, and changes that would lift it
 
-    /** Whether the change [around] makes for these has to do with a block that holds: what the person is told before it. */
-    private fun inTheWay(store: Store, server: String, devices: List<String>): Boolean {
+    /** Whether the change [around] makes for these is to what is up, with a block that holds, or a connection that is over and lets nothing out. */
+    private fun inTheWay(store: Store, server: String, devices: List<String>, holds: Boolean = tunnel.blocked()): Boolean {
         val up = wanted
-        return tunnel.blocked() && up != null && up.device in devices && (up.server == server || goesInThrough(store, server))
+        return holds && up != null && up.device in devices && (up.server == server || goesInThrough(store, server))
     }
 
-    /** Before Get Its Profile Again, or new keys: it's lifted for a moment. null when none is in the way. */
+    /** Before Get Its Profile Again, or new keys: it's lifted for a moment, or everything goes outside for one ([LinkEngine.shut]). null when neither is in the way. */
     fun blockLifts(store: Store, server: String, devices: List<String> = listOfNotNull(entry(server)?.device)): String? =
-        if (!inTheWay(store, server, devices)) null
+        if (inTheWay(store, server, devices, tunnel.shut())) tr("VPN Sync turns the VPN off to fetch the new profile. Until it's connected again, everything on this device uses the internet outside the VPN.")
+        else if (!inTheWay(store, server, devices)) null
         else tr("“Block the internet without the VPN” is lifted for a moment while the new profile is fetched, and is put back afterwards.")
 
     /** Before the device or the server is removed: the block stays. null when none is in the way. */

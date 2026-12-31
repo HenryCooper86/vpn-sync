@@ -287,6 +287,21 @@ class ThisDeviceTest : StoreTest() {
         check("nothing", listOf(engine.log, log, engine.blocked()), listOf(emptyList<String>(), emptyList<String>(), true))
     }
 
+    /** Android's OpenVPN after it was over: fetching goes outside, which is said before; what comes then is a connection like any other. */
+    @Test fun fromWhereNothingGetsOutItIsSaidThatTheVpnGoesOff() = storeTest {
+        val (s, t) = connected(); engine.keepsShut = true; advanceTimeBy(1_100)
+        check("connected: nothing to say", t.blockLifts(s, "Tokyo"), null)
+        val over = LinkFailed(LinkFailed.Why.Profile, sentence = "Not any more."); engine.over = over; advanceTimeBy(1_100)
+        check("said before", listOf(t.blockLifts(s, "Tokyo")?.startsWith("VPN Sync turns the VPN off to fetch the new profile."), t.blockLifts(s, "Tokyo", listOf("pixel")) != null, t.blockLifts(s, "Tokyo", listOf("tv")), t.blockLifts(s, "Paris")), listOf(true, true, null, null))
+        // not to be had: back to where nothing gets out, though the old profile fails again
+        fails = { if ("--device" in it) SSHError.Timeout else null }; engine.log.clear()
+        check("not", t.getAgain(s, "Tokyo"), false); check("shut again before anything else", engine.log.take(3), listOf("down $TOKYO", "shut", "up $TOKYO")); check("as one that was up", engine.options!!.hold, true)
+        engine.over = over; advanceTimeBy(1_100); check("held", t.link to t.detail, LinkState.NoAnswer to "Not any more.")
+        // got: a first connection again, which holds from when it was up
+        fails = { null }; engine.answers = false; check("got", t.getAgain(s, "Tokyo"), true); check("a new one", listOf(engine.options!!.hold, platform.prefs.string("this.reached"), t.detail), listOf(false, null, null))
+        engine.answers = true; advanceTimeBy(1_100); check("connected", t.link to platform.prefs.string("this.reached"), LinkState.Connected to "true")
+    }
+
     @Test fun removingThisDeviceOrItsServerKeepsTheBlock() = storeTest {
         val (s, t) = blocked()
         check("said before", (t.blockStays(s, "Tokyo", listOf("pixel")) != null) to t.blockStays(s, "Tokyo", listOf("tv")), true to null)
