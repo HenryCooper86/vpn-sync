@@ -12,21 +12,24 @@ as the Android, Windows and Linux app (`multiplatform/tvApp`, with the screens a
    and the iPhone.
 3. **Servers on the TV:** how they are, who is connected, the everyday actions, and everything the other apps do behind one
    PIN, made for a remote. Optional: the TV gets servers' keys only when their owner sends them.
-4. **AmneziaWG**, standard or stronger disguise, **Reality**, **Hysteria2** and **Shadowsocks**, beside WireGuard.
-   Later: OpenVPN, and the VPN only for chosen apps.
+4. **AmneziaWG**, standard or stronger disguise, **Reality**, **Hysteria2**, **Shadowsocks** and **OpenVPN**, beside
+   WireGuard. Later: the VPN only for chosen apps.
 
 ## Connecting
 
-The app's own VPN service and library ([androidtunnel/](../androidtunnel/README.md)) run WireGuard, AmneziaWG and,
-through Xray, Reality, Hysteria2 and Shadowsocks in user space, the same as in the phone app, for arm64-v8a,
-armeabi-v7a and x86_64. The app keeps one tunnel up at a time.
+The app's own VPN service and two libraries run the tunnel in user space, the same as in the phone app, for arm64-v8a,
+armeabi-v7a and x86_64: [androidtunnel/](../androidtunnel/README.md) has WireGuard, AmneziaWG and, through Xray,
+Reality, Hysteria2 and Shadowsocks; [androidopenvpn/](../androidopenvpn/README.md) has OpenVPN. The app keeps one
+tunnel up at a time.
 
 A server's row says "as" which device, with the type when it isn't WireGuard. When the TV holds both types for a
 server, a **Connect with** row chooses between them. The first one sent is the one it connects with, until another is
 chosen there.
 
 What the screen says comes from the tunnel, not from the button: **Connected** only after the server has answered (a
-handshake; with Reality, Hysteria2 and Shadowsocks, an answer that came back through the tunnel), **No answer** when it hasn't within 15 seconds, or when the last answer is older than 3 minutes.
+handshake; with Reality, Hysteria2 and Shadowsocks, an answer that came back through the tunnel; with OpenVPN, the
+server's word that it's up), **No answer** when it hasn't within 15 seconds (27 or 39 for an OpenVPN profile with two
+or three addresses), or when the last answer is older than 3 minutes.
 While there is no answer the TV's traffic isn't let out past the VPN: it stays up until Disconnect is pressed. Changing the
 server takes one tunnel down before the other is up; the new server's name is looked up before that, once: when
 it isn't found, the old tunnel may be the reason. When it can't connect at
@@ -39,7 +42,7 @@ Nobody wants to type a private key with a remote. The TV shows a code; the sende
 
 1. **Add from phone or computer** on the TV opens a port on the home network and shows its address, a code of 12
    characters (60 bits, from the system's random source) and both as a QR code (`vpnsync://tv?at=192.168.1.20:47800&code=…`).
-2. The sender takes one of the device's profiles (a WireGuard or AmneziaWG file, or a Reality, Hysteria2 or
+2. The sender takes one of the device's profiles (a WireGuard, AmneziaWG or OpenVPN file, or a Reality, Hysteria2 or
    Shadowsocks link) from its server over SSH as always, seals it with the code and sends it to the TV
    (`POST /vpnsync-tv`). Nothing goes over any other server.
 3. The TV opens it, answers with a sealed yes that names the message it got, and closes the port.
@@ -77,8 +80,8 @@ before anything is decrypted) under another first line, with 200,000 rounds: the
 | iPhone | the device's page → **Send to TV…**, Settings → **Send Servers to TV…**, or the TV's QR code in the Camera | `ios/…/Model/TvSender.swift`, `Views/SendToTVViews.swift` |
 | Android, Windows, Linux | a device's menu or page, Settings → **Send Servers to TV…**; on Android also the QR code | `multiplatform/shared/…/tv/TvSender.kt`, `ui/devices/SendToTv.kt` |
 
-The Android, Windows and Linux app offers **Connect with** (of WireGuard, AmneziaWG, Reality, Hysteria2 and
-Shadowsocks, those the device has) when the device has more than one, also when
+The Android, Windows and Linux app offers **Connect with** (of WireGuard, AmneziaWG, Reality, Hysteria2,
+Shadowsocks and OpenVPN, those the device has) when the device has more than one, also when
 Send is pressed before it has looked: it then shows the choice and sends on the next press. The
 command, the Mac and the iPhone send WireGuard for now. A TV app from before these types answers that it can't take
 such a profile, and the sender says that the TV's VPN Sync is too old.

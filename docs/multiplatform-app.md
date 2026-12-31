@@ -61,7 +61,7 @@ has its notification while it's on).
 ## Connecting this phone
 
 A card on the first screen (`ui/link/`) sets the phone up as one of a server's devices, fetches that device's
-profiles over SSH and connects with WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks
+profiles over SSH and connects with WireGuard, AmneziaWG, Reality, Hysteria2, Shadowsocks or OpenVPN
 (`androidMain/link/AndroidTunnel.kt`, also the TV's).
 The model is shared and tested without a phone (`link/`): what is wanted against what is up (`LinkModel.kt`), this
 device's profiles (`ThisDevice.kt`), the apps (`AppChoice.kt`, `LinkProfile.kt`) and trusted Wi-Fi (`Away.kt`). It
@@ -72,10 +72,11 @@ app itself from the block, so the port checks still get out. While the tunnel is
 it; **Get Its Profile Again** takes the tunnel down first, so it reaches a server that no longer answers the phone,
 with the block on too.
 
-**What runs the tunnel.** One library of the app's own, `libvpnsync-tunnel.so`
-([androidtunnel/](../androidtunnel/README.md): Go, with three cores: WireGuard's own code, AmneziaWG's and the parts
-of Xray that Reality, Hysteria2 and Shadowsocks need), and one `VpnService` of its own, `TunnelService` (`shared/`,
-`androidMain/link/`), for every type. WireGuard's Android library is still
+**What runs the tunnel.** Two libraries of the app's own and one `VpnService` of its own, `TunnelService` (`shared/`,
+`androidMain/link/`), for every type. `libvpnsync-tunnel.so` ([androidtunnel/](../androidtunnel/README.md): Go) has
+three cores: WireGuard's own code, AmneziaWG's and the parts of Xray that Reality, Hysteria2 and Shadowsocks need.
+`libvpnsync-openvpn.so` ([androidopenvpn/](../androidopenvpn/README.md): C++) is OpenVPN's own client core, openvpn3.
+WireGuard's Android library is still
 there, only to read profiles: its service is taken out of the manifest and its native libraries are left out of the
 APK. The libraries are compressed in the APK. They are built for arm64-v8a, armeabi-v7a and x86_64, not 32-bit x86.
 
@@ -97,6 +98,13 @@ are what `XrayConfig` gives, and the Go tests and the server tests (`tests/serve
 says nothing about the tun, so `TunSpec.kt` does: all of IPv4 and IPv6 goes in, IPv6 is blocked there, and the DNS
 servers are 1.1.1.1 and 8.8.8.8. Telling Xray of another network cuts its connections, so the app tells it only when it
 has to. Being connected means something came back through the tunnel.
+
+**OpenVPN.** Its profile is the device's `.ovpn` from the server. `link/OpenVpnConf.kt` is a list of the lines the
+server writes: any other line, another spelling of one, or one written twice refuses the whole profile. Before the
+library gets it, the servers' names are looked up and the comments taken out. The server says what the tun is to be
+like, so until it does there is a holding tun (`TunSpec.meanwhile`) that nobody reads. `link/OpenVpnLink.kt` answers
+the library's calls, tells it of another network and of a long sleep, and turns its codes into sentences. The library
+never gives up by itself, so the app times it (`OpenVpnConf.Profile.patience`).
 
 Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
 precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type
@@ -356,7 +364,8 @@ servers, ported, with no network: for pictures and for the UI tests.
   `.tar.gz` of the app folder (x64, arm64). The `.msi` also carries what connects the computer, for x64 and ARM64
   ([Connecting this computer](#windows)).
 
-The Android and TV apps need the VPN library built first: `androidtunnel/build.sh` (Go and Android's NDK).
+The Android and TV apps need the two VPN libraries built first: `androidtunnel/build.sh` (Go and Android's NDK) and
+`androidopenvpn/build.sh` (Android's NDK and CMake).
 
 ## Tests
 
@@ -377,7 +386,11 @@ The Android and TV apps need the VPN library built first: `androidtunnel/build.s
 - A UI test on the desktop in demo mode that opens every screen.
 - The Android VPN library: `go test` in `androidtunnel/`; `tests/server/test_amneziawg.sh` connects its code to a
   real AmneziaWG server in containers, and `test_reality.sh` and `test_certs.sh` to Reality, Hysteria2 and Shadowsocks
-  from the server's own links. On an Android device all five types have only been tried by hand, on emulators.
+  from the server's own links. On an Android device all six types have only been tried by hand, on emulators.
+- The OpenVPN library: `androidopenvpn/check/library.sh`, `notices.py` and `tun.sh` need no device;
+  `check/emulator.sh` connects it to a real server from an emulator and is run by hand. The apps with it have been tried
+  only on emulators with Android 17 and 64-bit ARM. The 32-bit ARM and x86_64 builds were never run, and no real phone
+  or TV, real sleep, server with IPv6 (through the app), TV over UDP or stuck Disconnect has been tried.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
 

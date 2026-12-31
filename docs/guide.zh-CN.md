@@ -139,7 +139,7 @@ Mac 上的**工具 → 我受到保护了吗？**，iPhone 服务器列表顶部
 
 ### 发送到电视
 
-Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装)）让电视自己用 WireGuard、AmneziaWG、Reality、Hysteria2 或 Shadowsocks 连接。不必用遥控器输入密钥，就能把设备的配置放到电视上：
+Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装)）让电视自己用 WireGuard、AmneziaWG、Reality、Hysteria2、Shadowsocks 或 OpenVPN 连接。不必用遥控器输入密钥，就能把设备的配置放到电视上：
 
 1. 在电视上打开 VPN Sync，选择**从手机或电脑添加**。它会显示一个地址、一个代码和一个二维码。
 2. 在装有 VPN Sync 的 iPhone 或 Android 手机上，用相机扫描二维码，选择设备，然后点按**发送**。或者对设备选择**发送到电视…**（Mac、Windows 和 Linux 上在它的 **…** 菜单里；手机上在它的配置文件处），输入地址和代码。在终端里：`vpn-sync to-tv <server> <device>`。
@@ -148,11 +148,11 @@ Android TV 和 Google TV 版 VPN Sync（[安装方法](../README.zh-CN.md#安装
 - 给电视单独建一个设备：两台设备不能同时使用同一个配置。
 - 两边必须在同一个网络上，发送时电视上的其他 VPN 应用必须关闭，否则 Android 会挡住配置。iPhone 会询问一次是否允许 VPN Sync 使用本地网络。
 - 配置直接发送到电视，并用代码加密。代码只能用一次，10 分钟内有效。
-- **其他方式：** Android、Windows 和 Linux 应用还可以发送 AmneziaWG（标准伪装和更强的伪装都行）、Reality、Hysteria2 和 Shadowsocks（[该选哪一种](#在-android-手机上使用-vpn)）。设备不止一种方式时，发送前在**连接方式**下选择。Mac 应用、命令和 iPhone 目前发送的是 WireGuard。电视上的 VPN Sync 版本较旧时，会回答版本太旧：请先在电视上更新。TUIC 和 OpenVPN 仍需要各自的应用。
+- **其他方式：** Android、Windows 和 Linux 应用还可以发送 AmneziaWG（标准伪装和更强的伪装都行）、Reality、Hysteria2、Shadowsocks 和 OpenVPN（[该选哪一种](#在-android-手机上使用-vpn)）。设备不止一种方式时，发送前在**连接方式**下选择。Mac 应用、命令和 iPhone 目前发送的是 WireGuard。电视上的 VPN Sync 版本较旧时，会回答版本太旧：请先在电视上更新。TUIC 仍需要它自己的应用。
 - 电视收到过同一台服务器的不止一种方式后，会有一行**连接方式**用来选择；方式不是 WireGuard 时，服务器一行会显示“作为”哪台设备以及方式，例如“使用 AmneziaWG”。
 - 电视用某台服务器收到的第一个配置的方式连接。之后要在电视上切换：再次发送配置（例如从 Mac）只更新那种方式，电视仍用原来的方式。更换密钥之后发送的 WireGuard 配置，还会把其他方式的旧配置删掉（前提是电视上也有这台设备的 WireGuard 配置）。如果用的正是其中一种方式，电视会断开，并提示另选一种。
 - 电视对某台服务器设为使用 WireGuard 以外的方式时，同一台服务器上另一台设备的配置会加入列表，但不会自动切换过去：请在**连接到**中选择它。
-- 电视只接受按服务器的写法写出的配置。手动改过、添加了设置的配置会被拒绝。服务器在家庭网络上的 Reality、Hysteria2 或 Shadowsocks 链接也会被拒绝：这种情况用 WireGuard 或 AmneziaWG。
+- 电视只接受按服务器的写法写出的配置。手动改过、添加了设置的配置会被拒绝。服务器在家庭网络上的 Reality、Hysteria2 或 Shadowsocks 链接，以及这样的 OpenVPN 配置，也会被拒绝：这种情况用 WireGuard 或 AmneziaWG。
 - **许可证**列出应用 VPN 部分里的开源代码：在电视的首页；电视上有服务器之后，在**管理服务器**里的**设置**中。
 - 电视卖掉或丢失时：和其他设备一样，用 **更换密钥…** 或 **移除设备…**。
 
@@ -395,7 +395,7 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 ## 在 Android 手机上使用 VPN
 
-Android 应用可以用 WireGuard、AmneziaWG、Reality、Hysteria2 或 Shadowsocks 让它所在的手机连接 VPN，这几种方式都不需要其他应用。（Linux 应用[同样可以](#在-linux-电脑上使用-vpn)让它所在的电脑连接，[Windows 应用](#在-windows-电脑上使用-vpn)也可以。iPhone 和 iPad、Mac 上，设备仍用[专门的应用](https://vpnsync.bionicloud.net/apps/)连接，[原因](#在-mac-和-iphone-上使用-vpn)。）
+Android 应用可以用 WireGuard、AmneziaWG、Reality、Hysteria2、Shadowsocks 或 OpenVPN 让它所在的手机连接 VPN，这几种方式都不需要其他应用。（Linux 应用[同样可以](#在-linux-电脑上使用-vpn)让它所在的电脑连接，[Windows 应用](#在-windows-电脑上使用-vpn)也可以。iPhone 和 iPad、Mac 上，设备仍用[专门的应用](https://vpnsync.bionicloud.net/apps/)连接，[原因](#在-mac-和-iphone-上使用-vpn)。）
 
 - **设置：** 在首屏点按**在这台手机上使用 VPN → 配置…**。选择这台手机是服务器上的哪台设备，或者**新建设备…**。服务器为它提供的每种方式的配置，都会通过 SSH 获取并保存在手机上。服务器不止一台时，在卡片打开的**这台手机**里选择连接到哪一台，或用**检测最佳服务器**。
 - **连接方式：** 在**这台手机**里，为每台服务器在这台设备拥有的方式中选择。不另选时用 **WireGuard**。不是 WireGuard 时，卡片和通知会写明方式。
@@ -407,6 +407,7 @@ Android 应用可以用 WireGuard、AmneziaWG、Reality、Hysteria2 或 Shadowso
   | **Reality** | 看起来像访问普通网站，适合管控严格的网络。 | VLESS + Reality |
   | **Hysteria2** | 线路较差时依然较快。使用 UDP，部分网络会限速。 | [Hysteria2 附加组件](#附加组件) |
   | **Shadowsocks** | 简单轻便。流量已加密，但没有伪装。 | [Shadowsocks 附加组件](#附加组件) |
+  | **OpenVPN** | 历史最久。速度较慢，但在很多地方都能用。 | OpenVPN |
 
   - 服务器有一种方式，手机上还没有显示（之后才装的附加组件，或者手机是用旧版应用配置的）？应用每次启动后，在你打开**这台手机**时会查找一次；**连接方式**里的**查找其他方式**可以再查一次。查找时不会断开连接。选的方式没有了之后又恢复时，也用这一项找回来。
   - 服务器上没有了你选的方式时，应用不会自己换成 WireGuard：在封锁 WireGuard 的网络上，普通的 WireGuard 可能暴露你。应用会说明情况，点按**选择方式…** 另选一种。
@@ -420,6 +421,14 @@ Android 应用可以用 WireGuard、AmneziaWG、Reality、Hysteria2 或 Shadowso
     - ping 由手机自己应答，连接也会立刻显示为已建立，不管服务器在不在。想知道服务器有没有应答，请看应用：只有真正收到应答后才显示**已连接**；密钥不对时约 15 秒后显示**没有应答**，服务器停止后 3 分钟内显示。
     - 用 Reality 连接一台私有地址的服务器（家里的）时，连接期间应用自己连不上这台服务器：服务器的 Reality 不转发去往私有地址的流量。电视根本不接收服务器在私有地址上的链接。
     - 这里不能使用经 XHTTP 的 Reality。
+  - 使用 **OpenVPN** 时：
+    - 手机使用服务器为它生成的 OpenVPN 配置（`.ovpn`），不需要再安装别的东西。
+    - 服务器同时有 UDP 和 TCP 端口时，先试 UDP，不通时手机自己改用 TCP。
+    - 第一次连接时，应用等待应答 15 秒；配置里有两个或三个地址时，等 27 或 39 秒。之后显示**没有应答**，并一直尝试，直到你点按**断开**。这期间没有任何流量绕过 VPN。
+    - Wi-Fi 和移动数据之间切换时，几秒内就会跟上。
+    - 服务器的 OpenVPN 不带 IPv6 时，应用会立刻得知 IPv6 不可用，改走 IPv4。IPv6 流量不会绕过 VPN 出去。
+    - 连接彻底结束时，应用会说明原因：服务器的证书和配置里的对不上、服务器不再接受这台手机的配置、服务器上 OpenVPN 的设置方式是 VPN Sync 无法使用的，或服务器结束了连接。
+    - 只接受按 VPN Sync 服务器的写法写出的配置：服务器的地址和端口、几项固定的设置，以及证书和密钥。里面有任何别的内容（例如手动添加的行、脚本、代理或路由）就无法使用，别的服务器按不同写法生成的配置也一样。这类配置请用 OpenVPN Connect。
   - **服务器装有 Hysteria2，列表里却没有？** 它的链接可能出自较旧的服务器工具，没有带服务器的证书。请在服务器菜单中选择**配置此服务器…**，链接会重新写出，然后点按**查找其他方式**。如果这台设备没有别的方式可用，应用会提示：“此 Hysteria2 链接没有证书指纹，VPN Sync 无法分辨你的服务器和别的服务器。请在服务器菜单中选择“配置此服务器…”，然后再试一次。”
 - **连接**和**断开**在卡片上。Android 会询问一次是否允许 VPN Sync 作为 VPN。连接期间，通知会显示连接状态并带有**断开**，也可以把 **VPN Sync** 开关加到 Android 的快捷设置里。连上后，通知还会显示已连接的时长和收发的流量；下拉展开，还能看到当前速度、这台手机是哪台设备，以及从什么时候开始连接。关闭应用后连接仍然保持。**没有应答**表示服务器没有回应：进入 VPN 的流量不会从别处出去，所以在它回应或你断开之前，这些应用无法上网。服务器更换了密钥时，用**重新获取配置**。
 - **这台手机启动时自动连接：** 重启前处于连接状态时，重启后自动恢复。
@@ -429,7 +438,7 @@ Android 应用可以用 WireGuard、AmneziaWG、Reality、Hysteria2 或 Shadowso
 
 做不到的事：
 
-- **不支持 TUIC 和 OpenVPN。** 它们仍用各自的应用，经 XHTTP 的 Reality 也一样。
+- **不支持 TUIC。** 它仍用它自己的应用，经 XHTTP 的 Reality 也一样。
 - **一台设备，一处使用。** 同一个配置同时用在两台设备上，两台都会掉线。请给手机单独建一台设备。
 - Android 同一时间只能运行一个 VPN：在这里连接会取代其他 VPN 应用。
 - 有些手机厂商为省电会停止后台应用。如果连接保持不住，请在手机的电池设置里允许 VPN Sync 在后台运行。

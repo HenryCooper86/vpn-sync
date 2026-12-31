@@ -4,8 +4,9 @@
 
 - **Choose what to connect with** on an Android phone or TV: **WireGuard**, as before and unless you choose another;
   **AmneziaWG**, which is WireGuard in disguise for networks that block it, with the standard or the stronger disguise;
-  **Reality**, which looks like a visit to an ordinary website; **Hysteria2**, for poor connections; or
-  **Shadowsocks**. The server needs to have the type: AmneziaWG, Hysteria2 and Shadowsocks are add-ons. On the phone
+  **Reality**, which looks like a visit to an ordinary website; **Hysteria2**, for poor connections;
+  **Shadowsocks**; or **OpenVPN**, the oldest, which is slower but works in many places. The server needs to have the
+  type: AmneziaWG, Hysteria2 and Shadowsocks are add-ons. On the phone
   it's **Connect with** in **This Phone**, for each server; **Look for Other Types** finds a type the server got
   since, and a chosen type that has come back. If the chosen type is gone from the server, the app says
   so and doesn't switch to WireGuard by itself. Turning on the stronger disguise for this phone leaves it connected
@@ -18,16 +19,27 @@
   the phone itself and a connection seems to open at once, whether the server is there or not, so they say nothing
   about the server: **Connected** in the app does, as it is shown only once a real answer has come back through the
   tunnel. A wrong key shows as **No Answer** after about 15 seconds, a server that stops within 3 minutes. Reality
-  over XHTTP and TUIC aren't among the types (TUIC's client code is under the GPL), and OpenVPN comes later.
+  over XHTTP and TUIC aren't among the types (TUIC's client code is under the GPL).
+- **With OpenVPN**, the phone or TV uses the device's own profile from the server, the `.ovpn`, and needs no other app.
+  A server with a UDP and a TCP port is tried over UDP first, then over TCP. The first answer gets 15 seconds, or 27 or
+  39 when the profile has two or three addresses; then the app says **No Answer** and goes on trying until
+  **Disconnect**. Nothing gets out past the VPN while it connects, and a change from Wi-Fi to mobile data is followed
+  within a few seconds. Where the server's OpenVPN has no IPv6, IPv6 is refused at once rather than carried outside.
+  Always-on VPN with the block, the notification's figures, the tile, the choice of apps and connecting when the phone
+  starts work as with the other types. When a connection ends for good the app says why: the server's certificate isn't
+  the profile's, the server no longer takes this device's profile, the server's OpenVPN is set up in a way VPN Sync
+  can't use, or the server ended the connection. Only a profile as VPN Sync's server writes it is taken. One with other
+  lines, added by hand or written by another server, can't be used.
 - **The apps read the server's links strictly**: only what a VPN Sync server writes is taken. A Hysteria2 link has to
   carry the server's certificate (`pinSHA256`), which links from server tools of before 5 December 2026 don't. An
   update of the server tools (**Set Up This Server…**) now writes the add-ons' links again, so such a link gets it.
   No key changes and nothing restarts.
-- **The Android apps run their VPN with a library and service of their own** now, for every type. Always-on VPN,
-  Block connections without VPN, the choice of apps, the tile and the notification work as before. The library holds
-  WireGuard's code, AmneziaWG's and the parts of Xray that Reality, Hysteria2 and Shadowsocks need, so the phone's app
-  and the TV's are now about 43 MB each, up from about 32 MB. 32-bit x86 Android devices are no longer supported;
-  arm64, 32-bit ARM and x86_64 are.
+- **The Android apps run their VPN with libraries and a service of their own** now, for every type. Always-on VPN,
+  Block connections without VPN, the choice of apps, the tile and the notification work as before. One library holds
+  WireGuard's code, AmneziaWG's and the parts of Xray that Reality, Hysteria2 and Shadowsocks need; a second, about
+  5.6 MB of each app, has OpenVPN's own client (openvpn3 with OpenSSL). The phone's app and the TV's are now about
+  48 MB each, up from about 32 MB. 32-bit x86 Android devices are no longer supported; arm64, 32-bit ARM and x86_64
+  are.
 - **The other types go to a TV too**, from the Android, Windows and Linux app, which let you choose when the device has
   more than one. A TV that has more than one has its own **Connect with** row, and that is where its type is switched:
   sending a profile again, from the Mac too, doesn't switch it. While it is set to another type than WireGuard for a
@@ -36,17 +48,25 @@
   Sync says it is too old for the other types.
 - **The TV takes only profiles written the way the servers write them** now. One with settings added by hand is refused.
 - **Licences**: a page in the Android apps with the licences of the open-source code inside their VPN. On the phone in
-  **Settings**; on the TV in its settings, and on the first screen while it has no servers. Three parts, Xray-core, its
-  REALITY code and a small scripting bridge it uses (gopher-luar), are under the Mozilla Public License 2.0; the page
-  says where their source is. Nothing under the GPL or the LGPL is in the apps: an LGPL rate limiter that Xray's
-  Reality code asks for is replaced by a small one of VPN Sync's own.
-- **Known:** all five types have been tried only on Android emulators (a phone with API 37, a TV with API 36)
-  against servers in containers, set up by the server tools. No real phone or TV, a server on the internet, a real
+  **Settings**; on the TV in its settings, and on the first screen while it has no servers. Four parts, Xray-core, its
+  REALITY code, a small scripting bridge it uses (gopher-luar) and openvpn3, are under the Mozilla Public License 2.0;
+  the page says where their source is. openvpn3 has one small change of VPN Sync's, which is public in the repository:
+  a packet that the system doesn't take at once is dropped, because waiting for it could hang the connection, and
+  **Disconnect** with it, under heavy sending. OpenSSL is there under the Apache License 2.0 and Asio under the Boost
+  Software License 1.0. Nothing under the GPL or the LGPL is in the apps: an LGPL rate limiter that Xray's Reality code
+  asks for is replaced by a small one of VPN Sync's own.
+- **Known:** all six types have been tried only on Android emulators against servers in containers (for the first five
+  a phone with API 37 and a TV with API 36, set up by the server tools). No real phone or TV, a server on the internet, a real
   sleep, a 32-bit device, an Android below 16, or an update over the published app has been tried. On the TV
   emulator Reality, Hysteria2 and Shadowsocks were tried with profiles put there for the trial, not sent from a
   phone. That IPv6 doesn't leak with these three has not been measured. With Reality and a server on a private
   address (one at home), the app itself can't reach the server while connected, because the server's Reality doesn't
-  pass traffic to private addresses.
+  pass traffic to private addresses. OpenVPN was tried on emulators with Android 17 and 64-bit ARM: over UDP and TCP,
+  switching to and from WireGuard, a wrong key and a wrong certificate authority, a server stopped and started, Wi-Fi
+  to mobile data and back, the app killed, Always-on VPN with the block across a restart, and a TV that got the profile
+  from the phone and went over from a dead UDP address to TCP. Its builds for 32-bit ARM and x86_64 were built and
+  never run. A server with IPv6 hasn't been tried through the app, nor OpenVPN over UDP on a TV, nor a **Disconnect**
+  that gets stuck.
 - **The notification on an Android phone says more.** While the phone is connected it counts the time and shows
   what has been received and sent. Pulled down, it also says how fast each is going now, which device this phone
   is on the server, and since when it has been connected. The figures move every two seconds while the screen is

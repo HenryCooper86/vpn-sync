@@ -24,16 +24,17 @@ your own servers. There are three kinds of machines:
   the VPNs and a small set of VPN Sync tools that count, limit and report.
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
   AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync
-  can also connect with it, with WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks: the app fetches its own
-  profiles over SSH and brings the tunnel up with a VPN service and library of its own
-  ([androidtunnel/](../androidtunnel/README.md)), as the TV app does. The library has three cores: WireGuard's code,
+  can also connect with it, with WireGuard, AmneziaWG, Reality, Hysteria2, Shadowsocks or OpenVPN: the app fetches its
+  own profiles over SSH and brings the tunnel up with a VPN service and libraries of its own, as the TV app does
+  ([two libraries in one service](#two-libraries-in-one-vpn-service-on-android)). The first library
+  ([androidtunnel/](../androidtunnel/README.md)) has three cores: WireGuard's code,
   AmneziaWG's, and the parts of Xray that Reality, Hysteria2 and Shadowsocks need (kind 3). For kind 3 the settings
   are JSON, which the library reads strictly and builds Xray's configuration from. The app makes that JSON from the
   server's link ([`link/ShareLink.kt` and `link/XrayConfig.kt`](../multiplatform/shared/src/jvmShared/kotlin/local/vpnsync/link/)).
   The golden files in `androidtunnel/testdata/xray/` hold links and the settings they become; the Kotlin tests, the Go
-  tests and the server tests all use them. It keeps a WireGuard profile as the secret `this.<server>`, another as `this/<type>/<server>`, and the
-  choice in the setting `this.types` ([more](multiplatform-app.md#connecting-this-phone)). TUIC and OpenVPN still
-  need their own apps. A Linux computer that has the app can too, with the kernel's WireGuard
+  tests and the server tests all use them. The app keeps a WireGuard profile as the secret `this.<server>`, another as `this/<type>/<server>`, and the
+  choice in the setting `this.types` ([more](multiplatform-app.md#connecting-this-phone)). TUIC still
+  needs its own app. A Linux computer that has the app can too, with the kernel's WireGuard
   ([below](#what-runs-as-root-on-a-linux-computer)), and a Windows computer, with WireGuard's driver
   ([below](#what-runs-as-system-on-a-windows-computer)). The Mac and iPhone apps don't yet: what would connect them
   (WireGuardKit in a Network Extension, `apple/`) is built only with `VPNSYNC_TUNNEL`, is in no download, and has
@@ -79,6 +80,7 @@ iPhone app and the Android/desktop app can all do the same things and agree on w
 | `apple/` | What would connect the Mac and the iPhone, compiled only with `VPNSYNC_TUNNEL` and never run: WireGuard's Apple library (`WireGuardKit/`), the tunnel extension (`Tunnel/`, `Mac/`, `Phone/`), what the app tells the system (`Engine/`) and what app and extension share (`Link/`) | Swift, C, Go |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app, one codebase (`shared/`, `androidApp/`, `desktopApp/`, `tvApp/`), with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
 | `androidtunnel/` | The library that connects the Android phone's and TV's apps, with WireGuard's code, AmneziaWG's and parts of Xray | Go, C |
+| `androidopenvpn/` | The second library of those apps: OpenVPN's client core (openvpn3) with OpenSSL, and the way in from Java | C++, bash |
 | `wintunnel/` | The Windows service that connects the Windows app's computer, on WireGuard's own tunnel code and signed driver | Go |
 | `homegate/` | The program that lets this Mac be the one at home for Reach Home | Go |
 | `server/` | Everything that goes onto a server: `install.sh`, the tools in `bin/`, their libraries in `lib/`, add-ons in `addons/`, systemd units in `systemd/` | bash, Python |
@@ -106,6 +108,20 @@ own `~/.config/vpn-sync/known_hosts` with `StrictHostKeyChecking=yes`, and one s
 minutes (`ControlMaster`). To find a server it tries, in order, its private IP through another server when it is set
 up behind one (`JUMP`, an SSH `-W` hop), the last IP it saw, the configured address, the cloud provider's idea
 of the address, and the VPN tunnel addresses; at each address the usual SSH port first, then the second one.
+
+### Two libraries in one VPN service on Android
+
+The Android phone's and TV's apps have one `VpnService`, `TunnelService`, and two native libraries behind it: the Go one
+([androidtunnel/](../androidtunnel/README.md)) for every type but OpenVPN, and the C++ one
+([androidopenvpn/](../androidopenvpn/README.md)) for OpenVPN. The C++ one brings no runtime of its own, so both can be
+in one process. `AndroidTunnel.kt` holds at most one tunnel and puts up and takes down under one lock, so neither
+library gets a tunnel while there is one in the other. A tun is up before anything connects. For the Go library's types
+it is the final one. For OpenVPN the server says what it should be like, so first there is a holding tun that takes all
+of IPv4 and that nobody reads (`TunSpec.meanwhile`; it has nothing of IPv6, which Android therefore refuses). The real
+one is made while the holding one is still there, so nothing gets past in between. openvpn3 never gives up by itself, so
+the app keeps the time (`OpenVpnLink.kt`): 15 seconds for the first answer, 27 or 39 when the profile has two or three
+addresses, and as long again when a connection that was up is being made anew. Then it says **No Answer**, and the
+library goes on trying until Disconnect.
 
 ### What runs as root on a Linux computer
 
@@ -421,7 +437,7 @@ and `real` run again on their own:
 | `linux` | Ubuntu | The command (`tests/test_cli.py`, with stand-ins for ssh, the cloud and the Keychain) and the Linux install |
 | `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, a build with the oldest supported Xcode, the Go helper for Reach Home, and the release signing script |
 | `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
-| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app; the Go tests of the Android apps' VPN (`androidtunnel/`) and its library; no APK has a native library that isn't on the list, or another VPN service than the app's |
+| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app; the Go tests of the Android apps' VPN (`androidtunnel/`) and its library; the OpenVPN library (`androidopenvpn/`) and its checks; no APK has a native library that isn't on the list, or another VPN service than the app's |
 | `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`); the `.msi` carries the part that connects, byte for byte as built |
 | `wintunnel` | Windows | What connects the Windows app's computer, for pull requests that change it and with its box ticked: built, installed for a standard account, connected to a server on the same machine, the block, a second account, removed, the app deleted; each defence is taken out of a copy, and a test has to fail; then the app's side drives the same program |
 | `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |
