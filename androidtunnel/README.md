@@ -35,7 +35,7 @@ puts together what is needed, and nothing else gets into the library. That is:
 | `core/runtime`, `core/configpb` | what holds the parts together |
 | `app/dispatcher`, `app/router`, `app/proxyman`, `app/policy` | from the tun to the server; the router is empty, so there is one way |
 | `app/stats` | only its kind of counter, which the tun counts with: there are two of our own |
-| `proxy/tun` | TCP and UDP out of the tun's packets (with gVisor's network stack) |
+| `proxy/tun` | TCP and UDP out of the tun's packets (with a small network stack of Xray's own) |
 | `proxy/vless/outbound`, `transport/internet/raw`, `transport/internet/reality` | Reality |
 | `proxy/hysteria`, `transport/internet/hysteria`, `transport/internet/tls`, and two of `finalmask` | Hysteria2, its disguise and its port hopping |
 | `proxy/shadowsocks_2022` | Shadowsocks 2022 |
