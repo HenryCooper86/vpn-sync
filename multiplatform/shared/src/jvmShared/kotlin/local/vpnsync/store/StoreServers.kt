@@ -318,9 +318,9 @@ suspend fun Store.deviceProfiles(server: String, device: String): Map<LinkType, 
             addon == "amneziawg" && file == "amneziawg-$device.conf" -> LinkType.AmneziaWG
             // (Reality's own folder; its XHTTP links are an add-on's place, "reality-xhttp", and left out)
             addon == null && file == "$device.txt" -> LinkType.Reality
+            addon == null && file == "$device.ovpn" -> LinkType.OpenVPN
             addon == "hysteria2" && file == "hysteria2-$device.txt" -> LinkType.Hysteria2
             addon == "shadowsocks" && file == "shadowsocks-$device.txt" -> LinkType.Shadowsocks
-            // (Stage 3 adds OpenVPN's .ovpn here)
             else -> continue
         }
         val text = data.decodeToString()

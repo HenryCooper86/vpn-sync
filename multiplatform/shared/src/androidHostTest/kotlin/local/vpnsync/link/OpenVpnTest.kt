@@ -1,0 +1,238 @@
+package local.vpnsync.link
+
+import java.io.Closeable
+import java.lang.reflect.Modifier
+import java.net.InetAddress
+import java.net.UnknownHostException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import local.vpnsync.Strings
+
+/** OpenVPN's connection beside Android and its library: the tun, what the library says, and the profile it's given. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OpenVpnTest {
+    private val everyone = LinkProfile.Apps(emptyList(), emptyList())
+    private fun net(s: String) = TunSpec.Net(InetAddress.getByName(s.substringBefore('/')), s.substringAfter('/').toInt())
+    private fun tun(
+        addresses: List<String> = listOf("10.8.0.2/24"), routes: List<String> = listOf("0.0.0.0/0"), dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
+        search: List<String> = emptyList(), mtu: Int = 1500, ipv6: Boolean = false, besides: Boolean = false,
+    ) = OpenVpnNative.Tun(addresses.toTypedArray(), routes.toTypedArray(), dns.toTypedArray(), search.toTypedArray(), mtu, ipv6, besides)
+    private val TunSpec.names get() = dns.map { it.hostAddress }
+
+    // ---- the tun
+
+    @Test fun theTunIsWhatTheServerSays() {
+        val apps = LinkProfile.Apps(listOf("me", "org.a"), emptyList())
+        assertEquals(
+            TunSpec(listOf(net("10.8.0.2/24")), listOf(net("0.0.0.0/0")), listOf("1.1.1.1", "1.0.0.1").map { InetAddress.getByName(it) }, listOf("home.example"), 1420, apps, besides = false),
+            TunSpec.of(tun(search = listOf("home.example"), mtu = 1420), apps),
+        )
+    }
+
+    @Test fun aServerWithoutIpv6HasNothingOfItInTheTun() {
+        // (one name server, one route or one address would undo Android's own block; and [besides] allows it)
+        for (dns in listOf(listOf("1.1.1.1"), emptyList())) {
+            val t = TunSpec.of(tun(dns = dns), everyone)
+            assertTrue((t.addresses.map { it.address } + t.routes.map { it.address } + t.dns).none { it is java.net.Inet6Address })
+            assertFalse(t.besides)
+        }
+    }
+
+    @Test fun aServerWithIpv6HasItsOwn() {
+        val t = TunSpec.of(tun(listOf("10.8.0.2/24", "fd00:8::2/64"), listOf("0.0.0.0/0", "::/0"), listOf("1.1.1.1", "2606:4700:4700::1111"), ipv6 = true), everyone)
+        assertEquals(listOf(net("10.8.0.2/24"), net("fd00:8::2/64")), t.addresses)
+        assertEquals(listOf(net("0.0.0.0/0"), net("::/0")), t.routes)
+        assertEquals(2, t.dns.size)
+        assertFalse(t.besides)
+    }
+
+    @Test fun withoutANameServerOneIsAdded() {
+        assertEquals(listOf("1.1.1.1", "8.8.8.8"), TunSpec.of(tun(dns = emptyList()), everyone).names)
+        // (one that the tun has an address to ask from)
+        assertEquals(listOf("1.1.1.1", "8.8.8.8"), TunSpec.of(tun(listOf("10.8.0.2/24", "fd00:8::2/64"), dns = emptyList(), ipv6 = true), everyone).names)
+        assertTrue(TunSpec.of(tun(listOf("fd00:8::2/64"), listOf("::/0"), emptyList(), ipv6 = true), everyone).dns.all { it is java.net.Inet6Address })
+        assertEquals(listOf("9.9.9.9"), TunSpec.of(tun(dns = listOf("9.9.9.9")), everyone).names)
+    }
+
+    @Test fun aVpnForAFewNetworksLetsTheRestPast() {
+        val t = TunSpec.of(tun(routes = listOf("192.168.77.0/24"), besides = true), everyone)
+        assertTrue(t.besides); assertEquals(listOf(net("192.168.77.0/24")), t.routes)
+    }
+
+    @Test fun aNameIsNotLookedUpForTheTun() {
+        for (bad in listOf(tun(dns = listOf("dns.example.org")), tun(addresses = listOf("home/24")), tun(routes = listOf("0.0.0.0"))))
+            assertFailsWith<IllegalArgumentException> { TunSpec.of(bad, everyone) }
+    }
+
+    @Test fun untilThenEverythingLeadsNowhere() {
+        val t = TunSpec.meanwhile(LinkProfile.Apps(emptyList(), listOf("org.a")))
+        assertEquals(listOf(net("0.0.0.0/0")), t.routes); assertFalse(t.besides); assertEquals(listOf("org.a"), t.apps.except)
+        assertTrue((t.addresses.map { it.address } + t.dns).none { it is java.net.Inet6Address })
+        assertEquals(everyone, TunSpec.meanwhile(null).apps)
+    }
+
+    // ---- what the library asks and says
+
+    private class Fx(patience: Long = 27_000) {
+        var awake = 1_000L
+        var closed = 0
+        val made = mutableListOf<TunSpec>()
+        var number: Int? = 70
+        val link = OpenVpnLink(LinkProfile.Apps(listOf("me"), emptyList()), patience, Closeable { closed++ }, keepOut = { it != 13 }, make = { made += it; number }, awake = { awake })
+        /** What the library's stats gives. */
+        var code = 0
+        var figures = longArrayOf(0, 0, 0)
+        fun stats(): Pair<Int, List<Long>> {
+            val into = longArrayOf(-1, -1, -1)
+            return link.stats(into) { if (code == 0) figures.copyInto(it); code } to into.toList()
+        }
+    }
+
+    @Test fun theFirstTunGoesOnlyOnceTheServersIsThere() {
+        val f = Fx()
+        assertTrue(f.link.protect(5)); assertFalse(f.link.protect(13))
+        f.number = null
+        assertEquals(-1, f.link.establish(tun())); assertEquals(0, f.closed)          // (Android didn't let it: nothing gets out all the same)
+        f.number = 70
+        assertEquals(70, f.link.establish(tun())); assertEquals(1, f.closed)
+        assertEquals(listOf("me"), f.made.last().apps.only)
+    }
+
+    @Test fun onceItIsStoppedNoTunIsMade() {
+        val f = Fx()
+        assertEquals(0, f.link.stop { assertEquals(-1, f.link.establish(tun())); 0 })
+        assertTrue(f.made.isEmpty()); assertEquals(1, f.closed)
+        assertEquals(-1, f.link.establish(tun())); assertTrue(f.made.isEmpty())
+    }
+
+    @Test fun aStopThatIsStillWaitedForIsAskedForOnceMore() {
+        for ((answers, code) in listOf(listOf(-15, 0) to 0, listOf(-15, -15) to -15, listOf(0) to 0, listOf(-7) to -7)) {
+            val left = ArrayDeque(answers)
+            assertEquals(code, Fx().link.stop { left.removeFirst() }); assertTrue(left.isEmpty())
+        }
+    }
+
+    @Test fun theFiguresAreTheLibrarys() {
+        val f = Fx()
+        f.figures = longArrayOf(10, 20, 0); assertEquals(0 to listOf(10L, 20L, 0L), f.stats())
+        f.link.event(OpenVpnNative.CONNECTED)
+        f.figures = longArrayOf(100, 200, 5_000); assertEquals(0 to listOf(100L, 200L, 5_000L), f.stats())
+        f.code = Native.NONE; assertEquals(Native.NONE, f.stats().first)
+    }
+
+    @Test fun tryingAgainForLongerThanConnectingTakesIsNoAnswer() {
+        val f = Fx(patience = 27_000)
+        // (before the first connection it's the model that waits)
+        f.link.event(OpenVpnNative.RECONNECTING); f.awake += 60_000
+        f.figures = longArrayOf(1, 1, 0); assertEquals(0L, f.stats().second[2])
+        f.link.event(OpenVpnNative.CONNECTED); f.figures = longArrayOf(1, 1, 5_000); assertEquals(5_000L, f.stats().second[2])
+        // another network, say: it still counts as connected
+        f.link.event(OpenVpnNative.RECONNECTING); f.awake += 20_000; assertEquals(5_000L, f.stats().second[2])
+        // (said again it doesn't begin anew)
+        f.link.event(OpenVpnNative.RECONNECTING); f.awake += 7_000; assertEquals(0L, f.stats().second[2])
+        assertEquals(listOf(1L, 1L), f.stats().second.take(2))
+        f.link.event(OpenVpnNative.CONNECTED); assertEquals(5_000L, f.stats().second[2])
+    }
+
+    @Test fun whyItEndedIsWaitedForAMoment() {
+        val f = Fx()
+        f.figures = longArrayOf(7, 8, 9); f.stats()
+        // (the library has ended, and hasn't said why yet)
+        f.code = Native.ENDED; assertEquals(0 to listOf(7L, 8L, 9L), f.stats()); assertNull(f.link.over)
+        f.link.event(-10); assertEquals(Native.ENDED, f.stats().first); assertEquals(-10, f.link.over)
+    }
+
+    @Test fun everyCodeIsAReasonInPlainWords() {
+        Strings.language = Strings.Language.English
+        val said = (-15..-1).associateWith(::openVpnFailed)
+        for (code in listOf(-2, -10, -11, -13)) assertEquals(LinkFailed.Why.Profile, said.getValue(code).why, "$code")
+        for (code in listOf(-1, -4, -6, -7, -8, -12, -14, -15)) assertEquals(LinkFailed.Why.Other, said.getValue(code).why, "$code")
+        // (the others are said in the usual words for the reason)
+        assertEquals(setOf(-10, -11, -12, -13, -14), said.filterValues { it.sentence != null }.keys)
+        assertEquals(4, said.values.mapNotNull { it.sentence }.toSet().size)
+        for (it in said.values) { assertFalse(it.kept); assertNull(it.cause) }
+    }
+
+    // ---- after sleep
+
+    @Test fun afterALongSleepItConnectsAnew() = runTest {
+        var asleep = 0L; var answered = 0L; val calls = mutableListOf<Long>()
+        // (its wall clock goes on while it sleeps)
+        val job = launch { reconnectAfterSleep({ asleep }, { 1_000_000_000 + currentTime + asleep }, { answered }) { calls += currentTime } }
+        fun wall() = 1_000_000_000 + currentTime + asleep
+        runCurrent(); answered = wall()
+        advanceTimeBy(300_000); assertEquals(emptyList(), calls)                          // (awake: the library sees to it)
+        answered = wall(); asleep += 100_000; advanceTimeBy(10_000); assertEquals(emptyList(), calls)
+        asleep += 30_000; advanceTimeBy(1_999); runCurrent(); val before = currentTime
+        advanceTimeBy(2_001); assertEquals(1, calls.size); assertTrue(calls[0] - before <= 2_000)
+        advanceTimeBy(300_000); assertEquals(1, calls.size)                               // (once for each sleep)
+        answered = 0; asleep += 500_000; advanceTimeBy(10_000); assertEquals(1, calls.size)          // (never connected: it's at it already)
+        job.cancel()
+    }
+
+    // ---- the profile
+
+    private fun names(vararg leads: Pair<String, String>): (String) -> Array<InetAddress> = { name ->
+        if (ShareLink.isAddress(name)) InetAddress.getAllByName(name)
+        else leads.filter { it.first == name }.map { InetAddress.getByName(it.second) }.ifEmpty { throw UnknownHostException(name) }.toTypedArray()
+    }
+    private fun ready(text: String, vararg leads: Pair<String, String>, outside: Boolean = false, options: LinkOptions = LinkOptions()) =
+        ready(TypedProfile(LinkType.OpenVPN, text), options, "me", outside, lookUp = names(*leads)) { true }
+    private fun why(text: String, vararg leads: Pair<String, String>, outside: Boolean = false) =
+        assertFailsWith<LinkFailed> { ready(text, *leads, outside = outside) }.also { assertNull(it.cause); assertNull(it.sentence) }.why
+    private val home = "home.example.org"
+
+    @Test fun theLibraryIsGivenAddresses() {
+        val text = ovpnProfile("remote $home 1194\n# vpn-sync: second port\nremote $home 443 tcp\nserver-poll-timeout 10\n# vpn-sync: IPv6\nremote 2600:1f18::5 1194\nserver-poll-timeout 10\n")
+        val r = ready(text, home to "198.51.100.9", outside = true)
+        assertEquals(text.replace(home, "198.51.100.9").replace("# vpn-sync: second port\n", "").replace("# vpn-sync: IPv6\n", "").replace("2600:1f18::5", "2600:1f18:0:0:0:0:0:5"), r.settings)
+        assertNull(ProfileCheck.problemFromOutside(TypedProfile(LinkType.OpenVPN, r.settings)))
+        assertEquals(Ready.OPENVPN, r.kind); assertEquals("Ready(0)", r.toString()); assertEquals(39_000L, r.patience)
+        assertEquals(TunSpec.meanwhile(null), r.tun)
+        assertEquals(listOf("me", "org.a"), ready(text, home to "198.51.100.9", options = LinkOptions(only = setOf("org.a"))).tun.apps.only)
+    }
+
+    @Test fun aNameThatLeadsNowhereIsNoName() {
+        assertEquals(LinkFailed.Why.NoName, why(ovpnProfile("remote $home 1194\n")))
+        assertEquals(LinkFailed.Why.NoName, why(ovpnProfile("remote $home 1194\n"), home to "0.0.0.0"))
+        assertEquals(LinkFailed.Why.NoName, why(ovpnProfile("remote $home 1194\nremote other.example.org 443 tcp\nserver-poll-timeout 10\n"), home to "198.51.100.9"))
+    }
+
+    @Test fun fromOutsideANameDoesNotLeadIntoTheHomeNetwork() {
+        val text = ovpnProfile("remote $home 1194\n")
+        assertEquals(LinkFailed.Why.NoName, why(text, home to "192.168.1.1", outside = true))
+        assertTrue("remote 192.168.1.1 1194\n" in ready(text, home to "192.168.1.1").settings)          // (one's own server may be at home)
+        assertEquals(LinkFailed.Why.Other, why(ovpnProfile("remote 192.168.1.1 1194\n"), outside = true))
+    }
+
+    @Test fun whatFailsTheCheckIsNotHandedOver() {
+        for (text in listOf("client", ovpnProfile() + "up /bin/sh\n", ovpnProfile() + "http-proxy 10.0.0.1 3128\n", ovpnProfile() + "# OVPN_ACCESS_SERVER_AUTOLOGIN=1\n", profile("203.0.113.7")))
+            assertEquals(LinkFailed.Why.Other, why(text))
+    }
+
+    // ---- the names the library looks for as it's loaded (androidopenvpn/jni, README.md)
+
+    @Test fun theLibraryFindsWhatItLooksFor() {
+        fun named(name: String) = Class.forName("local.vpnsync.link.OpenVpnNative$name", false, javaClass.classLoader)
+        val calls = named("\$Calls"); val tun = named("\$Tun"); val native = named("")
+        val strings = Array<String>::class.java; val int = Int::class.javaPrimitiveType!!; val yes = Boolean::class.javaPrimitiveType!!
+        assertEquals(yes, calls.getMethod("protect", int).returnType)
+        assertEquals(int, calls.getMethod("establish", tun).returnType)
+        assertEquals(Void.TYPE, calls.getMethod("event", int).returnType)
+        assertNotNull(tun.getConstructor(strings, strings, strings, strings, int, yes, yes))
+        for (m in listOf(native.getMethod("start", ByteArray::class.java, calls), native.getMethod("stats", int, LongArray::class.java), native.getMethod("reconnect", int), native.getMethod("stop", int))) {
+            assertEquals(int, m.returnType); assertTrue(Modifier.isStatic(m.modifiers) && Modifier.isNative(m.modifiers), m.name)
+        }
+    }
+}

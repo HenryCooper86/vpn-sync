@@ -3,6 +3,8 @@ package local.vpnsync.store
 import kotlin.test.Test
 import kotlinx.coroutines.test.TestScope
 import local.vpnsync.link.LinkType
+import local.vpnsync.link.ProfileCheck
+import local.vpnsync.link.TypedProfile
 import local.vpnsync.model.CommandResult
 import local.vpnsync.model.check
 
@@ -27,20 +29,20 @@ class DeviceProfilesTest : StoreTest() {
         val s = serverWith("OpenVPN/pixel.ovpn" to "client", "WireGuard/pixel.conf" to "wg", "WireGuard/pixel-wireguard-qr.png" to "png",
             "Reality/pixel.txt" to "vless://", "Links/amneziawg/pixel.conf" to "awg", "Links/amneziawg/pixel-qr.png" to "png",
             "Links/hysteria2/pixel.txt" to "hysteria2://")
-        // (the links and OpenVPN's file are left out until the app can connect with them)
-        check("by type", s.deviceProfiles("Tokyo", "pixel").toList(), listOf(LinkType.WireGuard to "wg", LinkType.AmneziaWG to "awg"))
+        // (a link's file with no link in it is no profile)
+        check("by type", s.deviceProfiles("Tokyo", "pixel").toList(), listOf(LinkType.WireGuard to "wg", LinkType.AmneziaWG to "awg", LinkType.OpenVPN to "client"))
         check("WireGuard alone", s.wireGuardProfile("Tokyo", "pixel"), "wg")
     }
 
     @Test fun aDeviceWithoutWireGuard() = storeTest {
         val s = serverWith("OpenVPN/pixel.ovpn" to "client", "Links/amneziawg/pixel.conf" to "awg")
-        check("AmneziaWG alone", s.deviceProfiles("Tokyo", "pixel"), mapOf(LinkType.AmneziaWG to "awg"))
+        check("the two others", s.deviceProfiles("Tokyo", "pixel"), mapOf(LinkType.AmneziaWG to "awg", LinkType.OpenVPN to "client"))
         check("no WireGuard", s.wireGuardProfile("Tokyo", "pixel"), null)
     }
 
     @Test fun otherDevicesAreLeftOut() = storeTest {
         val s = serverWith("WireGuard/tv.conf" to "tv", "WireGuard/pixel2.conf" to "pixel2", "Links/amneziawg/tv.conf" to "awg-tv",
-            "Links/other/pixel.conf" to "other add-on's", "pixel/pixel.ovpn" to "client")
+            "Links/other/pixel.conf" to "other add-on's", "OpenVPN/tv.ovpn" to "client", "OpenVPN/pixel2.ovpn" to "client", "Links/other/pixel.ovpn" to "client")
         check("nothing of pixel's", s.deviceProfiles("Tokyo", "pixel"), emptyMap<LinkType, String>())
     }
 
@@ -61,8 +63,11 @@ class DeviceProfilesTest : StoreTest() {
         check("nothing", s.deviceProfiles("Tokyo", "pixel"), emptyMap<LinkType, String>())
     }
 
-    @Test fun theSampleHasBoth() = storeTest {
+    @Test fun theSampleHasMoreThanOne() = storeTest {
         val s = store(demo = true)
-        check("on Tokyo", s.deviceProfiles("Tokyo", "alex-iphone").keys.toList(), listOf(LinkType.WireGuard, LinkType.AmneziaWG))
+        val all = s.deviceProfiles("Tokyo", "alex-iphone")
+        check("on Tokyo", all.keys.toList(), listOf(LinkType.WireGuard, LinkType.AmneziaWG, LinkType.OpenVPN))
+        // (each is one that the app takes)
+        for ((type, text) in all) check(type.id, ProfileCheck.problem(TypedProfile(type, text)), null)
     }
 }

@@ -210,6 +210,9 @@ class LinkModelTest {
 /** [inner] as an engine that takes every type named, and notes which it was given. */
 internal class TypedEngine(val inner: FakeEngine, override val types: Set<LinkType> = setOf(LinkType.WireGuard, LinkType.AmneziaWG, LinkType.Reality)) : LinkEngine by inner {
     val ups = mutableListOf<LinkType>()
+    /** Connecting has failed for good since it was put up: the next look says so. */
+    var ended: LinkFailed? = null
+    override suspend fun stats(): LinkStats? { ended?.let { ended = null; inner.down(); throw it }; return inner.stats() }
     var last: TypedProfile? = null
     override suspend fun up(profile: TypedProfile, options: LinkOptions) { ups += profile.type; inner.up(profile.text, options); last = profile }
 }
@@ -237,6 +240,35 @@ class LinkTypesTest {
         f.m.connect(); runCurrent()
         assertEquals(TypedProfile(wg, f.plain), f.engine.last); assertEquals("$TOKYO:443", f.m.endpoint)
         assertNull(f.prefs.values["x.types"]); assertEquals(setOf("x.Tokyo/phone"), f.secrets.values.keys)
+    }
+
+    /** OpenVPN's library tries one address after the other, and never says that it gave up: the profile says how long that may take. */
+    @Test fun openVpnMayTakeAsLongAsItsProfileSays() = test { f ->
+        val two = ovpnProfile("remote $TOKYO 1194\nremote $TOKYO 443 tcp\nserver-poll-timeout 10\n")
+        f.m.fetched("Tokyo", "phone", wg to f.plain, LinkType.OpenVPN to two)
+        f.fake.answers = false
+        f.m.connect(); advanceTimeBy(16_000); assertEquals(LinkState.NoAnswer, f.m.link)
+        f.m.useType(f.tokyo, LinkType.OpenVPN); runCurrent()
+        assertEquals(TypedProfile(LinkType.OpenVPN, two), f.engine.last); assertEquals("$TOKYO:1194", f.m.endpoint)
+        advanceTimeBy(26_000); assertEquals(LinkState.Connecting, f.m.link)
+        advanceTimeBy(2_000); assertEquals(LinkState.NoAnswer, f.m.link); assertNotNull(f.fake.up); assertNull(f.m.note)          // (still up: nothing goes past it)
+        // and when the server is back, so is the connection
+        f.fake.answers = true; advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link)
+    }
+
+    @Test fun whatFailsForGoodAfterItWasPutUpIsSaid() = test { f ->
+        f.m.fetched("Tokyo", "phone", LinkType.OpenVPN to ovpnProfile("remote $TOKYO 1194\n"))
+        f.m.connect(); advanceTimeBy(2_100); assertEquals(LinkState.Connected, f.m.link)
+        f.engine.ended = LinkFailed(LinkFailed.Why.Profile, sentence = "Not any more."); advanceTimeBy(1_100)
+        assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.NotReadable, f.m.note); assertEquals("Not any more.", f.m.detail)
+        assertNull(f.fake.up); assertNull(f.m.endpoint); assertEquals(listOf(true, false), f.alive)
+        assertEquals("false", f.prefs.values["x.on"])                             // (trying again when the phone starts wouldn't help)
+        advanceTimeBy(60_000); assertEquals(1, f.engine.ups.size)
+        // Connect tries anew, and what was said is gone
+        f.m.connect(); advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note); assertNull(f.m.detail)
+        // one that may go better another time does come back then
+        f.engine.ended = LinkFailed(LinkFailed.Why.Other); advanceTimeBy(1_100)
+        assertEquals(LinkNote.Failed, f.m.note); assertNull(f.m.detail); assertEquals("true", f.prefs.values["x.on"])
     }
 
     @Test fun theTypesAreWrittenOnlyWhenThereIsMoreThanWireGuard() = test { f ->

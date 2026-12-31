@@ -7,7 +7,7 @@ import java.util.Base64
  * A device's OpenVPN profile as VPN Sync's server writes it: Nyr's openvpn-install (the commit server/install.sh pins),
  * with the lines vpn-openvpn-fallback, vpn-ipv6 and vpn-endpoint-sync add. A list of what is allowed, not a reader of
  * OpenVPN's format in general: a profile can come from someone else (a TV takes them), and the library is given the
- * text as it is. OpenVPN's files can run programs and reads much this server never writes, so any other line, any other
+ * text almost as it is ([forLibrary]). OpenVPN's files can run programs and reads much this server never writes, so any other line, any other
  * spelling of a line, or one written twice refuses the whole profile. Quotes, backslashes and comments at a line's end
  * mean something to the library, so none of them is taken; nor are other comments than the server's two, as some are
  * read as settings.
@@ -19,8 +19,17 @@ object OpenVpnConf {
         val endpoint: String get() = if (':' in host) "[$host]:$port" else "$host:$port"
     }
 
-    /** What a profile that passed says, apart from its keys: the servers in the order they are tried. */
-    data class Profile(val remotes: List<Remote>)
+    /**
+     * What a profile that passed says, apart from its keys: the servers in the order they are tried, and after how many
+     * seconds without an answer the library goes on to the next.
+     */
+    data class Profile(val remotes: List<Remote>, val wait: Int = USUAL_WAIT) {
+        /**
+         * How long connecting may take before it counts as no answer, in milliseconds: the library itself never gives up.
+         * Each server gets its turn, with the 2 seconds the library waits in between, and the last one the time to answer.
+         */
+        val patience: Long get() = maxOf(LinkModel.PATIENCE_MS, (remotes.size * (wait + BETWEEN) + ANSWERS) * 1000L)
+    }
 
     /** Whether [text] is meant as an OpenVPN profile, right or not: [problem] says which. */
     fun looksLike(text: String): Boolean {
@@ -34,6 +43,26 @@ object OpenVpnConf {
 
     /** What [text] says, or null when it has a [problem]. */
     fun parse(text: String): Profile? = (read(text) as? Read.Good)?.profile
+
+    /**
+     * [text], which passed, as the library is given it: with each server's name looked up ([lookUp]; the library would do
+     * it anew through a tunnel that is dead), and without the comments, some of which it reads as settings. All else
+     * stays as it is. null when a name leads nowhere.
+     */
+    fun forLibrary(text: String, lookUp: (String) -> String?): String? {
+        val found = mutableMapOf<String, String>()
+        var inside = false
+        val out = mutableListOf<String>()
+        for (line in text.split('\n')) {
+            if (line.startsWith("</")) inside = false else if (line.startsWith("<")) inside = true
+            if (!inside && line.startsWith("#")) continue
+            if (inside || !line.startsWith("remote ")) { out += line; continue }
+            val words = line.split(' ')
+            val address = found[words[1]] ?: lookUp(words[1])?.also { found[words[1]] = it } ?: return null
+            out += (listOf(words[0], address) + words.drop(2)).joinToString(" ")
+        }
+        return out.joinToString("\n")
+    }
 
     private sealed class Read {
         class Good(val profile: Profile) : Read()
@@ -49,6 +78,7 @@ object OpenVpnConf {
         val remotes = mutableListOf<Triple<String, Int, String?>>()
         var proto = ""
         var waits = 0
+        var wait = USUAL_WAIT
         var block: String? = null
         val body = mutableListOf<String>()
         for (line in text.split('\n')) {
@@ -86,7 +116,7 @@ object OpenVpnConf {
                 "auth" -> args == listOf("SHA512")
                 "ignore-unknown-option" -> args == listOf("block-outside-dns")
                 "verb" -> args.size == 1 && number(args[0], 0..6) != null
-                "server-poll-timeout" -> args.size == 1 && number(args[0], 1..120) != null && ++waits < MAX_REMOTES
+                "server-poll-timeout" -> args.size == 1 && number(args[0], 1..120)?.let { wait = it } != null && ++waits < MAX_REMOTES
                 "remote" -> remote(args)?.let { remotes.add(it); remotes.size <= MAX_REMOTES } == true
                 else -> false
             }
@@ -96,7 +126,7 @@ object OpenVpnConf {
         if (block != null || remotes.isEmpty() || REQUIRED.any { it !in seen }) return Read.Bad(WireGuardConf.Problem.NotWhole)
         // (a wait belongs to a second or third server)
         if (waits >= remotes.size) return REFUSED
-        return Read.Good(Profile(remotes.map { (host, port, own) -> Remote(host, port, own ?: proto.removeSuffix("-client")) }))
+        return Read.Good(Profile(remotes.map { (host, port, own) -> Remote(host, port, own ?: proto.removeSuffix("-client")) }, wait))
     }
 
     /** "HOST PORT [udp|tcp]": the host an address or a name as the server takes one. */
@@ -126,6 +156,11 @@ object OpenVpnConf {
         val all = inside.joinToString("")
         return all.length % 4 == 0 && try { Base64.getDecoder().decode(all).isNotEmpty() } catch (_: IllegalArgumentException) { false }
     }
+
+    /** The library's own, where the profile doesn't say; with two such lines it takes the later one. */
+    private const val USUAL_WAIT = 10
+    private const val BETWEEN = 2
+    private const val ANSWERS = 3
 
     /** A real one is some 8 KB. */
     private const val MAX = 64 * 1024

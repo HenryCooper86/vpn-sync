@@ -34,6 +34,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import local.vpnsync.Strings
+import local.vpnsync.link.LinkEngine
+import local.vpnsync.link.LinkFailed
+import local.vpnsync.link.LinkStats
 import local.vpnsync.link.LinkType
 import local.vpnsync.link.awgProfile
 import local.vpnsync.platform.MemoryPrefs
@@ -46,6 +49,7 @@ import local.vpnsync.tv.TvProfile
 import local.vpnsync.tv.TvSender
 import local.vpnsync.tv.TvUpdate
 import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.ovpnProfile
 import local.vpnsync.link.realityLink
 import local.vpnsync.link.shadowsocksLink
 import androidx.compose.ui.test.assertIsDisplayed
@@ -252,10 +256,10 @@ class TvAppTest {
         press(Key.DirectionRight); focus("tv-remove-yes"); press(Key.DirectionCenter); assertTrue(m.profiles.isEmpty()); focus("tv-add")
     }
 
-    /** Five types are a longer list than the screen: it scrolls with the focus, and Cancel stays. */
-    @Test fun fiveTypesAreAllReachedAndSeenWithTheArrows() = runDesktopComposeUiTest(960, 540) {
+    /** Six types are a longer list than the screen: it scrolls with the focus, and Cancel stays. */
+    @Test fun everyTypeIsReachedAndSeenWithTheArrows() = runDesktopComposeUiTest(960, 540) {
         val m = TvModel(MemoryPrefs(), MemorySecrets(), TvModelTest.AllTunnel(tunnel), scope, { InetAddress.getByName("127.0.0.1") })
-        for (text in listOf(CONF, awgProfile(), realityLink(), hysteriaLink(), shadowsocksLink())) m.keep(TvProfile("Tokyo", "tv", text))
+        for (text in listOf(CONF, awgProfile(), realityLink(), hysteriaLink(), shadowsocksLink(), ovpnProfile())) m.keep(TvProfile("Tokyo", "tv", text))
         setContent { Remote { TvApp(m) } }
         focus("tv-press"); onNodeWithText("as tv", useUnmergedTree = true).assertExists()
         press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown); focus("tv-type")
@@ -269,18 +273,40 @@ class TvAppTest {
             waitUntil("all of $tag is on the screen", timeoutMillis = 5_000) { onNodeWithTag(tag).fetchSemanticsNode().let { it.size.height >= tall && it.boundsInRoot.height >= it.size.height - 0.5f } }
             onNodeWithTag("tv-type-cancel").assertIsDisplayed()
         }
-        val ids = listOf("wireguard", "amneziawg", "reality", "hysteria2", "shadowsocks")
+        val ids = listOf("wireguard", "amneziawg", "reality", "hysteria2", "shadowsocks", "openvpn")
         whole("tv-type-wireguard")
         for (id in ids.drop(1)) { press(Key.DirectionDown); whole("tv-type-$id") }
-        keep("tv-types-five")
-        press(Key.DirectionDown); focus("tv-type-cancel"); press(Key.DirectionUp); whole("tv-type-shadowsocks")
+        keep("tv-types-all")
+        press(Key.DirectionDown); focus("tv-type-cancel"); press(Key.DirectionUp); whole("tv-type-openvpn")
         press(Key.DirectionCenter); focus("tv-press")
-        assertEquals(LinkType.Shadowsocks, m.use(m.profiles[0])); onNodeWithText("as tv, with Shadowsocks", useUnmergedTree = true).assertExists()
-        keep("tv-types-five-home")
+        assertEquals(LinkType.OpenVPN, m.use(m.profiles[0])); onNodeWithText("as tv, with OpenVPN", useUnmergedTree = true).assertExists()
+        keep("tv-types-all-home")
         // opened again the focus is on the one in use, at the list's end, and the way up is all there
-        press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter); whole("tv-type-shadowsocks")
+        press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter); whole("tv-type-openvpn")
         for (id in ids.dropLast(1).reversed()) { press(Key.DirectionUp); whole("tv-type-$id") }
         press(Key.DirectionCenter); focus("tv-press")
         assertEquals(LinkType.WireGuard, m.use(m.profiles[0]))
+    }
+
+    /** What OpenVPN's library says after it was put up has words of its own; the usual ones are for the rest. */
+    @Test fun whyItEndedIsSaid() = runDesktopComposeUiTest(960, 540) {
+        var ended: LinkFailed? = null
+        val engine = object : LinkEngine by TvModelTest.AllTunnel(tunnel) {
+            override suspend fun stats(): LinkStats? { ended?.let { ended = null; throw it }; return tunnel.stats() }
+        }
+        val m = TvModel(MemoryPrefs(), MemorySecrets(), engine, scope, { InetAddress.getByName("127.0.0.1") })
+        m.keep(TvProfile("Tokyo", "tv", ovpnProfile()))
+        setContent { Remote { TvApp(m) } }
+        for ((failed, said) in listOf(
+            LinkFailed(LinkFailed.Why.Profile, sentence = "The server doesn't accept it.") to "The server doesn't accept it.",
+            LinkFailed(LinkFailed.Why.Profile) to "This profile can't be read any more. Send it to the TV again.",
+            LinkFailed(LinkFailed.Why.Other) to "The connection couldn't be started. Try again.",
+        )) {
+            runOnIdle { m.connect() }
+            waitUntil(timeoutMillis = 10_000) { m.link == TvLink.Connected }
+            ended = failed
+            waitUntil(timeoutMillis = 10_000) { m.link == TvLink.Off }
+            waitForIdle(); onNodeWithText(said).assertExists(); onNodeWithText("Not connected").assertExists()
+        }
     }
 }

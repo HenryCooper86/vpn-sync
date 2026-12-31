@@ -49,6 +49,9 @@ object ProfileCheck {
         LinkType.OpenVPN -> OpenVpnConf.parse(p.text)?.remotes?.first()?.endpoint
     }
 
+    /** How long [p]'s server may take to answer at first before it counts as no answer. */
+    fun patience(p: TypedProfile): Long = (if (p.type == LinkType.OpenVPN) OpenVpnConf.parse(p.text)?.patience else null) ?: LinkModel.PATIENCE_MS
+
     private fun link(p: TypedProfile): WireGuardConf.Problem? {
         val link = ShareLink.parse(p.text)?.takeIf { it.type == p.type } ?: return WireGuardConf.Problem.NotAProfile
         return if (link is ShareLink.Hysteria2 && link.pin == null) WireGuardConf.Problem.NoPin else null

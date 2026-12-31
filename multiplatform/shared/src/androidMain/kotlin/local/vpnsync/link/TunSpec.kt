@@ -34,18 +34,54 @@ internal data class TunSpec(
          * go past the VPN. The name servers are those that the server names to apps with a subscription (server/lib/subrender.py).
          */
         fun ofLink(apps: LinkProfile.Apps?): TunSpec = TunSpec(
-            listOf(net("172.19.0.1", 30)), listOf(net("0.0.0.0", 0), net("::", 0)), listOf("1.1.1.1", "8.8.8.8").map { InetAddress.getByName(it) }, emptyList(),
+            listOf(net("172.19.0.1", 30)), listOf(net("0.0.0.0", 0), net("::", 0)), NAMES.map(::address), emptyList(),
             // (what [XrayConfig] says too: the library takes the smaller of the two)
             mtu = 1500, apps ?: LinkProfile.Apps(emptyList(), emptyList()), besides = false,
         )
 
+        /**
+         * While OpenVPN's server hasn't said yet what the tun should be like: all of IPv4 goes in, and leads nowhere. There is
+         * nothing of IPv6 in it, so Android refuses that at once by itself.
+         */
+        fun meanwhile(apps: LinkProfile.Apps?): TunSpec = TunSpec(
+            listOf(net("172.19.0.1", 30)), listOf(net("0.0.0.0", 0)), listOf(address(NAMES[0])), emptyList(),
+            mtu = 1500, apps ?: LinkProfile.Apps(emptyList(), emptyList()), besides = false,
+        )
+
+        /**
+         * As OpenVPN's server has it (androidopenvpn/README.md, "The tun"), and nothing added for IPv6: where the server has
+         * none, Android refuses it, for as long as there is nothing of it here. Only without any name server one is added, or
+         * names would be asked for at the network's own. Throws an IllegalArgumentException for what isn't an address.
+         */
+        fun of(tun: OpenVpnNative.Tun, apps: LinkProfile.Apps): TunSpec {
+            val addresses = tun.addresses.map(::net)
+            val own = tun.dns.map(::address)
+            val names = own.ifEmpty { (if (addresses.isNotEmpty() && addresses.all { it.address is Inet6Address }) NAMES_6 else NAMES).map(::address) }
+            return TunSpec(addresses, tun.routes.map(::net), names, tun.search.toList(), tun.mtu, apps, tun.besides)
+        }
+
+        private val NAMES = listOf("1.1.1.1", "8.8.8.8")
+        private val NAMES_6 = listOf("2606:4700:4700::1111", "2001:4860:4860::8888")
+
+        /** (never a name: that would be looked up) */
+        private fun address(s: String): InetAddress { require(ShareLink.isAddress(s)) { "not an address" }; return InetAddress.getByName(s) }
+        /** "10.8.0.2/24" */
+        private fun net(s: String) = Net(address(s.substringBefore('/')), s.substringAfter('/', "").toInt())
         private fun net(address: String, prefix: Int) = Net(InetAddress.getByName(address), prefix)
     }
 }
 
-/** A profile as its core and Android take it: which core, its settings (the keys are in there), and the tun. */
-internal class Ready(val kind: Int, val settings: String, val tun: TunSpec) {
+/**
+ * A profile as its core and Android take it: which core, its settings (the keys are in there), and the tun; for OpenVPN the
+ * one until its own is known ([TunSpec.meanwhile]). [patience]: [ProfileCheck.patience].
+ */
+internal class Ready(val kind: Int, val settings: String, val tun: TunSpec, val patience: Long = LinkModel.PATIENCE_MS) {
     override fun toString(): String = "Ready($kind)"
+
+    companion object {
+        /** Beside the kinds of [Native]: the one that is another library's ([OpenVpnNative]). */
+        const val OPENVPN = 0
+    }
 }
 
 /**
@@ -57,6 +93,7 @@ internal fun ready(
     lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName, installed: (String) -> Boolean,
 ): Ready {
     if (profile.type in LINKS) return readyLink(profile, options, own, fromOutside, lookUp, installed)
+    if (profile.type == LinkType.OpenVPN) return readyOpenVpn(profile, options, own, fromOutside, lookUp, installed)
     // (WireGuard's parser refuses the disguise's lines)
     val disguise = when (profile.type) {
         LinkType.WireGuard -> null
@@ -81,6 +118,14 @@ private fun readyLink(
     if (problem != null || link == null) throw LinkFailed(LinkFailed.Why.Other)
     val address = addressOf(link.host, fromOutside, lookUp) ?: throw LinkFailed(LinkFailed.Why.NoName)
     return Ready(Native.XRAY, XrayConfig.config(profile, address), TunSpec.ofLink(LinkProfile.chosenApps(options, own, installed)))
+}
+
+private fun readyOpenVpn(
+    profile: TypedProfile, options: LinkOptions, own: String, fromOutside: Boolean, lookUp: (String) -> Array<InetAddress>, installed: (String) -> Boolean,
+): Ready {
+    if ((if (fromOutside) ProfileCheck.problemFromOutside(profile) else ProfileCheck.problem(profile)) != null) throw LinkFailed(LinkFailed.Why.Other)
+    val settings = OpenVpnConf.forLibrary(profile.text) { addressOf(it, fromOutside, lookUp) } ?: throw LinkFailed(LinkFailed.Why.NoName)
+    return Ready(Ready.OPENVPN, settings, TunSpec.meanwhile(LinkProfile.chosenApps(options, own, installed)), ProfileCheck.patience(profile))
 }
 
 /**

@@ -54,7 +54,10 @@ interface LinkEngine {
      * With nothing left there, what it threw is dropped, unless it's one to [LinkFailed.tell].
      */
     suspend fun down()
-    /** null when no tunnel is up (another VPN app took over, or the system ended it) and nothing blocks or holds it in its place. */
+    /**
+     * null when no tunnel is up (another VPN app took over, or the system ended it) and nothing blocks or holds it in its place.
+     * Throws [LinkFailed] when it's gone because connecting failed for good after [up] had returned.
+     */
     suspend fun stats(): LinkStats?
 
     // The rest is for an engine whose tunnel and block outlive the app (the Linux computer's).
@@ -107,6 +110,8 @@ open class LinkFailed(
 ) : Exception(why.name, cause) {
     enum class Why {
         NotAllowed, NoName, Other,
+        /** The profile can't be used, or not any more: a new one helps, trying again doesn't. */
+        Profile,
         /** The person closed the system's password window: nothing is wrong, and nothing is said. */
         Dismissed,
     }
@@ -405,6 +410,8 @@ open class LinkModel(
             }
             return
         }
+        // (what was watched until now may have had one more look since [begin])
+        link = LinkState.Connecting; since = null; stats = null; speed = null
         // (another type chosen from here on has the worker asked again: what is under way is then left where it is)
         val type = use(p)
         fun still() = due(p) && use(p) == type
@@ -419,13 +426,14 @@ open class LinkModel(
             if (use(p) == type) gaveUp(p, e.note, e.sentence, e.kept)
             return
         }
-        if (still()) watching = scope.launch { watch(p) }
+        if (still()) { val patience = ProfileCheck.patience(conf); watching = scope.launch { watch(p, patience = patience) } }
     }
 
     private val LinkFailed.note: LinkNote? get() = when (why) {
         LinkFailed.Why.NotAllowed -> LinkNote.NotAllowed
         LinkFailed.Why.NoName -> LinkNote.NoName
         LinkFailed.Why.Other -> LinkNote.Failed
+        LinkFailed.Why.Profile -> LinkNote.NotReadable
         LinkFailed.Why.Dismissed -> null
     }
 
@@ -485,7 +493,7 @@ open class LinkModel(
             val again = when (e.why) {
                 LinkFailed.Why.NoName -> ++names < NAME_TRIES && now() - began < NAMES_MS || alone
                 LinkFailed.Why.Other -> alone && ++others < OTHER_TRIES
-                LinkFailed.Why.NotAllowed, LinkFailed.Why.Dismissed -> false
+                LinkFailed.Why.NotAllowed, LinkFailed.Why.Profile, LinkFailed.Why.Dismissed -> false
             }
             if (!again || !still()) throw e
             // (the tunnel to the server before may be a dead one, and names are asked for through it)
@@ -518,11 +526,11 @@ open class LinkModel(
         keepAlive(false)
     }
 
-    /** What the server says: it answered, not yet, or not for a while. */
-    private suspend fun watch(p: LinkEntry, began: Long = now()) {
+    /** What the server says: it answered, not yet, or not for a while. [patience]: how long the first answer may take. */
+    private suspend fun watch(p: LinkEntry, began: Long = now(), patience: Long = PATIENCE_MS) {
         var last: Pair<LinkStats, Long>? = null
         while (due(p)) {
-            val s = engine.stats()
+            val s = try { engine.stats() } catch (e: LinkFailed) { if (due(p)) gaveUp(p, e.note, e.sentence); return }
             if (!due(p)) return
             if (s == null) { gaveUp(p, if (engine.ended()) null else LinkNote.TakenOver); return }
             val at = now()
@@ -532,7 +540,7 @@ open class LinkModel(
             val fresh = s.answered >= began - 1_000 && now() - s.answered < STALE_MS
             link = when {
                 fresh -> LinkState.Connected
-                link == LinkState.Connected || now() - began >= PATIENCE_MS -> LinkState.NoAnswer
+                link == LinkState.Connected || now() - began >= patience -> LinkState.NoAnswer
                 else -> link
             }
             since = if (fresh) since ?: now() else null

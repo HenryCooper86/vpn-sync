@@ -35160,6 +35160,46 @@
           }
         }
       }
+    },
+    "What answered couldn't prove that it's your server, so VPN Sync didn't connect. If the server was set up anew, this device needs a new profile. A wrong date on this device can be the reason too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应答的一方无法证明它就是你的服务器，所以 VPN Sync 没有连接。如果服务器重新安装过，这台设备需要新的配置。这台设备的日期不对也可能导致这种情况。"
+          }
+        }
+      }
+    },
+    "The server doesn't accept this device's OpenVPN profile any more. It needs a new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器不再接受这台设备的 OpenVPN 配置，需要新的配置。"
+          }
+        }
+      }
+    },
+    "The server's OpenVPN is set up in a way that VPN Sync can't use. Updating the server may help, or choose another type to connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器上 OpenVPN 的设置方式是 VPN Sync 无法使用的。可以试试更新服务器，或选择其他方式连接。"
+          }
+        }
+      }
+    },
+    "The server ended the connection. Connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器结束了连接。请重新连接。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -44,6 +44,7 @@ import local.vpnsync.ui.VPNSyncTheme
 import local.vpnsync.ui.settings.StoreFixture
 import local.vpnsync.ui.snapshot
 import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.ovpnProfile
 import local.vpnsync.link.realityLink
 import local.vpnsync.link.shadowsocksLink
 import androidx.compose.ui.test.assertIsDisplayed
@@ -294,11 +295,11 @@ class SendToTvTest {
     }
 
     /** The types a current TV takes. */
-    private val every = LinkType.entries.toSet() - LinkType.OpenVPN
+    private val every = LinkType.entries.toSet()
 
     private fun links(d: String, host: String = "203.0.113.7") = arrayOf(
         "Reality/$d.txt" to realityLink(host) + "\n", "Links/hysteria2/$d.txt" to hysteriaLink(host) + "\n",
-        "Links/shadowsocks/$d.txt" to shadowsocksLink(host) + "\n",
+        "Links/shadowsocks/$d.txt" to shadowsocksLink(host) + "\n", "OpenVPN/$d.ovpn" to ovpnProfile("remote $host 1194\n"),
     )
 
     @Test fun theLinksAreOfferedAndGoToATvThatTakesThem() = fixture { f ->
@@ -310,6 +311,7 @@ class SendToTvTest {
             LinkType.Reality to "Looks like a visit to an ordinary website. For strict networks.",
             LinkType.Hysteria2 to "Fast on poor connections. Uses UDP, which some networks slow down.",
             LinkType.Shadowsocks to "Simple and light. Encrypted, but not disguised.",
+            LinkType.OpenVPN to "The oldest one. Slower, but works in many places.",
         )
         val receivers = mutableListOf<TvReceiver>()
         try {
@@ -326,11 +328,11 @@ class SendToTvTest {
                 assertTrue(m.sent, m.error)
             }
             assertEquals(listOf(TvProfile("Tokyo", "all", shadowsocksLink() + "\n")), got.toList())
-            for (type in listOf(LinkType.Reality, LinkType.Hysteria2)) {
+            for (type in listOf(LinkType.Reality, LinkType.Hysteria2, LinkType.OpenVPN)) {
                 val n = model(tv().also { receivers += it })
                 runBlocking { n.look() }; n.useType(type); english { n.go(); waitUntil(timeoutMillis = 10_000) { n.sent || n.error != null } }
                 assertTrue(n.sent, n.error)
-                assertEquals(if (type == LinkType.Reality) realityLink() + "\n" else hysteriaLink() + "\n", got.last().conf)
+                assertEquals(when (type) { LinkType.Reality -> realityLink() + "\n"; LinkType.OpenVPN -> ovpnProfile("remote 203.0.113.7 1194\n"); else -> hysteriaLink() + "\n" }, got.last().conf)
             }
         } finally { receivers.forEach { it.close() } }
     }
@@ -362,7 +364,7 @@ class SendToTvTest {
         val tv = TvReceiver(InetAddress.getByName("127.0.0.1"), "7K2M9QXA4TBE", taken = { error("not to be taken") }, ended = {}, types = setOf(LinkType.WireGuard, LinkType.AmneziaWG))
         val real = tv.start()
         try {
-            for (type in listOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks)) {
+            for (type in listOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks, LinkType.OpenVPN)) {
                 val m = SendToTvModel(f.store, "Tokyo", "all", send = { _, p -> sendToTv(real, p) }); m.at = "192.168.1.20"; m.code = "7K2M9QXA4TBE"
                 runBlocking { m.look() }; m.useType(type)
                 english { m.go(); waitUntil(timeoutMillis = 10_000) { m.sent || m.error != null } }

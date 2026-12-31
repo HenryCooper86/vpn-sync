@@ -46,6 +46,7 @@ import local.vpnsync.ui.settings.StoreFixture
 import local.vpnsync.ui.settings.askRemove
 import androidx.compose.ui.test.assertIsSelected
 import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.ovpnProfile
 import local.vpnsync.link.realityLink
 import local.vpnsync.link.shadowsocksLink
 import androidx.compose.ui.test.assertIsDisplayed
@@ -456,29 +457,29 @@ class ThisDeviceCardTest {
 
     // MARK: the links
 
-    private val five = LinkType.entries.toSet() - LinkType.OpenVPN
+    private val every = LinkType.entries.toSet()
 
-    private fun Fx.givesFive(wireGuard: String = plain) {
+    private fun Fx.givesEvery(wireGuard: String = plain) {
         val files = listOf(
             "WireGuard/pixel.conf" to wireGuard, "Links/amneziawg/pixel.conf" to disguised, "Reality/pixel.txt" to realityLink(),
-            "Links/hysteria2/pixel.txt" to hysteriaLink(), "Links/shadowsocks/pixel.txt" to shadowsocksLink(),
+            "Links/hysteria2/pixel.txt" to hysteriaLink(), "Links/shadowsocks/pixel.txt" to shadowsocksLink(), "OpenVPN/pixel.ovpn" to ovpnProfile(),
         )
         f.connector.answers["vpn-export-profiles --device 'pixel'"] = ok(files.joinToString("") { (n, text) -> tar(n, text).dropLast(1024) } + "\u0000".repeat(1024))
     }
 
-    /** On a small phone the list of five is longer than the screen: it scrolls, down to the last and the sentence under it. */
-    @Test fun fiveTypesScrollOnASmallScreen() = runDesktopComposeUiTest(360, 640) {
-        val x = Fx(five)
+    /** On a small phone the list of six is longer than the screen: it scrolls, down to the last and the sentence under it. */
+    @Test fun everyTypeScrollsOnASmallScreen() = runDesktopComposeUiTest(360, 640) {
+        val x = Fx(every)
         try {
-            x.givesFive(wireGuard = profile("203.0.113.8", "relayed"))
+            x.givesEvery(wireGuard = profile("203.0.113.8", "relayed"))
             x.setUp("Tokyo")
             show(x)
             openSheet(x); openTypes()
-            for (type in five) onNodeWithTag("this-type-${type.id}").performScrollTo().assertIsDisplayed()
+            for (type in every) onNodeWithTag("this-type-${type.id}").performScrollTo().assertIsDisplayed()
             onNodeWithTag("this-type-shadowsocks").performClick(); later(x)
             assertEquals(LinkType.Shadowsocks, x.t.use(x.tokyo)); onNodeWithTag("this-type-shadowsocks").assertIsSelected()
             onNodeWithText("With Shadowsocks, this computer goes straight to Tokyo, not through Paris first.").performScrollTo().assertIsDisplayed()
-            for (type in listOf(LinkType.Reality, LinkType.Hysteria2)) {
+            for (type in listOf(LinkType.OpenVPN, LinkType.Reality, LinkType.Hysteria2)) {
                 onNodeWithTag("this-type-${type.id}").performScrollTo().performClick(); later(x)
                 says("With ${type.shown}, this computer goes straight to Tokyo, not through Paris first.")
             }

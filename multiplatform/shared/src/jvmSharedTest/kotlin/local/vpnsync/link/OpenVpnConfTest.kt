@@ -56,6 +56,32 @@ class OpenVpnConfTest {
             "ignore-unknown-option block-outside-dns\n")) assertNull(OpenVpnConf.problem(good.replace(l, "")), l)
     }
 
+    @Test fun howLongItMayTakeComesFromTheProfile() {
+        fun patience(text: String) = ProfileCheck.patience(TypedProfile(LinkType.OpenVPN, text))
+        assertEquals(LinkModel.PATIENCE_MS, patience(good))
+        // more than twice what the library waits before it goes on to the second server, and as much for a third
+        assertEquals(27_000L, patience(ovpnProfile(SECOND)))
+        assertEquals(39_000L, patience(ovpnProfile(SECOND + SIX)))
+        assertEquals(47_000L, patience(ovpnProfile(SECOND.replace("timeout 10", "timeout 20"))))
+        assertEquals(LinkModel.PATIENCE_MS, patience(ovpnProfile(SECOND.replace("timeout 10", "timeout 1"))))
+        // the later of two counts, as it does for the library
+        assertEquals(24_000L, patience(ovpnProfile(SECOND + SIX.replace("timeout 10", "timeout 5"))))
+        for (p in listOf(TypedProfile(LinkType.WireGuard, profile("203.0.113.7")), TypedProfile(LinkType.Reality, realityLink()), TypedProfile(LinkType.OpenVPN, "client")))
+            assertEquals(LinkModel.PATIENCE_MS, ProfileCheck.patience(p))
+    }
+
+    @Test fun theLibraryIsGivenAddressesAndNoComments() {
+        val text = ovpnProfile("remote vpn.example.org 1194\n# vpn-sync: second port\nremote vpn.example.org 443 tcp\nserver-poll-timeout 10\n# vpn-sync: IPv6\nremote 2600:1f18::5 1194\nserver-poll-timeout 10\n")
+        val asked = mutableListOf<String>()
+        val given = OpenVpnConf.forLibrary(text) { asked += it; if (':' in it) it else "203.0.113.9" }!!
+        assertEquals(listOf("vpn.example.org", "2600:1f18::5"), asked)          // (once each: both lines go to the same place)
+        assertEquals(text.lines().filter { !it.startsWith("#") }.joinToString("\n").replace("vpn.example.org", "203.0.113.9"), given)
+        assertEquals(listOf("203.0.113.9:1194", "203.0.113.9:443", "[2600:1f18::5]:1194"), remotes(given).map { it.endpoint })
+        // nothing to look up and nothing to leave out: it's the same, byte for byte
+        assertEquals(good, OpenVpnConf.forLibrary(good) { it })
+        assertNull(OpenVpnConf.forLibrary(text) { null })
+    }
+
     private fun refused(problem: Problem, text: String, what: String) {
         assertEquals(problem, OpenVpnConf.problem(text), what)
         assertNull(OpenVpnConf.parse(text), what)
