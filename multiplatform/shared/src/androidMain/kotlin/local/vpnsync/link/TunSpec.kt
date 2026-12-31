@@ -1,5 +1,6 @@
 package local.vpnsync.link
 
+import android.content.pm.PackageManager
 import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
 import java.net.Inet4Address
@@ -71,15 +72,35 @@ internal data class TunSpec(
     }
 }
 
+/** Android's VpnService.Builder, as far as [makeTun] needs it. */
+internal interface TunBuilder {
+    /** This app goes past the VPN. Throws a NameNotFoundException when it isn't installed. */
+    fun leaveOut(app: String)
+    /** Only this one uses it, and the others that this is said of. Throws the same. */
+    fun letIn(app: String)
+    /** All of it but the apps. */
+    fun tell(spec: TunSpec)
+    /** Puts the tun in the place of the one there is; null when this app isn't let. */
+    fun establish(): OwnTun?
+}
+
 /**
- * Tells Android which apps use the VPN, with [leaveOut] and [letIn], which say no to an app that isn't there (any more): that one is
- * passed over. Android takes a tun that no app was let into for one for all of them, so when none is left of a list
- * of "only these" this throws. (VPN Sync itself is on every such list that the person makes, [LinkProfile.chosenApps], so it
- * takes a profile with a list of its own for that.)
+ * [Place.tun], with [b] as Android. Which apps it's for is looked at anew for each tun: an app can be uninstalled while the VPN
+ * is up, and Android refuses the whole tun for one that isn't there, so that one is passed over. Android takes a tun that no app was
+ * let into for one for all of them, so when none is left of a list of "only these" this throws. (VPN Sync itself is on every
+ * such list that the person makes, [LinkProfile.chosenApps], so it takes a profile with a list of its own for that.)
  */
-internal fun tellApps(apps: LinkProfile.Apps, leaveOut: (String) -> Boolean, letIn: (String) -> Boolean) {
-    apps.except.forEach { leaveOut(it) }
-    if (apps.only.isNotEmpty()) check(apps.only.count(letIn) > 0) { "none of the apps is there" }
+internal fun makeTun(spec: TunSpec, still: () -> Boolean, b: TunBuilder): OwnTun? {
+    fun there(tell: () -> Unit): Boolean = try { tell(); true } catch (_: PackageManager.NameNotFoundException) { false }
+    spec.apps.except.forEach { app -> there { b.leaveOut(app) } }
+    if (spec.apps.only.isNotEmpty()) check(spec.apps.only.count { app -> there { b.letIn(app) } } > 0) { "none of the apps is there" }
+    b.tell(spec)
+    // (Android can keep one waiting for long. One that isn't wanted any more by then doesn't stay)
+    if (!still()) return null
+    val made = b.establish() ?: return null
+    if (still()) return made
+    made.close()
+    return null
 }
 
 /**

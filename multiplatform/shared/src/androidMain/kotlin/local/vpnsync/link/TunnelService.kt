@@ -2,7 +2,6 @@ package local.vpnsync.link
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -66,24 +65,25 @@ internal class TunnelService : VpnService(), Place {
     /** (Before Android 10 there's nothing to ask: it throws, and that's a no.) */
     private fun says(what: () -> Boolean): Boolean = try { what() } catch (_: Throwable) { false }
 
-    override fun tun(spec: TunSpec, still: () -> Boolean): OwnTun? = Builder().run {
-        setSession("vpnsync")
-        // (looked at anew for each tun: an app can be uninstalled while the VPN is up, and Android refuses the whole tun for it)
-        tellApps(spec.apps, leaveOut = { there { addDisallowedApplication(it) } }, letIn = { there { addAllowedApplication(it) } })
-        spec.addresses.forEach { addAddress(it.address, it.prefix) }
-        spec.dns.forEach { addDnsServer(it) }
-        spec.search.forEach { addSearchDomain(it) }
-        spec.routes.forEach { addRoute(it.address, it.prefix) }
-        if (spec.besides) { allowFamily(OsConstants.AF_INET); allowFamily(OsConstants.AF_INET6) }
-        setMtu(spec.mtu)
-        if (Build.VERSION.SDK_INT >= 29) setMetered(false)
-        setUnderlyingNetworks(null)
-        setBlocking(true)
-        // (Android can keep one waiting for long. One that isn't wanted any more by then doesn't stay)
-        if (!still()) null
-        else establish()?.let { made ->
-            if (still()) Mine(made) else { made.close(); null }
+    override fun tun(spec: TunSpec, still: () -> Boolean): OwnTun? = makeTun(spec, still, Android())
+
+    /** What [makeTun] says, to Android. */
+    private inner class Android : TunBuilder {
+        private val it = Builder().setSession("vpnsync")
+        override fun leaveOut(app: String) { it.addDisallowedApplication(app) }
+        override fun letIn(app: String) { it.addAllowedApplication(app) }
+        override fun tell(spec: TunSpec) {
+            spec.addresses.forEach { n -> it.addAddress(n.address, n.prefix) }
+            spec.dns.forEach { n -> it.addDnsServer(n) }
+            spec.search.forEach { n -> it.addSearchDomain(n) }
+            spec.routes.forEach { n -> it.addRoute(n.address, n.prefix) }
+            if (spec.besides) { it.allowFamily(OsConstants.AF_INET); it.allowFamily(OsConstants.AF_INET6) }
+            it.setMtu(spec.mtu)
+            if (Build.VERSION.SDK_INT >= 29) it.setMetered(false)
+            it.setUnderlyingNetworks(null)
+            it.setBlocking(true)
         }
+        override fun establish(): OwnTun? = it.establish()?.let(::Mine)
     }
 
     private class Mine(private val it: ParcelFileDescriptor) : OwnTun {
@@ -91,8 +91,6 @@ internal class TunnelService : VpnService(), Place {
         override fun again() = Mine(it.dup())
         override fun close() = it.close()
     }
-
-    private fun there(tell: () -> Unit): Boolean = try { tell(); true } catch (_: PackageManager.NameNotFoundException) { false }
 
     private class Here(val service: TunnelService, val number: Long)
 

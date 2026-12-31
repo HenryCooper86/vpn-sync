@@ -16,6 +16,12 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
+/** Android's own exception; its constructor isn't there without Android. */
+private fun notInstalled(): Exception {
+    val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as sun.misc.Unsafe
+    return unsafe.allocateInstance(android.content.pm.PackageManager.NameNotFoundException::class.java) as Exception
+}
+
 /** Up, down and over, one after the other, with both libraries and Android made up. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OneTunnelTest {
@@ -47,17 +53,23 @@ class OneTunnelTest {
             override val keptOn = false
             override val blocks = false
             override fun protect(socket: Int) = true
-            /** [TunnelService.tun], with Android's own no to an app that isn't there. */
-            override fun tun(spec: TunSpec, still: () -> Boolean): OwnTun? {
-                val told = mutableListOf<String>()
-                tellApps(spec.apps, leaveOut = { (it in apps).also { yes -> if (yes) told += "-$it" } }, letIn = { (it in apps).also { yes -> if (yes) told += "+$it" } })
-                if (!may || !still()) return null
+            override fun tun(spec: TunSpec, still: () -> Boolean): OwnTun? = makeTun(spec, still, Builder())
+        }
+
+        /** Android's own no to an app that isn't there, and its putting a new tun in the place of the last. */
+        private inner class Builder : TunBuilder {
+            private val told = mutableListOf<String>()
+            private fun app(name: String, how: String) { if (name !in apps) throw notInstalled(); told += how + name }
+            override fun leaveOut(app: String) = app(app, "-")
+            override fun letIn(app: String) = app(app, "+")
+            override fun tell(spec: TunSpec) {}
+            override fun establish(): OwnTun? {
+                if (!may) return null
                 making()
                 val n = ++last
                 numbers += n; now = n
                 log += "tun $n ${told.joinToString("")}".trim()
-                if (still()) return Own(n)
-                close(n); return null
+                return Own(n)
             }
         }
 
@@ -118,6 +130,28 @@ class OneTunnelTest {
         override fun say(what: String) {}
     }
 
+    /** Not one that is wanted no longer: neither asked for, nor left there when Android took its time. */
+    @Test fun aTunIsOnlyMadeWhileItIsWanted() = test { s, _ ->
+        val place = s.Service(); val spec = TunSpec.meanwhile(everyone)
+        assertNull(place.tun(spec) { false }); assertTrue(s.log.isEmpty())
+        var wanted = true; s.making = { wanted = false }
+        assertNull(place.tun(spec) { wanted }); assertEquals(listOf("tun 1"), s.log); assertTrue(s.open.isEmpty()); assertNull(s.now)
+        s.making = {}; s.may = false; assertNull(place.tun(spec) { true })
+    }
+
+    /** What Android is told of a tun, but for its own two numbers. */
+    @Test fun allOfTheTunIsToldBeforeItIsMade() {
+        val said = mutableListOf<String>()
+        val spec = TunSpec.meanwhile(LinkProfile.Apps(emptyList(), listOf("org.a", "org.gone", "org.b")))
+        makeTun(spec, { true }, object : TunBuilder {
+            override fun leaveOut(app: String) { if (app == "org.gone") throw notInstalled(); said += "-$app" }
+            override fun letIn(app: String) { said += "+$app" }
+            override fun tell(spec: TunSpec) { said += spec.routes.joinToString { "${it.address.hostAddress}/${it.prefix}" } }
+            override fun establish(): OwnTun? { said += "made"; return null }
+        })
+        assertEquals(listOf("-org.a", "-org.b", "0.0.0.0/0", "made"), said)
+    }
+
     private val everyone = LinkProfile.Apps(emptyList(), emptyList())
     private fun ovpn(apps: LinkProfile.Apps = everyone) = Ready(Ready.OPENVPN, "profile", TunSpec.meanwhile(apps))
     private fun wg(apps: LinkProfile.Apps = everyone) = Ready(Native.WIREGUARD, "settings", TunSpec.meanwhile(apps))
@@ -175,10 +209,7 @@ class OneTunnelTest {
         // (Android takes a tun without a list for one that is for all)
         assertFailsWith<IllegalStateException> { t.up(wg(LinkProfile.Apps(listOf("org.gone"), emptyList())), s, false) }
         assertTrue(s.open.isEmpty()); assertEquals(listOf("come", "leave"), s.log)
-        val said = mutableListOf<String>()
-        tellApps(LinkProfile.Apps(listOf("me", "gone", "org.a"), emptyList()), { error("") }) { said += it; it != "gone" }
-        assertEquals(listOf("me", "gone", "org.a"), said)
-        tellApps(everyone, { error("") }) { error("") }
+        t.up(wg(LinkProfile.Apps(listOf("me", "org.gone", "org.a"), emptyList())), s, false); assertTrue(s.log.contains("tun 1 +me+org.a"), "${s.log}")
         // what a person chose has VPN Sync itself on it, as long as there is a list at all
         val apps = LinkProfile.chosenApps(LinkOptions(only = setOf("org.a")), "me") { true }!!
         assertEquals(listOf("me", "org.a"), apps.only); s.apps -= "org.a"
