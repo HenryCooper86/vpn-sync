@@ -256,6 +256,9 @@ fi
 rm -f "$new"
 # counting the sing-box add-ons' data, where it's on: the unit as these tools write it, and the counter's new code
 [[ ! -f "$COUNT_ON" ]] || /usr/local/sbin/vpn-addon count again >/dev/null || true
+# the add-ons' links as these tools write them now: one written by older tools gets what it lacked (a Hysteria2 link
+# the server's certificate, which the Android apps' own connection asks for). Only the files: nothing restarts, no key changes
+[[ ! -d /etc/vpn-sync/addons ]] || /usr/local/sbin/vpn-addon profiles >/dev/null 2>&1 || true
 # subscriptions, where they're on: the files and the file server as these tools make them, now, not at the next
 # renewal (up to 6 hours away). It renews the certificate only when that's due
 if [[ -f /etc/systemd/system/vpnsync-sub-renew.timer ]]; then systemctl start --no-block vpnsync-sub-renew.service >/dev/null 2>&1 || true; fi

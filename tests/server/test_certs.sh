@@ -92,6 +92,9 @@ own "$(sed -E 's/&pinSHA256=[0-9a-f]+//' <<< "$l")"; ok "where the link without 
 s 'vpn-addon profiles' >/dev/null 2>&1; n=$(link hysteria2)
 ok "links written again name the certificate there is" "$([[ "$n" != "$l" ]] && grep -o 'pinSHA256=[0-9a-f]*' <<< "$n")" "pinSHA256=$(pin hysteria2)"
 own "$n"; ok "and get through" "$(got 1083)" 100
+# a link from older tools has no certificate in it; an update of the tools writes the links again (the installer's own line)
+s "sed -i -E 's/&pinSHA256=[0-9a-f]+//' /root/vpn-setup/addons/hysteria2/phone.txt"; again=$(grep -m1 'vpn-addon profiles' server/install.sh)
+ok "an update gives an older link its certificate" "$(link hysteria2 | grep -c pinSHA256),${again:+found},$(s "$again"; link hysteria2 | grep -o 'pinSHA256=[0-9a-f]*')" "0,found,pinSHA256=$(pin hysteria2)"
 s 'rm /etc/vpn-sync/addons/tuic/cert.pem; vpn-addon profiles' >/dev/null 2>&1
 ok "no certificate to read: a link without one, not a wrong one" "$(link tuic | grep -c pinSHA256),$(link tuic | grep -c 'allow_insecure=1')" 0,1
 # ---- Reality: Clash Meta says it knows the newer key exchange, or Xray takes it for a stranger

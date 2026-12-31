@@ -235,8 +235,8 @@ class ThisDevice(
             throw StoreError.Failed(
                 when (ProfileCheck.problem(TypedProfile(type, text))) {
                     WireGuardConf.Problem.Disguised -> tr("This profile has the stronger disguise, which VPN Sync can't connect with yet.")
-                    // (a link written by older server tools: updating them doesn't rewrite it, adding the device again does)
-                    WireGuardConf.Problem.NoPin -> tr("This Hysteria2 link has no certificate pin, so VPN Sync can't tell your server from another. Choose Set Up This Server… in the server's menu, then remove %@ and add it again.", e.device)
+                    // (a link written by older server tools: updating them writes the links again, with the certificate)
+                    WireGuardConf.Problem.NoPin -> tr("This Hysteria2 link has no certificate pin, so VPN Sync can't tell your server from another. Choose Set Up This Server… in the server's menu, then try again.")
                     else -> tr("%@'s profile on %@ can't be used here.", e.device, e.server)
                 },
             )

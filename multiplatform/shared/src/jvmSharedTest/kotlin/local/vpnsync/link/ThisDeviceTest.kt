@@ -632,6 +632,6 @@ class ThisDeviceTest : StoreTest() {
         gives("Links/hysteria2/pixel.txt" to hysteriaLink(pin = ""))
         val e = assertFailsWith<StoreError.Failed> { t.setUp(s, "Paris", "pixel") }
         check("what to do", e.message, "This Hysteria2 link has no certificate pin, so VPN Sync can't tell your server from another. " +
-            "Choose Set Up This Server… in the server's menu, then remove pixel and add it again.")
+            "Choose Set Up This Server… in the server's menu, then try again.")
     }
 }
