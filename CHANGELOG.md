@@ -24,11 +24,16 @@
   A server with a UDP and a TCP port is tried over UDP first, then over TCP. The first answer gets 15 seconds, or 27 or
   39 when the profile has two or three addresses; then the app says **No Answer** and goes on trying until
   **Disconnect**. Nothing gets out past the VPN while it connects, and a change from Wi-Fi to mobile data is followed
-  within a few seconds. Where the server's OpenVPN has no IPv6, IPv6 is refused at once rather than carried outside.
+  within a few seconds. A server that had a public IPv6 address when OpenVPN was set up carries IPv6 too; with any other,
+  IPv6 is refused at once rather than carried outside.
   Always-on VPN with the block, the notification's figures, the tile, the choice of apps and connecting when the phone
   starts work as with the other types. When a connection ends for good the app says why: the server's certificate isn't
   the profile's, the server no longer takes this device's profile, the server's OpenVPN is set up in a way VPN Sync
-  can't use, or the server ended the connection. Only a profile as VPN Sync's server writes it is taken. One with other
+  can't use, or the server ended the connection. If it was connected before, still nothing gets out: the app says
+  **No Answer** with the reason, and there is no internet until you connect again or press **Disconnect**. As the phone
+  goes over from UDP to TCP while connected, something can get out for a few milliseconds, and for about a tenth of a
+  second when you press **Connect** again; Android's own block closes that too. An app from the choice of apps that is
+  uninstalled meanwhile ends no connection. Only a profile as VPN Sync's server writes it is taken. One with other
   lines, added by hand or written by another server, can't be used.
 - **The apps read the server's links strictly**: only what a VPN Sync server writes is taken. A Hysteria2 link has to
   carry the server's certificate (`pinSHA256`), which links from server tools of before 5 December 2026 don't. An
@@ -63,10 +68,12 @@
   address (one at home), the app itself can't reach the server while connected, because the server's Reality doesn't
   pass traffic to private addresses. OpenVPN was tried on emulators with Android 17 and 64-bit ARM: over UDP and TCP,
   switching to and from WireGuard, a wrong key and a wrong certificate authority, a server stopped and started, Wi-Fi
-  to mobile data and back, the app killed, Always-on VPN with the block across a restart, and a TV that got the profile
+  to mobile data and back, the app killed, Always-on VPN with and without the block across a restart, a server with IPv6,
+  a server whose certificate became another one while connected, an app uninstalled while connected, and a TV that got the profile
   from the phone and went over from a dead UDP address to TCP. Its builds for 32-bit ARM and x86_64 were built and
-  never run. A server with IPv6 hasn't been tried through the app, nor OpenVPN over UDP on a TV, nor a **Disconnect**
-  that gets stuck.
+  never run. OpenVPN over UDP on a TV hasn't been tried, nor a **Disconnect** that gets stuck. When Android ends the
+  app while it is connected, the VPN is gone until the app is back, about half a second when tried, unless Android's
+  own block is on.
 - **The notification on an Android phone says more.** While the phone is connected it counts the time and shows
   what has been received and sent. Pulled down, it also says how fast each is going now, which device this phone
   is on the server, and since when it has been connected. The figures move every two seconds while the screen is

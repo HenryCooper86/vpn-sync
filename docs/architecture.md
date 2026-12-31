@@ -117,8 +117,15 @@ The Android phone's and TV's apps have one `VpnService`, `TunnelService`, and tw
 in one process. `AndroidTunnel.kt` holds at most one tunnel and puts up and takes down under one lock, so neither
 library gets a tunnel while there is one in the other. A tun is up before anything connects. For the Go library's types
 it is the final one. For OpenVPN the server says what it should be like, so first there is a holding tun that takes all
-of IPv4 and that nobody reads (`TunSpec.meanwhile`; it has nothing of IPv6, which Android therefore refuses). The real
-one is made while the holding one is still there, so nothing gets past in between. openvpn3 never gives up by itself, so
+of IPv4 and that nobody reads (`TunSpec.meanwhile`; it has nothing of IPv6, which Android therefore refuses; a server with IPv6 gives its own later). The real
+one is made while the holding one is still there. When the server gives another address later, as over its TCP port,
+Android puts the new tun in the place of the old one, and for a few milliseconds packets can go outside: 1 to 8 of
+one a millisecond when tried, which only Android's own block prevents. The app keeps a second number (`dup`) of every
+tun that it hands to openvpn3. So when a connection that was up ends for good and openvpn3 closes its own, the tun stays, nobody
+reads from it and nothing gets out, until Disconnect or the next Connect. `LinkStats.over` says that to the model, which shows
+**No Answer** with the reason; the setting `this.reached` (`tv.reached`) keeps it so when Android ends the app and
+starts it again. A first connection that fails for good is just over. When openvpn3 can't be stopped because a call to Android is stuck,
+nothing of any type is put up until it has let go, since the tun of that call would take its place (`OneTunnel.kt`). openvpn3 never gives up by itself, so
 the app keeps the time (`OpenVpnLink.kt`): 15 seconds for the first answer, 27 or 39 when the profile has two or three
 addresses, and as long again when a connection that was up is being made anew. Then it says **No Answer**, and the
 library goes on trying until Disconnect.

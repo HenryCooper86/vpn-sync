@@ -104,7 +104,10 @@ server writes: any other line, another spelling of one, or one written twice ref
 library gets it, the servers' names are looked up and the comments taken out. The server says what the tun is to be
 like, so until it does there is a holding tun (`TunSpec.meanwhile`) that nobody reads. `link/OpenVpnLink.kt` answers
 the library's calls, tells it of another network and of a long sleep, and turns its codes into sentences. The library
-never gives up by itself, so the app times it (`OpenVpnConf.Profile.patience`).
+never gives up by itself, so the app times it (`OpenVpnConf.Profile.patience`). When a connection that was up ends for
+good, the app still has its own number of the tun, so nothing gets out until Disconnect or Connect
+([more](architecture.md#two-libraries-in-one-vpn-service-on-android)). `link/OneTunnel.kt` has the order of it all, for both libraries, without anything of Android's,
+so that the tests can run it.
 
 Permissions beyond the rest of the app: to be the VPN (Android asks), a notification, and, only for trusted Wi-Fi, the
 precise location (the Wi-Fi's name), with the service type `location`. No background location: the service gets the type
@@ -390,7 +393,7 @@ The Android and TV apps need the two VPN libraries built first: `androidtunnel/b
 - The OpenVPN library: `androidopenvpn/check/library.sh`, `notices.py` and `tun.sh` need no device;
   `check/emulator.sh` connects it to a real server from an emulator and is run by hand. The apps with it have been tried
   only on emulators with Android 17 and 64-bit ARM. The 32-bit ARM and x86_64 builds were never run, and no real phone
-  or TV, real sleep, server with IPv6 (through the app), TV over UDP or stuck Disconnect has been tried.
+  or TV, real sleep, TV over UDP or stuck Disconnect (but in the tests, with a made-up library) has been tried.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
 

@@ -936,11 +936,16 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
     - At first the app waits 15 seconds for an answer, or 27 or 39 when the profile has two or three addresses. Then it
       says **No Answer** and goes on trying until you press **Disconnect**. Nothing gets out past the VPN meanwhile.
     - From Wi-Fi to mobile data and back, it follows within a few seconds.
-    - Where the server's OpenVPN has no IPv6, apps are told at once that IPv6 isn't there and go on over IPv4. It isn't
-      let out past the VPN.
+    - A server that had a public IPv6 address when OpenVPN was set up carries IPv6 too. With any other, apps are told at
+      once that IPv6 isn't there and go on over IPv4. Either way it isn't let out past the VPN.
     - When the connection ends for good, the app says why: the server's certificate isn't the profile's, the server no
       longer takes this phone's profile, the server's OpenVPN is set up in a way VPN Sync can't use, or the server
-      ended the connection.
+      ended the connection. If the phone was connected before, still nothing gets out: the card says **No Answer** with the
+      reason, and the phone has no internet until it's connected again (**Connect**, or **Get Its Profile Again**) or you
+      press **Disconnect**. If it never got as far as connected, the VPN is off.
+    - When the phone goes over from UDP to TCP while connected, Android puts one tunnel in the place of another, and for a
+      few thousandths of a second something can get out. **Connect** on a connection that ended for good takes about a
+      tenth of a second. **Block the internet without the VPN** (below) closes these too.
     - Only a profile as VPN Sync's server writes it is taken: the server's addresses and ports, a few fixed settings,
       and the certificates and keys. One with anything else in it, such as a line added by hand, a script, a proxy or
       a route, can't be used, and neither can one that another server wrote differently. Use OpenVPN Connect for those.
