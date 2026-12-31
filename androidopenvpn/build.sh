@@ -5,8 +5,8 @@
 #   androidopenvpn/build.sh --work FOLDER   (first) downloads, unpacks and builds in FOLDER, not in androidopenvpn/build
 #   androidopenvpn/build.sh --log           (after that) for trying it only: the core's messages, which quote the profile, go to
 #                                           logcat. It goes to FOLDER/log/ABI, never to where the apps take it from
-#   androidopenvpn/build.sh --stamp         builds nothing: says what out/stamps/ABI has when it was made from what is here now
-# out/stamps/ABI says what each was made from. Needs curl, perl and make, and of Android's SDK the versions below:
+#   androidopenvpn/build.sh --stamp         builds nothing: says what out/stamps/ABI begins with when it was made from what is here now
+# out/stamps/ABI says what each was made from, and which library that is. Needs curl, patch, perl and make, and of Android's SDK the versions below:
 #   sdkmanager "ndk;29.0.14206865" "cmake;3.31.5"
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -54,6 +54,7 @@ for d in "$ndk"/toolchains/llvm/prebuilt/*/bin; do [ ! -x "$d/clang" ] || bin=$d
 jobs=$(getconf _NPROCESSORS_ONLN)
 
 [ "$(cat "$work/src/stamp" 2>/dev/null)" = "$("$here/fetch.sh" --stamp)" ] || "$here/fetch.sh" "$work"
+"$here/check/codes.sh" "$work/src/openvpn3"
 
 # Nothing of the time or of this computer's folders goes in: OpenSSL writes down when it was built and its flags, and
 # takes __FILE__ as it was called. So: a fixed time, relative paths, and no flag with a folder in it.
@@ -105,7 +106,7 @@ for abi in "$@"; do
 	mv "$b/stripped.so" "$to/libvpnsync-openvpn.so"          # (never half a one)
 	if [ "$log" = OFF ]; then
 		mkdir -p "$here/out/stamps"
-		echo "$stamp" > "$here/out/stamps/$abi"
+		printf '%s\n%s\n' "$stamp" "$(sha < "$to/libvpnsync-openvpn.so")" > "$here/out/stamps/$abi"
 	fi
 	echo "built: $to/libvpnsync-openvpn.so ($(wc -c < "$to/libvpnsync-openvpn.so" | tr -d ' ') bytes)"
 done

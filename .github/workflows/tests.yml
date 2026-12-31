@@ -105,12 +105,12 @@ jobs:
             || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
           [ -x "$ANDROID_HOME/cmake/$cmake/bin/cmake" ] \
             || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;$cmake" > /dev/null
-      # (the key also has what only the notices' check reads: that check needs what a build leaves behind, so it runs with one)
+      # (the key also has what only the notices' check and the one of the events' names read: both need what a build leaves behind, so they run with one)
       - uses: actions/cache@v4
         id: openvpn
         with:
           path: androidopenvpn/out
-          key: androidopenvpn-${{ runner.os }}-ndk${{ steps.ovpn-tools.outputs.ndk }}-cmake${{ steps.ovpn-tools.outputs.cmake }}-${{ hashFiles('androidopenvpn/CMakeLists.txt', 'androidopenvpn/build.sh', 'androidopenvpn/fetch.sh', 'androidopenvpn/jni/**', 'androidopenvpn/patches/**', 'androidopenvpn/LICENSES.txt', 'androidopenvpn/check/notices.py') }}
+          key: androidopenvpn-${{ runner.os }}-ndk${{ steps.ovpn-tools.outputs.ndk }}-cmake${{ steps.ovpn-tools.outputs.cmake }}-${{ hashFiles('androidopenvpn/CMakeLists.txt', 'androidopenvpn/build.sh', 'androidopenvpn/fetch.sh', 'androidopenvpn/jni/**', 'androidopenvpn/patches/**', 'androidopenvpn/LICENSES.txt', 'androidopenvpn/check/notices.py', 'androidopenvpn/check/codes.sh') }}
       - name: The OpenVPN library, and its licences against what was compiled in
         if: steps.openvpn.outputs.cache-hit != 'true'
         run: androidopenvpn/build.sh && androidopenvpn/check/notices.py

@@ -11,15 +11,16 @@ one is C++ with no runtime of its own, so the two can be in one process (tried 2
 check/library.sh            # what the libraries give away and need, and whether they were made from what is here
 check/notices.py [FOLDER]   # LICENSES.txt against the files that the compiler read
 check/tun.sh                # which routes and name servers come out of what a server may say
+check/codes.sh [FOLDER]     # whether jni/openvpn.cpp and openvpn3 have the same names for what can happen; build.sh runs it too
 check/emulator.sh PHONE.ovpn   # on Android's emulator against a real server; it says itself what it needs
 ```
 
-`build.sh` needs Android's NDK 29.0.14206865 and CMake 3.31.5 from its SDK, and curl, perl and make. `fetch.sh` downloads the sources, each
+`build.sh` needs Android's NDK 29.0.14206865 and CMake 3.31.5 from its SDK, and curl, patch, perl and make. `fetch.sh` downloads the sources, each
 in one version with its SHA-256. The same source makes the same bytes, in whichever folder (tried on one Mac; not whether a Linux
 makes the same). Beside each library it writes down what it was made from, in `out/stamps/<ABI>`: the SHA-256 of a list with one line
 for each of `CMakeLists.txt`, `build.sh`, `fetch.sh` and every file in `jni/` and `patches/`, in the byte order of their paths, each
-line being the file's SHA-256, two spaces and its path. `androidtunnel/` does the same with its own files. `build.sh --stamp` says what
-it should be.
+line being the file's SHA-256, two spaces and its path; and in a second line the library's own SHA-256, so that no other one can be in
+its place. `androidtunnel/` does the same with its own files. `build.sh --stamp` says what the first line should be.
 
 It's built for size (`-Oz`, LTO, equal functions folded). That is about a megabyte less than with `-O2`, a quarter of one once
 compressed. Fetching 100 MB was as fast either way on the emulator, and the difference in processor time was no larger than from one
@@ -100,6 +101,9 @@ The signatures, for whoever writes it otherwise: `start([BLlocal/vpnsync/link/Op
   When nothing has changed, the tun stays as it is over a reconnection, and nothing gets past it meanwhile.
 - **The tun's number** is the library's from the moment `establish` returns it. It closes it once, before `stop` returns and before the last
   event. The app hands it over with `detachFd()` and never closes it. `setBlocking` makes no difference.
+- **A connection that was up may end for good** (the codes below), and then the tun goes, with everything on the device going outside again. An app that
+  doesn't want that keeps a second number of each tun it hands over (`ParcelFileDescriptor.dup()`): the tun is there for as long as one of them is open, and what
+  goes into it when the library has gone leads nowhere. Another tun in its place, made in the last event, isn't as good: Android takes about 2 ms to change over.
 - **`protect`** is asked for every socket before it's connected, also when it connects anew. A no or an exception is a no: that try fails, and
   the core tries again after 2 seconds, asking again. It never becomes an event of its own.
 - An exception in any of the three is taken as a no (`event`: as nothing), and is gone.
@@ -164,7 +168,8 @@ connections aren't used again, so one that is out of date is always -7.
 - **`stop`** can be called at any moment: before anything is connected, while a callback runs, twice, from several threads. Once it was
   called no new callback begins, and there's no last event. It returns 0 when the core has ended and the tun is closed: under 200 ms in all tries,
   unless a callback is running, for which it waits, up to 5 seconds. After that it says -15, and the connection goes away by itself when the callback
-  returns; until then `start` says -6. A tun that `establish` returns after `stop` was called is closed at once.
+  returns; until then `start` says -6. A tun that `establish` returns after `stop` was called is closed at once. But Android has put it in the place of
+  whatever tun there was by then, another VPN type's too: so after -15 **the app mustn't put up anything else** until `stop` says 0 or -7.
 - `stop` from a callback can't wait for itself: it says -15 and all goes when that callback returns. In the last event it says 0.
 - So `establish` mustn't wait for a lock that is held by whoever is in `stop`.
 - When it ended by itself, the last event comes after the tun is closed. `stop` is still needed, and quick.

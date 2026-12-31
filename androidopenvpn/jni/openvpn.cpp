@@ -56,6 +56,7 @@ JavaVM *java;
 jclass stringClass, tunClass;
 jmethodID newTun, onProtect, onEstablish, onEvent;
 
+// Every event that ends the core, by the name it has there: check/codes.sh, which build.sh runs, compares them with openvpn3's own.
 jint codeOf(const std::string &event)
 {
     static const std::map<std::string, Code> codes = {
@@ -71,6 +72,7 @@ jint codeOf(const std::string &event)
         {"CLIENT_HALT", SERVER_ENDED}, {"INACTIVE_TIMEOUT", SERVER_ENDED},
         {"CLIENT_SETUP", SETTINGS}, {"RELAY_ERROR", SETTINGS}, {"EPKI_ERROR", SETTINGS}, {"EPKI_INVALID_ALIAS", SETTINGS},
         {"PROXY_ERROR", SETTINGS}, {"PROXY_NEED_CREDS", SETTINGS}, {"NTLM_MISSING_CRYPTO", SETTINGS},
+        {"TLS_ALERT_MISC", OTHER}, {"CONNECTION_TIMEOUT", OTHER},
     };
     const auto at = codes.find(event);
     return at == codes.end() ? OTHER : at->second;

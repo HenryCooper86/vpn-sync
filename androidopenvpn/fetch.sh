@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetches what libvpnsync-openvpn.so is made from, each in one version and checked against its SHA-256:
 #   androidopenvpn/fetch.sh [FOLDER]     (default: androidopenvpn/build; build.sh runs this when it has to)
-# FOLDER/dl keeps the archives, FOLDER/src has them unpacked, with OpenVPN's own patches in asio, and patches/ in openvpn3.
+# Needs curl, tar and patch. FOLDER/dl keeps the archives, FOLDER/src has them unpacked, with OpenVPN's own patches in asio, and patches/ in openvpn3.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }

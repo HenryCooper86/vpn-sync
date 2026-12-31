@@ -35,8 +35,12 @@ val tunnelIsBuilt = tasks.register("tunnelIsBuilt") {
                 .sorted()
                 .joinToString("") { "${sha(from.resolve(it).readBytes())}  $it\n" }
             val now = sha(listing.toByteArray())
-            val old = kinds.filter { abi -> from.resolve("out/stamps/$abi").let { !it.isFile || it.readText().trim() != now } }
+            // (a stamp's first line; the second is the library that it was written for)
+            fun stamp(abi: String) = from.resolve("out/stamps/$abi").let { if (it.isFile) it.readLines() else emptyList() }
+            val old = kinds.filter { stamp(it).firstOrNull() != now }
             if (old.isNotEmpty()) throw GradleException("$called is out of date: run $source/build.sh first (made from other sources than these: ${old.joinToString()})")
+            val others = kinds.filter { stamp(it).getOrNull(1) != sha(from.resolve("out/jniLibs/$it/$library").readBytes()) }
+            if (others.isNotEmpty()) throw GradleException("$called isn't the one that $source/build.sh made: run it again (${others.joinToString()})")
         }
     }
 }
