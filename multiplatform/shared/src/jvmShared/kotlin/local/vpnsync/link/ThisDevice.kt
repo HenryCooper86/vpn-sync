@@ -233,8 +233,11 @@ class ThisDevice(
                 else tr("%@ has no profile that VPN Sync can connect with.", e.device),
             )
             throw StoreError.Failed(
-                if (ProfileCheck.problem(TypedProfile(type, text)) == WireGuardConf.Problem.Disguised) tr("This profile has the stronger disguise, which VPN Sync can't connect with yet.")
-                else tr("%@'s profile on %@ can't be used here.", e.device, e.server),
+                when (ProfileCheck.problem(TypedProfile(type, text))) {
+                    WireGuardConf.Problem.Disguised -> tr("This profile has the stronger disguise, which VPN Sync can't connect with yet.")
+                    WireGuardConf.Problem.NoPin -> tr("This Hysteria2 link has no certificate pin, so VPN Sync can't tell your server from another. Choose Set Up This Server… in the server's menu, then get the profile again.")
+                    else -> tr("%@'s profile on %@ can't be used here.", e.device, e.server)
+                },
             )
         } finally { fetching = null }
     }
