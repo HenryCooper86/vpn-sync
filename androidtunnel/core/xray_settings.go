@@ -331,8 +331,12 @@ func readShadowsocks(settings, stream []byte) (proto.Message, *internet.StreamCo
 // at is the server's address: one, never a name. A name would have to be looked up outside the VPN, by Xray.
 func (s server) at() (*xnet.IPOrDomain, error) {
 	a, err := netip.ParseAddr(s.Address)
-	if err != nil || a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() || s.Port == 0 {
+	if err != nil || a.Zone() != "" || s.Port == 0 {
 		return nil, ErrEndpoint
 	}
-	return xnet.NewIPOrDomain(xnet.IPAddress(a.Unmap().AsSlice())), nil
+	// (::ffff:0.0.0.0 is 0.0.0.0, and would be dialed as that: it's asked of the address that is used)
+	if a = a.Unmap(); a.IsUnspecified() || a.IsMulticast() {
+		return nil, ErrEndpoint
+	}
+	return xnet.NewIPOrDomain(xnet.IPAddress(a.AsSlice())), nil
 }

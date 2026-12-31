@@ -1386,6 +1386,8 @@ func TestHostileConfigIsRefused(t *testing.T) {
 		"no port":              {with(reality, `"port":443,`, ``), ErrEndpoint},
 		"any address":          {with(hysteria, `"127.0.0.1"`, `"0.0.0.0"`), ErrEndpoint},
 		"many addresses":       {with(shadowsocks, `"127.0.0.1"`, `"ff02::1"`), ErrEndpoint},
+		"any address as IPv6":  {with(hysteria, `"127.0.0.1"`, `"::ffff:0.0.0.0"`), ErrEndpoint},
+		"many, as IPv6":        {with(shadowsocks, `"127.0.0.1"`, `"::ffff:224.0.0.1"`), ErrEndpoint},
 		"on an interface":      {with(shadowsocks, `"127.0.0.1"`, `"fe80::1%wlan0"`), ErrEndpoint},
 		"a file as an address": {with(reality, `"127.0.0.1"`, `"/dev/log"`), ErrEndpoint},
 		"a port too high":      {with(reality, `"port":443`, `"port":70000`), ErrSettings},
