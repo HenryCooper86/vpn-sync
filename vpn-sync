@@ -670,6 +670,8 @@ read_server() { # sets S_* globals for server $1; its key file may be missing
 	S_STATE="$CONFIG_DIR/$1.last-ip"
 	S_MUX=$(md5_16 "$S_ALIAS")
 	S_LAST=""; [ -f "$S_STATE" ] && S_LAST=$(cat "$S_STATE")
+	# (it becomes part of a folder's name on the Desktop: what isn't an address is taken as none)
+	[[ "$S_LAST" =~ $IPV4_RE ]] || S_LAST=""
 	return 0
 }
 
