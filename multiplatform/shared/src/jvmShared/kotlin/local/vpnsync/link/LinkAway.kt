@@ -2,6 +2,10 @@
 // Android's notification and quick-settings tile. The phone's own code (androidApp) only asks here.
 package local.vpnsync.link
 
+import java.time.Instant
+import local.vpnsync.model.formatBytes
+import local.vpnsync.model.formatRate
+import local.vpnsync.model.shortTime
 import local.vpnsync.platform.Prefs
 import local.vpnsync.tr
 
@@ -37,17 +41,41 @@ fun ThisDevice.tileLine(): String = when (link) {
     LinkState.Off -> if (chosen == null) tr("Set Up…") else tr("Not connected")
 }
 
-data class LinkNotice(val title: String, val text: String?)
+data class LinkNotice(
+    val title: String, val text: String?,
+    /** Since when it's connected, for the clock that runs in the notification; null when it isn't. */
+    val since: Long? = null,
+    /** What it says pulled down; null: [text]. */
+    val more: String? = null,
+)
 
-/** What a phone's notification says while it's to be connected; null when it isn't. */
-fun ThisDevice.phoneNotice(): LinkNotice? {
+/**
+ * What a phone's notification says while it's to be connected; null when it isn't. Without [figures] it's what is news at once:
+ * the figures change every second, and aren't even looked at then. [clock] writes a time of day, as the phone does.
+ */
+fun ThisDevice.phoneNotice(figures: Boolean = true, clock: (Long) -> String = { shortTime(Instant.ofEpochMilli(it)) }): LinkNotice? {
     val server = chosen?.server ?: return null
     return when (link) {
         LinkState.Off -> null
         LinkState.Connecting -> LinkNotice(tr("Connecting…"), tr("Asking %@…", server))
-        LinkState.Connected -> LinkNotice(tr("Connected through %@", server), null)
+        LinkState.Connected -> connectedNotice(server, figures, clock)
         LinkState.NoAnswer -> LinkNotice(tr("No Answer"),
             if (keptOn) tr("%@ isn't answering. Until it does, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.", server)
             else tr("%@ isn't answering. Until it does, or you disconnect, this phone has no internet.", server))
     }
+}
+
+private fun ThisDevice.connectedNotice(server: String, figures: Boolean, clock: (Long) -> String): LinkNotice {
+    val title = tr("Connected through %@", server)
+    val s = (if (figures) stats else null) ?: return LinkNotice(title, null, since)
+    val received = formatBytes(s.received)
+    val sent = formatBytes(s.sent)
+    val v = speed
+    val lines = listOfNotNull(
+        if (v == null) tr("Received %@", received) else tr("Received %@, %@ now", received, formatRate(v.received)),
+        if (v == null) tr("Sent %@", sent) else tr("Sent %@, %@ now", sent, formatRate(v.sent)),
+        chosen?.let { tr("This phone is %@", it.device) },
+        since?.let { tr("Connected since %@", clock(it)) },
+    )
+    return LinkNotice(title, "↓ $received  ↑ $sent", since, lines.joinToString("\n"))
 }

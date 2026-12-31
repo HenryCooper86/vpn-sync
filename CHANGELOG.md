@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The notification on an Android phone says more.** While the phone is connected it counts the time and shows
+  what has been received and sent. Pulled down, it also says how fast each is going now, which device this phone
+  is on the server, and since when it has been connected. The figures move every two seconds while the screen is
+  on. In the Android app, on phones and tablets; the TV app is as it was.
 - **Fixed: turning dynamic DNS on failed for a name whose record was new.** The server asked its own resolver
   about the name in the second after making the record (or, with a name of your own, before you had added it),
   and that resolver then remembered "no such name" for as long as the zone says: half an hour at Cloudflare, while

@@ -6310,6 +6310,16 @@
         }
       }
     },
+    "Connected since %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自 %@ 起已连接"
+          }
+        }
+      }
+    },
     "Copy the sign-in link": {
       "localizations": {
         "zh-Hans": {
@@ -18447,6 +18457,32 @@
         }
       }
     },
+    "Received %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接收 %@"
+          }
+        }
+      }
+    },
+    "Received %@, %@ now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Received %1$@, %2$@ now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接收 %1$@，当前 %2$@"
+          }
+        }
+      }
+    },
     "Reconnecting": {
       "localizations": {
         "zh-Hans": {
@@ -19827,6 +19863,32 @@
           "stringUnit": {
             "state": "translated",
             "value": "跨过午夜，到第二天为止。"
+          }
+        }
+      }
+    },
+    "Sent %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送 %@"
+          }
+        }
+      }
+    },
+    "Sent %@, %@ now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Sent %1$@, %2$@ now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送 %1$@，当前 %2$@"
           }
         }
       }
@@ -34709,6 +34771,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Android 已不再允许 VPN Sync 作为 VPN，所以它不会自动连接。请按“连接”，并在系统询问时选择同意。"
+          }
+        }
+      }
+    },
+    "This phone is %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台手机是 %@"
           }
         }
       }
