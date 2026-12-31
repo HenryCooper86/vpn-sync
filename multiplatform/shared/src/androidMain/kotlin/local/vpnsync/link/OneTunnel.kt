@@ -154,7 +154,8 @@ internal class OneTunnel(private val io: CoroutineScope) {
      * over on the way, it ends with [LinkFailed.Why.TakenOver], and Android is asked for nothing. Throws [LinkFailed].
      */
     suspend fun connect(profile: TypedProfile, options: LinkOptions, around: Around) {
-        // (read here, on the thread that Android says it on when it's taken)
+        // (read before anything else. The model has only just looked whether it's still there; Android can say that it's taken on any
+        // thread, so also in the microseconds between: then this is a new connection, which takes it back)
         var held = shut
         whileWanted { mine -> try {
             val shut = shut(if (options.hold && !held) empty(profile.type, options, around) else null, around, mine::isActive)

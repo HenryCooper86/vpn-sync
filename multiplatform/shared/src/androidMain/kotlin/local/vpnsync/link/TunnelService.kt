@@ -29,7 +29,7 @@ internal class TunnelService : VpnService(), Place {
     /**
      * How often the VPN was taken from this service, by another VPN app or in Android's settings, or the service ended. A
      * tunnel made at another number than now is over. (Counted, and not a yes or no: Android can start the same service again
-     * after it.) Written on the main thread only.
+     * after it. Android may say both at once, on two threads: that they count as one then does no harm.)
      */
     @Volatile override var ends = 0; private set
 
@@ -58,7 +58,7 @@ internal class TunnelService : VpnService(), Place {
         super.onDestroy()
     }
 
-    /** (on the main thread, so the taking down is left to others) */
+    /** (it may be on the main thread, so the taking down is left to others) */
     private fun over() { ends++; AndroidTunnel.over() }
 
     override val keptOn: Boolean get() = says { isAlwaysOn }

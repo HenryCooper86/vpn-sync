@@ -35,7 +35,7 @@ import local.vpnsync.platform.ActivityBridge
  * another in either. Everything else only reads that: looking at the figures, and telling the library of another network,
  * may come with the number of a tunnel that is gone by then, which the library knows and says.
  *
- * **When Android ends it** (another VPN app, its settings, the service going) the word comes on the main thread, at any time.
+ * **When Android ends it** (another VPN app, its settings, the service going) the word comes at any time, on the main thread or another.
  * It isn't waited for there: the service counts it ([TunnelService.ends]), so from that moment [stats] says that there's
  * no tunnel, and the taking down gets in line for the lock. If it comes while a tunnel is on its way up, that one is made at
  * a number that is over, and goes the same way right after.
@@ -173,7 +173,7 @@ class AndroidTunnel(
         // (the process has one of each library and one service, so also only one of this, whoever makes this class)
         private val one = OneTunnel(CoroutineScope(SupervisorJob() + Dispatchers.IO))
 
-        /** The service was told that it's no longer the VPN, or is going. On the main thread: the taking down is left to another. */
+        /** The service was told that it's no longer the VPN, or is going. That may be on the main thread: the taking down is left to another. */
         internal fun over() = one.over()
 
         /**
