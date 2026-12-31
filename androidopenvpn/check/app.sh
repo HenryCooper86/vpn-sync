@@ -11,7 +11,8 @@ bt=$(newest "$sdk"/build-tools/*) jar=$(newest "$sdk"/platforms/android-*)/andro
 export PATH=$JAVA_HOME/bin:$PATH
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/classes" "$t/apk/lib/arm64-v8a"
-"$bt/aapt2" link -o "$t/all.apk" -I "$jar" --manifest "$here/app/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 36
+# (--debug-mode: emulator.sh puts files into the app and reads them with run-as, which Android only allows for one that can be debugged)
+"$bt/aapt2" link -o "$t/all.apk" -I "$jar" --manifest "$here/app/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 36 --debug-mode
 find "$here/app/java" -name '*.java' -print0 | xargs -0 javac -nowarn --release 17 -cp "$jar" -d "$t/classes"
 find "$t/classes" -name '*.class' -print0 | xargs -0 "$bt/d8" --min-api 26 --lib "$jar" --output "$t/apk"
 cp "$library" "$t/apk/lib/arm64-v8a/libvpnsync-openvpn.so"
