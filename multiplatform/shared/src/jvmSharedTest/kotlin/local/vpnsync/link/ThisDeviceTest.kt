@@ -289,7 +289,8 @@ class ThisDeviceTest : StoreTest() {
 
     /** Android's OpenVPN after it was over: fetching goes outside, which is said before; what comes then is a connection like any other. */
     @Test fun fromWhereNothingGetsOutItIsSaidThatTheVpnGoesOff() = storeTest {
-        val (s, t) = connected(); engine.keepsShut = true; advanceTimeBy(1_100)
+        // (the only profile here is WireGuard's, which stands for OpenVPN's)
+        val (s, t) = connected(); engine.keepsShut = true; engine.holds = LinkType.WireGuard; advanceTimeBy(1_100)
         check("connected: nothing to say", t.blockLifts(s, "Tokyo"), null)
         val over = LinkFailed(LinkFailed.Why.Profile, sentence = "Not any more."); engine.over = over; advanceTimeBy(1_100)
         check("said before", listOf(t.blockLifts(s, "Tokyo")?.startsWith("VPN Sync turns the VPN off to fetch the new profile."), t.blockLifts(s, "Tokyo", listOf("pixel")) != null, t.blockLifts(s, "Tokyo", listOf("tv")), t.blockLifts(s, "Paris")), listOf(true, true, null, null))

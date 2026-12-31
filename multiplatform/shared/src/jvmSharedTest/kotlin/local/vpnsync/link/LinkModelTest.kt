@@ -47,7 +47,18 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     var stopped = 0
     override suspend fun stopTrying() { stopped++ }
     /** The app was ended while it was connected. */
-    override suspend fun shutAgain(options: LinkOptions) = alone { if (keepsShut && up == null) { up = "held"; over = LinkFailed(LinkFailed.Why.Other); log += "shut" } }
+    override suspend fun shutAgain(type: LinkType, options: LinkOptions) = alone {
+        if (keepsShut && up == null && type == holds) { up = "held"; over = LinkFailed(LinkFailed.Why.Other); log += "shut" }
+        shut().also { if (takenAtOnce) take() }
+    }
+    /** Another VPN app takes it before the word of [shutAgain] is back. */
+    var takenAtOnce = false
+    /** The one type that is [shut] before anything else, and the one that [up] is given. */
+    var holds = LinkType.OpenVPN; var given = LinkType.WireGuard
+    /** Another VPN app has its place from now on. */
+    fun take() { up = null; over = null; log += "taken" }
+    /** How often the system was asked, which takes the VPN back from another app. */
+    var asks = 0
     /** How long the server's name is looked up, before anything else is touched: a name server that says nothing. [callOff] ends it. */
     var lookup = 0L
     private var going: Job? = null
@@ -65,11 +76,11 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     }
     private fun host(conf: String) = conf.substringAfter("Endpoint = ").substringBefore(":")
 
-    override fun allowed() = may
+    override fun allowed(): Boolean { asks++; return may }
     override suspend fun ask(): Boolean { asked++; may = says; return says }
     override suspend fun up(profile: String, options: LinkOptions) = alone {
         // (it was connected before the app was ended: nothing gets out until it is again)
-        if (keepsShut && options.hold && up == null) { up = profile; over = LinkFailed(LinkFailed.Why.Other); log += "shut" }
+        if (keepsShut && options.hold && up == null && given == holds) { up = profile; over = LinkFailed(LinkFailed.Why.Other); log += "shut" }
         if (lookup > 0) {
             val mine = Job(); going = mine
             withTimeoutOrNull(lookup) { mine.join() }
@@ -87,7 +98,13 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
         if (downRefused) throw LinkFailed(LinkFailed.Why.Dismissed)
         up?.let { log += "down ${host(it)}"; opened++ }; up = null; over = null; blocking = false
     }
-    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(received, sent, if (over != null) 0 else answered, keptOn, blocks, over = over) }
+    /** Runs once, right after the next look. */
+    var afterLook: (() -> Unit)? = null
+    override suspend fun stats(): LinkStats? {
+        if (up == null) return null
+        if (answers && !dead) answered = now()
+        return LinkStats(received, sent, if (over != null) 0 else answered, keptOn, blocks, over = over).also { afterLook?.let { afterLook = null; it() } }
+    }
 }
 
 /** What is wanted and what is, on a made-up tunnel and clock. The TV's own words for it are in TvModelTest. */
@@ -183,7 +200,7 @@ class LinkModelTest {
 
     @Test fun whatTheSystemKeepsOnIsKnownWhileItIsUp() = test { f ->
         f.engine.keptOn = true; f.engine.blocks = true
-        f.m.systemAsks(); advanceTimeBy(1_100)
+        f.m.systemAsks(started = false); advanceTimeBy(1_100)
         assertEquals(LinkState.Connected, f.m.link); assertTrue(f.m.keptOn); assertTrue(f.m.blocks)
         // (still so while it's put up again)
         f.engine.slow = 5_000; f.m.optionsChanged(); runCurrent()
@@ -191,7 +208,7 @@ class LinkModelTest {
         f.engine.slow = 0; advanceTimeBy(20_000)
         f.engine.blocks = false; advanceTimeBy(1_100)
         assertTrue(f.m.keptOn); assertFalse(f.m.blocks)
-        f.m.systemAsks(); runCurrent()                                // (it's on already)
+        f.m.systemAsks(started = false); runCurrent()                                // (it's on already)
         assertEquals(2, f.engine.log.count { it.startsWith("up ") })
         f.m.disconnect(); advanceTimeBy(1_100)
         assertFalse(f.m.keptOn)
@@ -238,7 +255,7 @@ internal class TypedEngine(val inner: FakeEngine, override val types: Set<LinkTy
     var ended: LinkFailed? = null
     override suspend fun stats(): LinkStats? { ended?.let { ended = null; inner.down(); throw it }; return inner.stats() }
     var last: TypedProfile? = null
-    override suspend fun up(profile: TypedProfile, options: LinkOptions) { ups += profile.type; inner.up(profile.text, options); last = profile }
+    override suspend fun up(profile: TypedProfile, options: LinkOptions) { ups += profile.type; inner.given = profile.type; inner.up(profile.text, options); last = profile }
 }
 
 /** More than one type to a profile: which is kept where, which connects, and what becomes of one that is gone. */
@@ -397,19 +414,33 @@ class LinkTypesTest {
     }
 
     @Test fun afterTheAppWasEndedNothingComesBeforeItIsShut() = test { f ->
-        f.openVpn(wg to f.plain); f.m.useType(f.tokyo, wg); f.m.connect(); advanceTimeBy(2_100); assertEquals("true", f.prefs.values["x.reached"])
-        // of whichever type, with a name that isn't found
+        f.openVpn(); f.m.connect(); advanceTimeBy(2_100); assertEquals("true", f.prefs.values["x.reached"])
+        // with a name that isn't found
         val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.fake.dead = true; g.m.connectAgain(started = false); advanceTimeBy(60_000)
         assertEquals("shut", g.fake.log.first()); assertEquals(LinkNote.NoName, g.m.note); assertEquals(LinkState.NoAnswer, g.m.link); assertEquals(0, g.fake.opened)
+        // the same when it's the system that asks, which isn't asked then
+        val s = Fx(this, f.prefs, f.secrets, keepsShut = true); s.fake.dead = true; s.m.systemAsks(started = false); advanceTimeBy(60_000)
+        assertEquals("shut", s.fake.log.first()); assertEquals(0, s.fake.opened); assertEquals(0, s.fake.asks)
         // a clock that is still to be set comes first: the time comes over the network
         val prefs = MemoryPrefs(); for ((k, v) in f.prefs.values) prefs.setString(k, v); prefs.setString("x.clock", (f.now() + 50_000).toString()); prefs.setBool("x.atStart", true)
         val h = Fx(this, prefs, f.secrets, keepsShut = true); h.m.connectAgain(started = true); advanceTimeBy(48_000); assertTrue(h.fake.log.isEmpty())
-        advanceTimeBy(5_000); assertEquals(listOf("shut", "up $TOKYO"), h.fake.log); assertTrue(h.fake.options!!.hold)
+        advanceTimeBy(5_000); assertEquals(listOf("shut"), h.fake.log.take(1)); assertEquals(1, h.engine.ups.size); assertTrue(h.fake.options!!.hold)
         // a profile that can't be read
-        f.secrets.values.remove("x.Tokyo/phone")
+        f.secrets.values.clear()
         val i = Fx(this, f.prefs, f.secrets, keepsShut = true); i.m.connectAgain(started = false); advanceTimeBy(1_100)
         assertEquals(listOf("shut"), i.fake.log); assertEquals(LinkState.NoAnswer, i.m.link); assertEquals(LinkNote.NotReadable, i.m.note); assertNotNull(i.m.stats?.over)
         i.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, i.m.link); assertNull(i.fake.up); assertNull(f.prefs.values["x.reached"])
+    }
+
+    /** With nothing up until the name is found, and the system asked for nothing that it wasn't before. */
+    @Test fun afterTheAppWasEndedTheOtherTypesAreAsBefore() = test { f ->
+        f.openVpn(wg to f.plain, awg to f.disguised, reality to f.other)
+        for (type in listOf(wg, awg, reality)) for (start in listOf<(LinkModel) -> Unit>({ it.connectAgain(started = false) }, { it.connectAgain(started = true) }, { it.systemAsks(started = true) })) {
+            f.m.useType(f.tokyo, type); f.m.connectAtStart(true); f.m.disconnect(); f.m.connect(); advanceTimeBy(2_100); assertEquals("true", f.prefs.values["x.reached"])
+            val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.fake.dead = true; start(g.m); val asks = g.fake.asks; advanceTimeBy(60_000)
+            assertTrue(g.fake.log.isNotEmpty() && g.fake.log.all { it.startsWith("fail") }, "$type ${g.fake.log}"); assertNull(g.fake.up); assertEquals(asks, g.fake.asks); assertEquals(LinkState.Connecting, g.m.link)
+            g.fake.dead = false; advanceTimeBy(31_000); assertEquals(LinkState.Connected, g.m.link); g.m.disconnect(); runCurrent()
+        }
     }
 
     /** What was connected once doesn't make a later connection one that was. */
@@ -424,7 +455,8 @@ class LinkTypesTest {
         }
         // the device was started, and isn't to connect then
         back().let { it.m.connectAgain(started = true); assertNull(reached()); assertEquals(LinkState.Off, it.m.link); it.m.connectAway(); first(it, "away") }
-        back().let { it.m.connectAgain(started = true); it.m.systemAsks(); first(it, "always on") }
+        back().let { it.m.connectAgain(started = true); it.m.systemAsks(started = false); first(it, "always on") }
+        back().let { it.m.systemAsks(started = true); first(it, "always on, first") }
         // another app was the VPN by then: it was off
         back().let { it.fake.may = false; it.m.connectAgain(started = false); assertNull(reached()); it.fake.may = true; it.m.connectAgain(started = false); first(it, "another VPN") }
         back().let { it.fake.may = false; it.m.connectAgain(started = false); it.m.choose(LinkEntry("Paris", "phone")); it.fake.may = true; it.m.connectAway(); first(it, "another server") }
@@ -527,7 +559,7 @@ class LinkTypesTest {
         f.m.connect(); advanceTimeBy(60_000)
         assertEquals(LinkNote.TypeGone, f.m.note); assertNull(f.fake.up); assertEquals(listOf(awg), f.engine.ups)
         // nor after the app starts again, or when the system asks
-        val g = Fx(this, f.prefs, f.secrets); g.m.systemAsks(); advanceTimeBy(60_000)
+        val g = Fx(this, f.prefs, f.secrets); g.m.systemAsks(started = true); advanceTimeBy(60_000)
         assertEquals(LinkNote.TypeGone, g.m.note); assertTrue(g.engine.ups.isEmpty())
         // another one is chosen: then it connects
         f.m.useType(f.tokyo, wg); assertNull(f.m.note); f.m.connect(); runCurrent(); assertEquals(f.plain, f.fake.up)
@@ -548,7 +580,7 @@ class LinkTypesTest {
         assertNull(f.m.use(f.tokyo)); assertEquals(setOf(wg), f.m.has(f.tokyo))
         f.m.connect(); runCurrent()
         assertEquals(LinkNote.TypeGone, f.m.note); assertEquals(LinkState.Off, f.m.link); assertNull(f.fake.up)
-        f.m.systemAsks(); advanceTimeBy(60_000); assertTrue(f.engine.ups.isEmpty())
+        f.m.systemAsks(started = false); advanceTimeBy(60_000); assertTrue(f.engine.ups.isEmpty())
         // what is written for another entry, and for this one's profiles, leaves its choice as it was
         f.m.fetched("Paris", "phone", wg to profile(PARIS), awg to f.disguised)
         f.m.fetched("Tokyo", "phone", wg to f.plain, awg to f.disguised)
@@ -651,7 +683,7 @@ class LinkTypesTest {
 
     @Test fun whatIsTriedAgainAndAgainIsTheTypeChosenNow() = test { f ->
         f.all(); f.fake.dead = true
-        f.m.systemAsks(); advanceTimeBy(100_000)
+        f.m.systemAsks(started = false); advanceTimeBy(100_000)
         f.m.useType(f.tokyo, awg); f.fake.dead = false; advanceTimeBy(40_000)
         assertEquals(f.disguised, f.fake.up); assertEquals(awg, f.engine.ups.last())
     }

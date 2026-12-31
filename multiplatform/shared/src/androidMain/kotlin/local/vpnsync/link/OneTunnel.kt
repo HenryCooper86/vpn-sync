@@ -150,15 +150,16 @@ internal class OneTunnel(private val io: CoroutineScope) {
 
     /**
      * [profile] up in the place of what there is, for as long as it's wanted. What let nothing out until now goes on so, whatever comes of this,
-     * and so does one that was connected before the system ended the app ([LinkOptions.hold]), of whichever type. Throws [LinkFailed].
+     * and so does OpenVPN that was connected before the system ended the app ([LinkOptions.hold]). Throws [LinkFailed].
      */
     suspend fun connect(profile: TypedProfile, options: LinkOptions, around: Around): Unit = whileWanted { mine ->
         try {
-            val shut = shut(if (options.hold) meanwhile(options, around) else null, around, mine::isActive)
+            val shut = shut(if (options.hold) empty(profile.type, options, around) else null, around, mine::isActive)
             // (the name first: it's asked for through what is up, and that stays when it isn't found. The library too: a
             // tun that nobody reads would take everything and lead nowhere)
             val ready = aside(mine) {
-                ready(profile, options, around.own, around.fromOutside, shut, lookUp = if (shut) around.names::outside else around.names::usual) { around.number(it) != null }
+                val strict = strict(profile.type, around.fromOutside)
+                ready(profile, options, around.own, around.fromOutside, shut, lookUp = { if (shut) around.names.outside(it, strict) else around.names.usual(it, strict) }) { around.number(it) != null }
             }
             around.load(ready.kind)
             up(ready, around, options.hold, mine::isActive)
@@ -175,11 +176,19 @@ internal class OneTunnel(private val io: CoroutineScope) {
     }
 
     /** [LinkEngine.shutAgain]. */
-    suspend fun shutAgain(options: LinkOptions, around: Around): Unit = whileWanted { mine ->
-        try { shut(meanwhile(options, around), around, mine::isActive) } catch (e: LinkFailed) { throw e } catch (e: CancellationException) { throw e } catch (e: Exception) { throw other(e, around) }
+    suspend fun shutAgain(type: LinkType, options: LinkOptions, around: Around): Boolean {
+        val empty = empty(type, options, around) ?: return shut
+        return whileWanted { mine ->
+            try { shut(empty, around, mine::isActive) } catch (e: LinkFailed) { throw e } catch (e: CancellationException) { throw e } catch (e: Exception) { throw other(e, around) }
+        }
     }
 
-    private fun meanwhile(options: LinkOptions, around: Around) = TunSpec.meanwhile(LinkProfile.chosenApps(options, around.own) { around.number(it) != null })
+    /**
+     * The tun that comes first where one was connected before the system ended the app. Only OpenVPN has one: the other types come back as
+     * they always did, with the name looked up first and nothing in its way.
+     */
+    private fun empty(type: LinkType, options: LinkOptions, around: Around): TunSpec? =
+        if (type == LinkType.OpenVPN) TunSpec.meanwhile(LinkProfile.chosenApps(options, around.own) { around.number(it) != null }) else null
 
     /**
      * What [ask] gives, which looks a name up: that can take half a minute with a name server that says nothing, and nothing ends it. So it has a thread

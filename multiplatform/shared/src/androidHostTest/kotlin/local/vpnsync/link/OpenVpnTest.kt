@@ -312,7 +312,7 @@ class OpenVpnTest {
         val n = Names(ask = look("usual"), under = { listOf(look("under")) })
         val text = ovpnProfile("remote $home 1194\nremote $home 443 tcp\nserver-poll-timeout 10\n")
         fun ready(shut: Boolean, type: LinkType = LinkType.OpenVPN, text: String) =
-            ready(TypedProfile(type, text), LinkOptions(), "me", shut = shut, lookUp = if (shut) n::outside else n::usual) { true }.settings
+            ready(TypedProfile(type, text), LinkOptions(), "me", shut = shut, lookUp = { if (shut) n.outside(it) else n.usual(it) }) { true }.settings
         assertTrue("remote 198.51.100.9 443 tcp" in ready(false, text = text)); assertEquals(listOf("usual $home"), asked)
         // (the server may be somewhere else by now)
         there[home] = "198.51.100.10"; asked.clear(); assertTrue("remote 198.51.100.10 1194" in ready(true, text = text)); assertEquals(listOf("under $home"), asked)
@@ -340,9 +340,18 @@ class OpenVpnTest {
         there[home] = "198.51.100.9"; n.usual(home); there[home] = "0.0.0.0"; n.usual(home)
         assertEquals("198.51.100.9", n.outside()); there.clear(); assertEquals("198.51.100.9", n.outside())
         // from someone else's profile, one of the home network isn't one either
-        val tv = Names(fromOutside = true, ask = { names(*there.toList().toTypedArray())(it) }, under = { listOf { host -> names(*there.toList().toTypedArray())(host) } })
-        there[home] = "198.51.100.9"; tv.usual(home); there[home] = "192.168.1.1"; assertEquals("198.51.100.9", addressOf(home, fromOutside = true) { tv.outside(it) })
+        val tv = Names(ask = { names(*there.toList().toTypedArray())(it) }, under = { listOf { host -> names(*there.toList().toTypedArray())(host) } })
+        there[home] = "198.51.100.9"; tv.usual(home, true); there[home] = "192.168.1.1"; assertEquals("198.51.100.9", addressOf(home, fromOutside = true) { tv.outside(it, true) })
+        tv.usual(home, true); there.clear(); assertEquals("198.51.100.9", tv.outside(home, true).single().hostAddress); there[home] = "192.168.1.1"
+        // but the WireGuard server of the same TV may be there, as when it's asked for in the usual way
+        assertEquals("192.168.1.1", tv.outside(home, false).single().hostAddress)
+        for (type in LinkType.entries) { assertEquals(type != LinkType.WireGuard && type != LinkType.AmneziaWG, strict(type, fromOutside = true), type.id); assertFalse(strict(type, fromOutside = false)) }
         n.usual(home); there.clear(); assertEquals("192.168.1.1", n.outside())
+        // what blocks a name may lead it to this device itself: that is no answer, and the next network is asked
+        there[home] = "198.51.100.9"; n.usual(home); there[home] = "127.0.0.1"; n.usual(home); assertEquals("198.51.100.9", n.outside()); there[home] = "::1"; assertEquals("198.51.100.9", n.outside())
+        val blocked: (String) -> Array<InetAddress> = { arrayOf(InetAddress.getByName("127.0.0.1")) }
+        assertEquals("198.51.100.7", Names(under = { listOf(blocked, { arrayOf(InetAddress.getByName("127.0.0.1"), InetAddress.getByName("198.51.100.7")) }) }).outside(home).single().hostAddress)
+        assertFailsWith<UnknownHostException> { Names(under = { listOf(blocked) }).outside(home) }
         // never found, or never one that can be used
         assertFailsWith<UnknownHostException> { Names(under = { emptyList() }).outside(home) }
         there[home] = "0.0.0.0"; assertNull(Names(under = { listOf { host -> names(*there.toList().toTypedArray())(host) } }).outside())

@@ -70,10 +70,11 @@ interface LinkEngine {
     /** What is on its way up in the place of such a one is given up, and its place stays [shut]. */
     suspend fun stopTrying() {}
     /**
-     * For a connection that was up before the system ended the app ([LinkOptions.hold]), and to come before all that can take its time or
-     * go wrong: it's [shut] from here on. Does nothing where there is something up. Throws [LinkFailed] when it can't; [up] tries it once more.
+     * For a connection of [type] that was up before the system ended the app ([LinkOptions.hold]), and to come before all that can take its
+     * time or go wrong: it's [shut] from here on, if the engine does that for this type. Does nothing where there is something up. Says whether
+     * it's [shut]. Throws [LinkFailed] when it can't; [up] tries it once more.
      */
-    suspend fun shutAgain(options: LinkOptions) {}
+    suspend fun shutAgain(type: LinkType, options: LinkOptions): Boolean = false
     /**
      * What [up] or [shutAgain] is at isn't wanted any more: it needn't come to its end, and nothing is put up or started from here on. Called on
      * the thread that they are called on, and waits for nothing. What they throw then says nothing.
@@ -371,8 +372,15 @@ open class LinkModel(
         reached = false
     }
 
-    /** The system started the app to be its VPN (Android's Always-on): up, as after the device's start, and again and again. */
-    fun systemAsks() { if (!on && chosen != null) { quiet(); want(chosen, pressed = false) } }
+    /**
+     * The system started the app to be its VPN (Android's Always-on): up, as after the device's start, and again and again. After
+     * that start ([started]), with one that isn't to connect then, it's a first connection.
+     */
+    fun systemAsks(started: Boolean) {
+        if (on || chosen == null) return
+        if (started && !atStart) reached = false
+        quiet(); want(chosen, pressed = false)
+    }
 
     /** On a network where it's to connect by itself: up, without asking anything, and again and again. */
     fun connectAway() { if (!on && chosen != null && engine.allowed()) { quiet(); want(chosen, pressed = false) } }
@@ -476,7 +484,7 @@ open class LinkModel(
         fun anew() = asked != n
         if (opens && engine.shut()) down()
         // (not with a clock that is still to be set: the time doesn't come in either then, and with an old one no server lets it in)
-        if (reached && still() && clockTold()) try { engine.shutAgain(options()) } catch (_: LinkFailed) {}
+        if (reached && type != null && still() && clockTold()) try { engine.shutAgain(type, options()) } catch (_: LinkFailed) {}
         val conf = conf(p)
         if (!still()) return
         if (conf == null) { gaveUp(p, if (type in has(p)) LinkNote.NotReadable else LinkNote.TypeGone); return }

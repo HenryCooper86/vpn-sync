@@ -67,7 +67,7 @@ class AndroidTunnel(
     override suspend fun up(profile: TypedProfile, options: LinkOptions): Unit = one.connect(profile, options, around)
 
     override fun shut(): Boolean = one.shut
-    override suspend fun shutAgain(options: LinkOptions): Unit = one.shutAgain(options, around)
+    override suspend fun shutAgain(type: LinkType, options: LinkOptions): Boolean = one.shutAgain(type, options, around)
     override fun callOff() = one.callOff()
     override suspend fun stopTrying() { withContext(Dispatchers.IO) { one.shut(null, around) } }
 
@@ -161,7 +161,7 @@ class AndroidTunnel(
         override val own: String get() = app.packageName
         override fun number(app: String): Int? = try { this@AndroidTunnel.app.packageManager.getApplicationInfo(app, 0).uid } catch (_: PackageManager.NameNotFoundException) { null }
         override val fromOutside get() = this@AndroidTunnel.fromOutside
-        override val names = Names(fromOutside, under = ::under)
+        override val names = Names(under = ::under)
         override fun awake() = SystemClock.uptimeMillis()
         override suspend fun networks(cuts: Boolean, changed: () -> Int) = tellOfNetworks(cuts, changed)
         override suspend fun sleeps(answered: () -> Long, reconnect: () -> Unit) =

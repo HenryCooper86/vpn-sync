@@ -192,26 +192,27 @@ internal fun ready(
 /**
  * Where names lead, for [ready]. What was found last is remembered while the app runs: with one that was connected and is over, the
  * network under the VPN may not find it, and the server is mostly where it was. Only what a server can be at is ([isServers]): a name
- * that is blocked leads to 0.0.0.0. [under] has for each network under the VPN how to ask on it, the best one first.
+ * that is blocked leads to 0.0.0.0, or to this device itself. What they are asked with is [addressOf]'s fromOutside for that profile. [under] has for
+ * each network under the VPN how to ask on it, the best one first.
  */
 internal class Names(
-    private val fromOutside: Boolean = false, private val ask: (String) -> Array<InetAddress> = InetAddress::getAllByName,
+    private val ask: (String) -> Array<InetAddress> = InetAddress::getAllByName,
     /** How long each of those gets: Android itself waits up to half a minute for a name server that says nothing, and can't be told to stop. */
     private val wait: Long = 5_000L, private val under: () -> List<(String) -> Array<InetAddress>>,
 ) {
     private val last = ConcurrentHashMap<String, Array<InetAddress>>()
-    private fun Array<InetAddress>.good() = any { isServers(it, fromOutside) }
-    private fun found(host: String, there: Array<InetAddress>) = there.also { if (it.good()) last[host] = it }
+    private fun Array<InetAddress>.good(fromOutside: Boolean) = filter { isServers(it, fromOutside) && !it.isLoopbackAddress }.toTypedArray()
+    private fun keep(host: String, good: Array<InetAddress>) { if (good.isNotEmpty()) last[host] = good }
 
     /** As every app asks. */
-    fun usual(host: String): Array<InetAddress> = found(host, ask(host))
+    fun usual(host: String, fromOutside: Boolean = false): Array<InetAddress> = ask(host).also { keep(host, it.good(fromOutside)) }
 
     /** While that would lead into a tun that nobody reads. */
-    fun outside(host: String): Array<InetAddress> {
+    fun outside(host: String, fromOutside: Boolean = false): Array<InetAddress> {
         // (asked as a name without a network, an address would lead nowhere)
         if (ShareLink.isAddress(host)) return arrayOf(InetAddress.getByName(host))
-        val there = under().asSequence().mapNotNull { network -> inTime { network(host).also { if (it.good()) last.putIfAbsent(host, it) } } }.firstOrNull { it.good() }
-        return if (there != null) found(host, there) else last[host] ?: throw UnknownHostException()
+        val there = under().asSequence().mapNotNull { network -> inTime { network(host).good(fromOutside).also { if (it.isNotEmpty()) last.putIfAbsent(host, it) } } }.firstOrNull { it.isNotEmpty() }
+        return there?.also { keep(host, it) } ?: last[host] ?: throw UnknownHostException()
     }
 
     /** What [asked] finds; null when that is nothing, or takes too long. (What comes later is there for the next time, when nothing better is.) */
@@ -231,6 +232,9 @@ internal fun <N> underVpn(all: List<Pair<N, (Int) -> Boolean>>): List<N> =
     all.filter { (_, has) -> has(NetworkCapabilities.NET_CAPABILITY_INTERNET) && has(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) }
         .sortedByDescending { (_, has) -> (if (has(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 0) + if (has(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) 1 else 0 }
         .map { it.first }
+
+/** Whether a name in a profile of [type] may not lead into the device's own network ([addressOf]), where the profiles come [fromOutside]. A WireGuard server may be at home. */
+internal fun strict(type: LinkType, fromOutside: Boolean): Boolean = fromOutside && type != LinkType.WireGuard && type != LinkType.AmneziaWG
 
 /** [conf] with the address in place of each server's name. */
 private fun withAddresses(conf: String, lookUp: (String) -> Array<InetAddress>): String = conf.lines().joinToString("\n") { line ->

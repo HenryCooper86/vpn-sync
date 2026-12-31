@@ -31,10 +31,10 @@ class AwayTest {
         assertEquals(AwayDo.Disconnect, decide(Net.Wifi("home"), other = true))
     }
 
-    private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs()) {
+    private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), keepsShut: Boolean = false) {
         init { Strings.language = Strings.Language.English }
         val now = { scope.testScheduler.currentTime + 1_800_000_000_000L }
-        val engine = FakeEngine(now); val typed = TypedEngine(engine)
+        val engine = FakeEngine(now).also { it.keepsShut = keepsShut }; val typed = TypedEngine(engine)
         val secrets = MemorySecrets().apply { set("this.Lab", profile(TOKYO)) }
         val t = run { prefs.setString("this.profiles", "[\"Lab/phone\"]"); ThisDevice(prefs, secrets, typed, scope.backgroundScope, now) }
         var other = false

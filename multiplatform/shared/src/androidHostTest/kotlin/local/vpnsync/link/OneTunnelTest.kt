@@ -55,7 +55,7 @@ class OneTunnelTest {
         private var lastApp = 10_000
         override fun number(app: String): Int? = if (app in apps) numbersOfApps.getOrPut(app) { ++lastApp } else null
         override val own = "me"
-        override val fromOutside = false
+        override var fromOutside = false
         val loaded = mutableListOf<Int>()
         /** Runs between the name and the tun. */
         var loading: () -> Unit = {}
@@ -107,7 +107,7 @@ class OneTunnelTest {
             override fun overAnyNetwork() {}
             override fun blocking() {}
             override fun establish(): OwnTun? {
-                if (!may) return null
+                if (!may || taken) return null
                 making()
                 val n = ++last
                 numbers += n; now = n
@@ -116,7 +116,12 @@ class OneTunnelTest {
             }
         }
 
-        override fun allowed() = may
+        /** How often Android was asked, which takes the VPN back from another app. */
+        var asks = 0
+        /** Another app is the VPN: this one gets no tun. */
+        var taken = false
+        fun take() { places.last().ends++; taken = true }
+        override fun allowed(): Boolean { asks++; taken = false; return may }
         override suspend fun come(): Place { log += "come"; return Service().also { places += it } }
         override suspend fun leave() { log += "leave" }
 
@@ -377,31 +382,50 @@ class OneTunnelTest {
         assertEquals(0, s.opened); assertEquals(Native.XRAY, s.loaded.last())
     }
 
-    @Test fun afterTheAppWasEndedEveryTypeIsShutBeforeAnythingElse() = runTest {
-        for (it in listOf(openVpn, wireGuard, link)) {
-            val s = System(); val t = OneTunnel(backgroundScope)
-            // the name isn't found, and that is what is said
-            assertEquals(LinkFailed.Why.NoName, t.fails(it, hold, s)); assertEquals(listOf("come", "tun 1", "name"), s.log, it.type.id); assertEquals(listOf("under $name"), s.asked)
-            assertTrue(t.shut); assertNotNull(s.now); assertEquals(LinkFailed.Why.NoName, t.stats()!!.over!!.why)
-            // nor is it opened by what can't be used, or by the next one
-            assertEquals(LinkFailed.Why.Other, t.fails(TypedProfile(it.type, "?"), hold, s)); assertTrue(t.shut); assertEquals(LinkFailed.Why.Other, t.stats()!!.over!!.why)
-            // nor by a library that can't be loaded, which is said too
-            s.leads[name] = "198.51.100.9"; assertEquals(LinkFailed.Why.NoName, t.fails(TypedProfile(it.type, it.text.replace(name, "gone.example.org")), hold, s))
-            s.loading = { throw UnsatisfiedLinkError() }; assertEquals(LinkFailed.Why.Other, t.fails(it, hold, s)); assertEquals(LinkFailed.Why.Other, t.stats()!!.over!!.why); s.loading = {}
-            t.connect(it, hold, s); assertEquals(0, s.opened); if (it == openVpn) s.openVpn.connect(); assertFalse(t.shut); assertNull(t.stats()!!.over)
-            t.down(); assertTrue(s.open.isEmpty())
-            // a first one that isn't found puts nothing up (WireGuard's library asks for that by itself)
-            if (it == wireGuard) continue
-            s.leads.clear(); s.log.clear(); assertEquals(LinkFailed.Why.NoName, t.fails(it, LinkOptions(), s)); assertEquals(listOf("name"), s.log); assertFalse(t.shut)
+    /** A TV, whose profiles come from someone else: only WireGuard's server may be on its own network, whichever way its name is asked for. */
+    @Test fun aServerAtHomeIsFoundWhereNothingGetsOutToo() = test { s, t ->
+        s.fromOutside = true; s.leads[name] = "192.168.1.5"; val awg = TypedProfile(LinkType.AmneziaWG, wireGuard.text.replace("[Peer]", STANDARD + "[Peer]"))
+        assertEquals(LinkFailed.Why.NoName, t.fails(openVpn, LinkOptions(), s))
+        for (it in listOf(wireGuard, awg)) { t.shutAgain(LinkType.OpenVPN, hold, s); t.connect(it, hold, s); assertEquals(0, s.opened); assertNotNull(s.goLibrary.running); t.down(); s.opened = 0 }
+        for (it in listOf(openVpn, link)) { t.shutAgain(LinkType.OpenVPN, hold, s); assertEquals(LinkFailed.Why.NoName, t.fails(it, hold, s)); assertTrue(t.shut) }
+    }
+
+    @Test fun afterTheAppWasEndedOpenVpnIsShutBeforeAnythingElse() = test { s, t ->
+        // the name isn't found, and that is what is said
+        assertEquals(LinkFailed.Why.NoName, t.fails(openVpn, hold, s)); assertEquals(listOf("come", "tun 1", "name"), s.log); assertEquals(listOf("under $name"), s.asked)
+        assertTrue(t.shut); assertNotNull(s.now); assertEquals(LinkFailed.Why.NoName, t.stats()!!.over!!.why)
+        // nor is it opened by what can't be used, or by the next one
+        assertEquals(LinkFailed.Why.Other, t.fails(TypedProfile(LinkType.OpenVPN, "?"), hold, s)); assertTrue(t.shut); assertEquals(LinkFailed.Why.Other, t.stats()!!.over!!.why)
+        // nor by a library that can't be loaded, which is said too
+        s.leads[name] = "198.51.100.9"; assertEquals(LinkFailed.Why.NoName, t.fails(openVpn.copy(text = openVpn.text.replace(name, "gone.example.org")), hold, s))
+        s.loading = { throw UnsatisfiedLinkError() }; assertEquals(LinkFailed.Why.Other, t.fails(openVpn, hold, s)); assertEquals(LinkFailed.Why.Other, t.stats()!!.over!!.why); s.loading = {}
+        t.connect(openVpn, hold, s); assertEquals(0, s.opened); s.openVpn.connect(); assertFalse(t.shut); assertNull(t.stats()!!.over)
+        t.down(); assertTrue(s.open.isEmpty())
+        // a first one that isn't found puts nothing up
+        s.leads.clear(); s.log.clear(); assertEquals(LinkFailed.Why.NoName, t.fails(openVpn, LinkOptions(), s)); assertEquals(listOf("name"), s.log); assertFalse(t.shut)
+    }
+
+    /** They come back as they always did: the name first, asked for as every app does, and Android only when it's found. */
+    @Test fun afterTheAppWasEndedTheOtherTypesBeginWithTheName() = runTest {
+        for (it in listOf(wireGuard, TypedProfile(LinkType.AmneziaWG, wireGuard.text.replace("[Peer]", STANDARD + "[Peer]")), link, TypedProfile(LinkType.Hysteria2, hysteriaLink(name)), TypedProfile(LinkType.Shadowsocks, shadowsocksLink(name)))) {
+            val s = System(); val t = OneTunnel(backgroundScope); val id = it.type.id
+            // (WireGuard's own library asks for its names, the usual way, and not where this sees it)
+            val asked = if (it.type == LinkType.WireGuard || it.type == LinkType.AmneziaWG) emptyList() else listOf("usual $name")
+            assertFalse(t.shutAgain(it.type, hold, s), id); assertTrue(s.log.isEmpty(), id)
+            repeat(2) { _ -> assertEquals(LinkFailed.Why.NoName, t.fails(it, hold, s), id) }
+            assertEquals(asked + asked, s.asked, id); assertEquals(asked.map { "name" } + asked.map { "name" }, s.log, id); assertEquals(0, s.asks, id); assertFalse(t.shut, id); assertNull(s.now, id)
+            // found: Android is asked, and there is its own tun
+            val there = it.copy(text = it.text.replace(name, "198.51.100.9")); s.log.clear()
+            t.connect(there, hold, s); assertEquals(1, s.asks, id); assertEquals(listOf("come", "tun 1", "go start"), s.log.filter { l -> l != "name" }.map { l -> l.substringBefore(" +") }, id); t.down()
         }
     }
 
     @Test fun itCanBeShutBeforeThereIsAProfile() = test { s, t ->
-        t.shutAgain(LinkOptions(except = setOf("org.a", "org.gone"), hold = true), s); assertTrue(t.shut); assertEquals(listOf("come", "tun 1 -org.a"), s.log)
-        t.shutAgain(LinkOptions(), s); assertEquals(2, s.log.size); t.down(); assertNull(s.now)
+        assertTrue(t.shutAgain(LinkType.OpenVPN, LinkOptions(except = setOf("org.a", "org.gone"), hold = true), s)); assertTrue(t.shut); assertEquals(listOf("come", "tun 1 -org.a"), s.log)
+        assertTrue(t.shutAgain(LinkType.OpenVPN, LinkOptions(), s)); assertEquals(2, s.log.size); t.down(); assertNull(s.now)
         // what is connected isn't touched
-        s.leads[name] = "198.51.100.9"; t.connect(link, LinkOptions(), s); val now = s.now; t.shutAgain(hold, s); assertEquals(now, s.now); assertFalse(t.shut); t.down()
-        s.may = false; assertEquals(LinkFailed.Why.NotAllowed, assertFailsWith<LinkFailed> { t.shutAgain(hold, s) }.why); assertFalse(t.shut)
+        s.leads[name] = "198.51.100.9"; t.connect(link, LinkOptions(), s); val now = s.now; assertFalse(t.shutAgain(LinkType.OpenVPN, hold, s)); assertEquals(now, s.now); assertFalse(t.shut); t.down()
+        s.may = false; assertEquals(LinkFailed.Why.NotAllowed, assertFailsWith<LinkFailed> { t.shutAgain(LinkType.OpenVPN, hold, s) }.why); assertFalse(t.shut)
     }
 
     /** With real threads: a name server that says nothing, and Disconnect. */
@@ -409,7 +433,7 @@ class OneTunnelTest {
         // (as a first one WireGuard's library looks the name up by itself, in the same place, where it can't be kept waiting here)
         for ((it, held) in listOf(openVpn to false, link to false, openVpn to true, wireGuard to true, link to true)) {
             val s = System(); val t = OneTunnel(CoroutineScope(SupervisorJob() + Dispatchers.IO)); s.leads[name] = "198.51.100.9"
-            if (held) t.shutAgain(hold, s)
+            if (held) t.shutAgain(LinkType.OpenVPN, hold, s)
             val inside = CountDownLatch(1); val lets = CountDownLatch(1); val back = CountDownLatch(1)
             s.asking = { inside.countDown(); lets.await(20, TimeUnit.SECONDS); back.countDown() }
             val up = async(Dispatchers.Default) { runCatching { t.connect(it, if (held) hold else LinkOptions(), s) }.exceptionOrNull() }
@@ -431,9 +455,9 @@ class OneTunnelTest {
             s.log.clear(); assertEquals(LinkFailed.Why.Dismissed, t.fails(it, LinkOptions(), s)); assertNull(s.now); assertTrue(s.open.isEmpty())
             assertFalse(s.log.any { l -> l.endsWith("start") }, "${s.log}"); assertEquals("leave", s.log.last())
         }
-        s.log.clear(); assertEquals(LinkFailed.Why.Dismissed, assertFailsWith<LinkFailed> { t.shutAgain(hold, s) }.why); assertFalse(t.shut); assertNull(s.now)
+        s.log.clear(); assertEquals(LinkFailed.Why.Dismissed, assertFailsWith<LinkFailed> { t.shutAgain(LinkType.OpenVPN, hold, s) }.why); assertFalse(t.shut); assertNull(s.now)
         // where nothing gets out it's another connection that is wanted, or [down] comes next: it's not this that opens it
-        s.making = {}; t.shutAgain(hold, s); s.opened = 0
+        s.making = {}; t.shutAgain(LinkType.OpenVPN, hold, s); s.opened = 0
         fun nothing(it: TypedProfile) { assertTrue(t.shut); assertEquals(0, s.opened); assertNull(s.goLibrary.running, it.type.id); assertNull(s.openVpn.calls, it.type.id) }
         s.asking = { t.callOff() }; for (it in listOf(openVpn, link)) { assertEquals(LinkFailed.Why.Dismissed, t.fails(it, hold, s)); nothing(it) }
         // nor does anything start when the name was there already
