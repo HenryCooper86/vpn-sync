@@ -534,6 +534,57 @@ func descriptors() int {
 	return n
 }
 
+// filesBack waits for at most that many files to be open, and says which are when there are more. What can still be
+// open when the tunnel is gone is the test's own: the world's end of each connection, until the server has hung up,
+// which is up to a second after the phone has. (Counting the goroutines doesn't wait for that when a few of the test
+// before were still there to be counted.)
+func filesBack(t *testing.T, before, most int) {
+	t.Helper()
+	n := descriptors()
+	if n > most {
+		t.Logf("%d files open when the goroutines were gone, %d before: %s", n, before, openFiles())
+	}
+	for end := time.Now().Add(5 * time.Second); n > most && time.Now().Before(end); {
+		n = descriptors()
+	}
+	if n > most {
+		t.Errorf("%d files before, %d after: %s", before, n, openFiles())
+	}
+}
+
+// openFiles says what each open file is: a socket's two ends, or what the system calls it where it says.
+func openFiles() string {
+	end := func(a unix.Sockaddr) string {
+		switch a := a.(type) {
+		case *unix.SockaddrInet4:
+			return netip.AddrPortFrom(netip.AddrFrom4(a.Addr), uint16(a.Port)).String()
+		case *unix.SockaddrInet6:
+			return netip.AddrPortFrom(netip.AddrFrom16(a.Addr), uint16(a.Port)).String()
+		case *unix.SockaddrUnix:
+			return "unix:" + a.Name
+		}
+		return fmt.Sprintf("%T", a)
+	}
+	var all []string
+	for fd := range 1024 {
+		if !open(fd) {
+			continue
+		}
+		what := "?"
+		if l, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", fd)); err == nil {
+			what = l
+		}
+		if a, err := unix.Getsockname(fd); err == nil {
+			what = "socket " + end(a)
+			if b, err := unix.Getpeername(fd); err == nil {
+				what += " to " + end(b)
+			}
+		}
+		all = append(all, fmt.Sprintf("%d %s", fd, what))
+	}
+	return strings.Join(all, ", ")
+}
+
 // ---- the tests
 
 // Each type against a real server: it's said that the server answered before the phone sent anything, TCP and UDP go
@@ -589,9 +640,7 @@ func TestXrayAgainstARealServer(t *testing.T) {
 				t.Errorf("%d goroutines before, %d after\n%s", goroutines, n, b[:runtime.Stack(b, true)])
 			}
 			t.Logf("gone %v after it was closed", time.Since(closed))
-			if n := descriptors(); n > files-1 { // (without the tun, which was among them)
-				t.Errorf("%d files before, %d after", files, n)
-			}
+			filesBack(t, files, files-1) // (without the tun, which was among them)
 			if n := asked.Load(); n < 3 {
 				t.Errorf("protect was asked %d times", n)
 			}
@@ -1098,9 +1147,7 @@ func TestXrayCloseIsFinal(t *testing.T) {
 				b := make([]byte, 1<<20)
 				t.Errorf("%d goroutines before, %d after\n%s", before, after, b[:runtime.Stack(b, true)])
 			}
-			if n := descriptors(); n > files+3 {
-				t.Errorf("%d files before, %d after", files, n)
-			}
+			filesBack(t, files, files+3)
 			// and a socket that comes too late gets no yes
 			if err := outside.control("tcp4", "", nil); err != ErrStopped {
 				t.Errorf("a late one: %v", err)

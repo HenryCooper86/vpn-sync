@@ -59,7 +59,8 @@ jobs:
   multiplatform:
     if: ${{ !inputs.wintunnel }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # (about 35 minutes when all goes well: 5 for the library's tests, with the race detector, and up to 30 for the apps')
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

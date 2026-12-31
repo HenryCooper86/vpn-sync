@@ -11,9 +11,32 @@ TOKEN = "A" * 43
 WG = "[Interface]\nAddress = 10.7.0.2/24\nDNS = 1.1.1.1\nPrivateKey = k3y=\n\n[Peer]\nPublicKey = s3rver=\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = 203.0.113.9:51820\n"
 
 
+def client():
+    """A browser's side, to a server with a certificate of its own making: TLS 1.2 or newer, as the server has it."""
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+    c.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+    return c
+
+
+class Scripts(html.parser.HTMLParser):
+    """The text of each script a page has, as a browser finds them (however the tag is written)."""
+    def __init__(self, page):
+        super().__init__(); self.found, self.inside = [], False
+        self.feed(page); self.close()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script": self.inside = True; self.found.append("")
+
+    def handle_endtag(self, tag):
+        if tag == "script": self.inside = False
+
+    def handle_data(self, data):
+        if self.inside: self.found[-1] += data
+
+
 def exchange(port, data, then=b""):
     """What the server answers to these bytes, whole."""
-    c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+    c = client()
     out = b""
     with c.wrap_socket(socket.create_connection(("127.0.0.1", port), 30)) as s:
         try:
@@ -66,8 +89,7 @@ class Serve(unittest.TestCase):
         cls.p.kill(); cls.p.wait(); cls.tmp.cleanup()
 
     def tls(self):
-        c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
-        return c.wrap_socket(socket.create_connection(("127.0.0.1", self.port), 30))
+        return client().wrap_socket(socket.create_connection(("127.0.0.1", self.port), 30))
 
     def get(self, path, agent="curl"):
         with self.tls() as s:
@@ -273,7 +295,7 @@ class Setup(unittest.TestCase):
             csp = dict(x.strip().split(" ", 1) for x in h["Content-Security-Policy"].split(";"))
             script = csp.pop("script-src")
             self.assertEqual(csp, {"default-src": "'none'", "img-src": "data:", "style-src": "'unsafe-inline'", "form-action": "'self'", "base-uri": "'none'", "frame-ancestors": "'none'"})
-            found = re.findall("<script>(.*?)</script>", body, re.S)
+            found = Scripts(body).found
             self.assertEqual(found, [subinvite.SCRIPT] if m == "POST" else [])
             self.assertEqual(script, "'sha256-%s'" % base64.b64encode(hashlib.sha256(subinvite.SCRIPT.encode()).digest()).decode())
 
