@@ -1101,9 +1101,8 @@ func TestXrayCloseIsFinal(t *testing.T) {
 // after the other for as long as the tunnel is up.
 func TestAStrangersSiteIsNotKeptOpen(t *testing.T) {
 	impatient(t, time.Minute, 200*time.Millisecond, 10*time.Millisecond)
-	was := lookAround
-	lookAround = 300 * time.Millisecond
-	t.Cleanup(func() { lookAround = was })
+	was := lookAround.Swap(int64(300 * time.Millisecond))
+	t.Cleanup(func() { lookAround.Store(was) })
 	at, seen := cover(t)
 	_, port, _ := net.SplitHostPort(at)
 	site, _ := strconv.Atoi(port)

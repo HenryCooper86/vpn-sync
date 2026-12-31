@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -97,8 +98,11 @@ func (s *sockets) control(_, _ string, c syscall.RawConn) error {
 	return nil
 }
 
-// lookAround is how long Xray may look at a stranger's page: see dialRaw.
-var lookAround = 20 * time.Second
+// lookAround is how long, in nanoseconds, Xray may look at a stranger's page: see dialRaw. A test makes it shorter, while
+// connections that earlier tests began may still be on their way: so it's read and written as one.
+var lookAround atomic.Int64
+
+func init() { lookAround.Store(int64(20 * time.Second)) }
 
 type openedKey struct{}
 
@@ -109,7 +113,7 @@ func dialRaw(ctx context.Context, to xnet.Destination, s *internet.MemoryStreamC
 	var opened xnet.Conn // (by Dial, before raw.Dial returns)
 	c, err := raw.Dial(context.WithValue(ctx, openedKey{}, &opened), to, s)
 	if err != nil && opened != nil {
-		time.AfterFunc(lookAround, func() { opened.Close() })
+		time.AfterFunc(time.Duration(lookAround.Load()), func() { opened.Close() })
 	}
 	return c, err
 }
