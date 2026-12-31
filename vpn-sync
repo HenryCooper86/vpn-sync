@@ -4103,9 +4103,11 @@ server_newkey() {
 	keep=$(mktemp "$KEYS_DIR/.key.XXXXXX"); STAGES+=("$keep")
 	cat "$S_KEY" > "$keep"
 	mv "$keep" "$previous"
-	mv "$tmp/key" "$dest"
+	# from here the line stays on the server whatever happens: taking it off after the next step would be done with
+	# the new key itself, and leave this computer with a key that opens nothing
 	NEWKEY_PENDING=""
-	rm -f "$dest.pub"                  # (ssh would take a .pub beside the key for the key's own)
+	mv "$tmp/key" "$dest"
+	rm -f "$dest.pub"                 # (ssh would take a .pub beside the key for the key's own)
 	if [ "$S_KEY" != "$dest" ]; then keep_server; W_KEY="$dest"; write_server "$name"; fi
 	mux_close "$shared" "$S_ALIAS"
 	info "made a new Ed25519 key for $name; it logs in, and this computer uses it from now on"
