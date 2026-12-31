@@ -299,6 +299,29 @@ class LinkTypesTest {
         assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.TakenOver, f.m.note); assertNull(f.m.detail)
     }
 
+    private fun Fx.openVpn(vararg more: Pair<LinkType, String>) { fake.keepsShut = true; m.fetched("Tokyo", "phone", LinkType.OpenVPN to ovpnProfile("remote $TOKYO 1194\n"), *more) }
+    private val broken = LinkFailed(LinkFailed.Why.Other, sentence = "Broken off.")
+
+    /** Connected, over, and the first look has seen it. */
+    private fun TestScope.over(f: Fx) { f.m.connect(); advanceTimeBy(2_100); f.fake.over = broken; advanceTimeBy(1_100); assertEquals("Broken off.", f.m.detail) }
+
+    @Test fun oneThatWasOverBeforeTheFirstLookWasUpAllTheSame() = test { f ->
+        f.openVpn(); f.fake.answers = false
+        f.m.connect(); runCurrent(); f.fake.over = broken; advanceTimeBy(1_100)          // (connected and broken off between two looks)
+        assertEquals("Broken off.", f.m.detail); assertEquals("true", f.prefs.values["x.reached"])
+        f.m.tryAgain(); runCurrent(); assertTrue(f.fake.options!!.hold)
+        // the app is ended right then
+        val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.m.connectAgain(started = false); runCurrent(); assertTrue(g.fake.options!!.hold)
+    }
+
+    @Test fun whatWasSaidOfTheOneBeforeIsGoneOnceItIsPutUpAgain() = test { f ->
+        f.openVpn(); over(f)
+        f.m.optionsChanged(); runCurrent(); assertNull(f.m.note); assertNull(f.m.detail)
+        advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note); assertNull(f.m.detail)
+        f.fake.over = broken; advanceTimeBy(1_100); assertEquals("Broken off.", f.m.detail)
+        f.m.away { assertNull(f.m.note); assertNull(f.m.detail) }; advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note); assertNull(f.m.detail)
+    }
+
     @Test fun anEngineThatKeepsNothingShutIsNotToldOfIt() = test { f ->
         f.all(); f.m.connect(); advanceTimeBy(1_100); f.m.optionsChanged(); runCurrent()
         assertEquals(LinkOptions(), f.fake.options); assertFalse("x.reached" in f.prefs.values)          // (a Linux computer compares them)

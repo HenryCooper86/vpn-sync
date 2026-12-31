@@ -385,11 +385,15 @@ open class LinkModel(
 
     /** Has the worker look at what's wanted. */
     private fun begin() {
+        overSaid()
         link = if (wanted == null) LinkState.Off else LinkState.Connecting
         since = null; stats = null; speed = null
         asked++
         work.trySend(Unit)
     }
+
+    /** What was said of a connection that was over isn't so any more. */
+    private fun overSaid() { if (stats?.over != null) quiet() }
 
     /** Waits until the tunnel is as it was wanted when this was called: up (answered or not), or down. */
     suspend fun settled() { val n = asked; brought.first { it >= n } }
@@ -435,6 +439,7 @@ open class LinkModel(
             return
         }
         // (what was watched until now may have had one more look since [begin])
+        overSaid()
         link = LinkState.Connecting; since = null; stats = null; speed = null
         // (another type chosen from here on has the worker asked again: what is under way is then left where it is)
         val type = use(p)
@@ -564,6 +569,8 @@ open class LinkModel(
             if (over != null) {
                 // (watched all the same: another VPN app can still take its place)
                 link = LinkState.NoAnswer; note = over.note; detail = over.sentence; since = null; speed = null
+                // (it may have been connected for less than a look. One that wasn't is never said to be over)
+                reached = true
                 delay(LOOK_MS); continue
             }
             // (an answer from before this tunnel isn't one; a second's room: the library rounds)
