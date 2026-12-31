@@ -941,11 +941,17 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
     - When the connection ends for good, the app says why: the server's certificate isn't the profile's, the server no
       longer takes this phone's profile, the server's OpenVPN is set up in a way VPN Sync can't use, or the server
       ended the connection. If the phone was connected before, still nothing gets out: the card says **No Answer** with the
-      reason, and the phone has no internet until it's connected again (**Connect**, or **Get Its Profile Again**) or you
-      press **Disconnect**. If it never got as far as connected, the VPN is off.
-    - When the phone goes over from UDP to TCP while connected, Android puts one tunnel in the place of another, and for a
-      few thousandths of a second something can get out. **Connect** on a connection that ended for good takes about a
-      tenth of a second. **Block the internet without the VPN** (below) closes these too.
+      reason, and the phone has no internet until it's connected again or you press **Disconnect**. If it never got as far
+      as connected, the VPN is off.
+    - From there **Connect**, another server or another type opens nothing on the way, also when it doesn't work: the card
+      then says what went wrong this time, such as that the server's name wasn't found. **Get Its Profile Again** can only
+      fetch the new profile outside the VPN. The app says so and asks first; then everything on the phone uses the internet
+      outside the VPN until it's connected again, about a second with a server that answers quickly.
+    - When the phone goes over from UDP to TCP while connected, or is connected again after a connection ended for good,
+      Android puts one tunnel in the place of another, and for a few thousandths of a second something can get out. With
+      another choice of apps it's about a tenth of a second. If Android ends the app itself, everything is outside until
+      Android has started it again, 1 to 2 seconds when tried; from then on nothing gets out again. **Block the internet
+      without the VPN** (below) closes all of these.
     - Only a profile as VPN Sync's server writes it is taken: the server's addresses and ports, a few fixed settings,
       and the certificates and keys. One with anything else in it, such as a line added by hand, a script, a proxy or
       a route, can't be used, and neither can one that another server wrote differently. Use OpenVPN Connect for those.

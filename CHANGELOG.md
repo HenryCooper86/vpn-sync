@@ -30,9 +30,11 @@
   starts work as with the other types. When a connection ends for good the app says why: the server's certificate isn't
   the profile's, the server no longer takes this device's profile, the server's OpenVPN is set up in a way VPN Sync
   can't use, or the server ended the connection. If it was connected before, still nothing gets out: the app says
-  **No Answer** with the reason, and there is no internet until you connect again or press **Disconnect**. As the phone
-  goes over from UDP to TCP while connected, something can get out for a few milliseconds, and for about a tenth of a
-  second when you press **Connect** again; Android's own block closes that too. An app from the choice of apps that is
+  **No Answer** with the reason, and there is no internet until it's connected again or you press **Disconnect**.
+  Pressing **Connect** there opens nothing on the way, also when the server's name isn't found. **Get Its Profile Again**
+  has to turn the VPN off to fetch the profile, and says so before it does. As the phone goes over from UDP to TCP while
+  connected, or is connected again after that, something can get out for a few milliseconds, about a tenth of a second
+  when the choice of apps is another one; Android's own block closes that too. An app from the choice of apps that is
   uninstalled meanwhile ends no connection. Only a profile as VPN Sync's server writes it is taken. One with other
   lines, added by hand or written by another server, can't be used.
 - **The apps read the server's links strictly**: only what a VPN Sync server writes is taken. A Hysteria2 link has to

@@ -122,9 +122,31 @@ one is made while the holding one is still there. When the server gives another 
 Android puts the new tun in the place of the old one, and for a few milliseconds packets can go outside: 1 to 8 of
 one a millisecond when tried, which only Android's own block prevents. The app keeps a second number (`dup`) of every
 tun that it hands to openvpn3. So when a connection that was up ends for good and openvpn3 closes its own, the tun stays, nobody
-reads from it and nothing gets out, until Disconnect or the next Connect. `LinkStats.over` says that to the model, which shows
+reads from it and nothing gets out, until Disconnect or until another tunnel is in its place. `LinkStats.over` says that to the model, which shows
 **No Answer** with the reason; the setting `this.reached` (`tv.reached`) keeps it so when Android ends the app and
-starts it again. A first connection that fails for good is just over. When openvpn3 can't be stopped because a call to Android is stuck,
+starts it again. A first connection that fails for good is just over.
+
+Nothing the app does from there opens it (`LinkEngine.shut`, `OneTunnel.shut`), whichever server, type or choice of apps comes next. The
+library is stopped and the tun stays. After Android ended the app, an empty one is put up before anything else. The server's
+name can't be asked for through a tun that leads nowhere, so it's asked for on the networks under the VPN
+(`Network.getAllByName`). Android lets the app that is the VPN do that for itself, and no other app's packets get out with it. When that finds
+nothing, the addresses that the name led to last are used, for as long as the app runs (`Names` in `TunSpec.kt`). openvpn3
+then begins with the tun that is there, if it takes all the apps that are to use the VPN, so Android changes over
+once, to the server's own tun. Every failure on the way leaves the tun where it is. What got out in the trial on the
+emulator, with a packet each millisecond:
+
+| | Packets |
+|---|---|
+| Held, and Connect that fails: another certificate, no such name, name server gone | 0 |
+| Connect that works, to OpenVPN or WireGuard | 4 to 10, as Android changes over |
+| The same with fewer apps in the VPN than before | 89; 0 when it fails |
+| With more apps in the VPN than before | 80, also when it fails: they are taken in at once |
+| The app's process killed, until Android has started it again | 1,658 |
+| Get Its Profile Again, which says so first, with a server that answers in half a second | 1,028 |
+
+With other apps Android can't change its VPN over in one step, so it takes about a tenth of a second there. Only its own block closes these gaps.
+
+When openvpn3 can't be stopped because a call to Android is stuck,
 nothing of any type is put up until it has let go, since the tun of that call would take its place (`OneTunnel.kt`). openvpn3 never gives up by itself, so
 the app keeps the time (`OpenVpnLink.kt`): 15 seconds for the first answer, 27 or 39 when the profile has two or three
 addresses, and as long again when a connection that was up is being made anew. Then it says **No Answer**, and the

@@ -78,7 +78,22 @@ flowchart LR
 
 ### Android 上一个 VPN 服务里的两个库
 
-Android 手机和电视应用只有一个 `VpnService`，即 `TunnelService`，背后有两个原生库：Go 写的那个（[androidtunnel/](../androidtunnel/README.md)）负责 OpenVPN 以外的所有方式，C++ 写的那个（[androidopenvpn/](../androidopenvpn/README.md)）负责 OpenVPN。C++ 库不带自己的运行时，所以两个库可以在同一个进程里。`AndroidTunnel.kt` 同一时间最多保有一条隧道，建立和拆除都在同一把锁下进行，所以一个库里还有隧道时，另一个库不会拿到新的。任何连接开始之前，tun 就已经建好。Go 库的几种方式用的就是最终的 tun。OpenVPN 的 tun 应该是什么样要由服务器说了算，所以先建一个占位的 tun：它接走全部 IPv4，但没有人读它（`TunSpec.meanwhile`；它完全不含 IPv6，所以 Android 会直接拒绝 IPv6；带 IPv6 的服务器随后会给出自己的）。真正的 tun 在占位的还在时建好。之后服务器给出另一个地址时（例如改走 TCP 端口），Android 会用新的 tun 替换旧的，在几毫秒里可能有数据包漏到外面：每毫秒发一个包的测试中漏出 1 到 8 个，只有 Android 自带的阻止功能能挡住。应用对交给 openvpn3 的每个 tun 都另留一个编号（`dup`）。所以已经连上的连接彻底结束、openvpn3 关闭自己的编号时，tun 仍然在，没有人读它，也没有流量漏出去，直到断开或再次连接。`LinkStats.over` 把这一点告诉模型，模型显示**没有应答**和原因；设置 `this.reached`（`tv.reached`）让这种状态在 Android 结束应用并重新启动它之后仍然保持。第一次连接就彻底失败时，连接直接结束。如果因为对 Android 的某个调用卡住而无法停止 openvpn3，在它放手之前，任何方式的隧道都不会建立，因为那个调用建出的 tun 会取代新的（`OneTunnel.kt`）。openvpn3 自己从不放弃，所以由应用计时（`OpenVpnLink.kt`）：第一次应答等 15 秒，配置里有两个或三个地址时等 27 或 39 秒；已经连上的连接重新建立时，也等这么久。之后应用显示**没有应答**，库继续尝试，直到断开。
+Android 手机和电视应用只有一个 `VpnService`，即 `TunnelService`，背后有两个原生库：Go 写的那个（[androidtunnel/](../androidtunnel/README.md)）负责 OpenVPN 以外的所有方式，C++ 写的那个（[androidopenvpn/](../androidopenvpn/README.md)）负责 OpenVPN。C++ 库不带自己的运行时，所以两个库可以在同一个进程里。`AndroidTunnel.kt` 同一时间最多保有一条隧道，建立和拆除都在同一把锁下进行，所以一个库里还有隧道时，另一个库不会拿到新的。任何连接开始之前，tun 就已经建好。Go 库的几种方式用的就是最终的 tun。OpenVPN 的 tun 应该是什么样要由服务器说了算，所以先建一个占位的 tun：它接走全部 IPv4，但没有人读它（`TunSpec.meanwhile`；它完全不含 IPv6，所以 Android 会直接拒绝 IPv6；带 IPv6 的服务器随后会给出自己的）。真正的 tun 在占位的还在时建好。之后服务器给出另一个地址时（例如改走 TCP 端口），Android 会用新的 tun 替换旧的，在几毫秒里可能有数据包漏到外面：每毫秒发一个包的测试中漏出 1 到 8 个，只有 Android 自带的阻止功能能挡住。应用对交给 openvpn3 的每个 tun 都另留一个编号（`dup`）。所以已经连上的连接彻底结束、openvpn3 关闭自己的编号时，tun 仍然在，没有人读它，也没有流量漏出去，直到断开，或有另一条隧道接替它。`LinkStats.over` 把这一点告诉模型，模型显示**没有应答**和原因；设置 `this.reached`（`tv.reached`）让这种状态在 Android 结束应用并重新启动它之后仍然保持。第一次连接就彻底失败时，连接直接结束。
+
+从这种状态出发，无论接下来是哪台服务器、哪种方式、选了哪些应用，应用自己做的任何事都不会放开它（`LinkEngine.shut`、`OneTunnel.shut`）。库停下，tun 留着；Android 结束过应用的，先建一个空的 tun，再做别的。服务器的域名没法通过一个不通向任何地方的 tun 去查，所以改在 VPN 下面的网络上查（`Network.getAllByName`）。Android 允许作为 VPN 的应用自己这样做，其他应用的数据包不会因此出去。查不到时，用这个域名上次解析到的地址，在应用运行期间有效（`TunSpec.kt` 里的 `Names`）。如果现有的 tun 已经接走所有应当使用 VPN 的应用，openvpn3 就从它开始，这样 Android 只替换一次，换成服务器自己的 tun。中途出任何错，tun 都留在原处。在模拟器上每毫秒发一个包时，漏出去的有：
+
+| | 数据包 |
+|---|---|
+| 保持这种状态，以及没有成功的**连接**：证书不对、域名不存在、域名服务器停了 | 0 |
+| 成功的**连接**，用 OpenVPN 或 WireGuard | 4 到 10 个，Android 替换时 |
+| 同上，但使用 VPN 的应用比之前少 | 89 个；没有成功时为 0 |
+| 使用 VPN 的应用比之前多 | 80 个，没有成功时也一样：这些应用立即被接入 |
+| 应用的进程被结束，到 Android 重新启动它为止 | 1,658 个 |
+| **重新获取配置**（会先说明），服务器在半秒内回应 | 1,028 个 |
+
+应用不同时，Android 无法一步完成替换，所以需要约十分之一秒。只有 Android 自带的阻止功能能堵上这些空隙。
+
+如果因为对 Android 的某个调用卡住而无法停止 openvpn3，在它放手之前，任何方式的隧道都不会建立，因为那个调用建出的 tun 会取代新的（`OneTunnel.kt`）。openvpn3 自己从不放弃，所以由应用计时（`OpenVpnLink.kt`）：第一次应答等 15 秒，配置里有两个或三个地址时等 27 或 39 秒；已经连上的连接重新建立时，也等这么久。之后应用显示**没有应答**，库继续尝试，直到断开。
 
 ### Linux 电脑上以 root 运行的部分
 
