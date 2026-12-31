@@ -486,6 +486,20 @@ class OneTunnelTest {
         s.asking = {}; s.loading = { t.callOff() }; for (it in listOf(openVpn, link)) { assertEquals(LinkFailed.Why.Dismissed, t.fails(it, hold, s)); nothing(it) }
     }
 
+    /** The one that lets nothing out is replaced, Android takes its time, and nobody wants the rest any more. */
+    @Test fun calledOffWhileAndroidMakesTheTunInItsPlaceNothingStarts() = test { s, t ->
+        s.leads[name] = "198.51.100.9"
+        for ((it, options) in listOf(link to hold, wireGuard to hold, openVpn to LinkOptions(hold = true))) {
+            // (OpenVPN needs another tun only when an app is to use the VPN that didn't)
+            t.shutAgain(LinkType.OpenVPN, if (it == openVpn) hold.copy(except = setOf("org.a")) else hold, s); val before = s.now; s.opened = 0; s.log.clear()
+            s.making = { t.callOff() }; assertEquals(LinkFailed.Why.Dismissed, t.fails(it, options, s)); s.making = {}
+            assertTrue(t.shut, it.type.id); assertTrue(s.now != before && s.now != null, it.type.id); assertEquals(setOf(s.now), s.open); assertEquals(0, s.opened)
+            assertNull(s.goLibrary.running); assertNull(s.openVpn.calls); assertFalse(s.log.any { l -> l.endsWith("start") }, "${s.log}")
+            // another server chosen in that moment: nothing gets out on the way to that either
+            t.connect(link, hold, s); assertEquals(0, s.opened, it.type.id); assertNotNull(s.goLibrary.running); t.down()
+        }
+    }
+
     @Test fun whatGoesWrongFromThereOpensNothing() = test { s, t ->
         suspend fun fails(next: Ready, why: LinkFailed.Why? = null) {
             val e = runCatching { t.up(next, s, false) }.exceptionOrNull()!!

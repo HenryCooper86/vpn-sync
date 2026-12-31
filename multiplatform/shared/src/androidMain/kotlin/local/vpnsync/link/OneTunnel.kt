@@ -264,7 +264,7 @@ internal class OneTunnel(private val io: CoroutineScope) {
             if (code == OpenVpnNative.NOT_YET) { around.say("the last one is still stuck"); throw LinkFailed(LinkFailed.Why.Other) }
             stuck = null
         }
-        if (before != null) instead(before, ready)
+        if (before != null) instead(before, ready, still)
         else try { bringUp(ready, around, hold, still) } catch (e: Exception) { around.leave(); throw e }
     }
 
@@ -284,7 +284,7 @@ internal class OneTunnel(private val io: CoroutineScope) {
      * then until the server's own, so there isn't even the moment that it takes to change over (a few milliseconds, and about 100
      * when the apps are others). An app that is to be let out from now on is so once it's connected.
      */
-    private fun instead(before: Up, ready: Ready) {
+    private fun instead(before: Up, ready: Ready, still: () -> Boolean) {
         val around = before.around; val place = before.place
         val same = ready.kind == Ready.OPENVPN && before.core.takes?.covers(ready.tun) == true
         val takes = if (same) before.core.takes!! else Takes(ready.tun, around::number)
@@ -292,6 +292,8 @@ internal class OneTunnel(private val io: CoroutineScope) {
         // (the one before is nothing any more, once there is another)
         before.core.give()?.close()
         running = Up(Empty(tun, takes), around, place, before.at, null, closed = true)
+        // (Android can take its time for that tun. It's the only one there is, so it stays also when nobody wants the rest any more)
+        if (!still()) throw calledOff()
         val core = if (ready.kind == Ready.OPENVPN) openVpn(ready, around, place, tun, takes, hold = true)
             // (that library closes what it's given when it doesn't start)
             else goCore(ready, around, place, tun.again()).also { tun.close() }
