@@ -6,8 +6,8 @@
   **AmneziaWG**, which is WireGuard in disguise for networks that block it, with the standard or the stronger disguise;
   **Reality**, which looks like a visit to an ordinary website; **Hysteria2**, for poor connections; or
   **Shadowsocks**. The server needs to have the type: AmneziaWG, Hysteria2 and Shadowsocks are add-ons. On the phone
-  it's **Connect with** in **This Phone**, for each server; **Look for Other Types** is for a phone that has only
-  WireGuard so far, and for a chosen type that has come back. If the chosen type is gone from the server, the app says
+  it's **Connect with** in **This Phone**, for each server; **Look for Other Types** finds a type the server got
+  since, and a chosen type that has come back. If the chosen type is gone from the server, the app says
   so and doesn't switch to WireGuard by itself. Turning on the stronger disguise for this phone leaves it connected
   until its new profile is there. With any type but WireGuard the phone goes straight to the server, not through
   another one first. The Linux and Windows apps still connect with WireGuard only, and the Mac and iPhone are as they

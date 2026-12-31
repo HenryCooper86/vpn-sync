@@ -904,12 +904,10 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
   | **Hysteria2** | Fast on poor connections. Uses UDP, which some networks slow down. | The [Hysteria2 add-on](#add-ons) |
   | **Shadowsocks** | Simple and light. Encrypted, but not disguised. | The [Shadowsocks add-on](#add-ons) |
 
-  - Only WireGuard on the phone so far, and the server has more? The app looks when you open **This Phone**, and
-    **Look for Other Types** looks again. That row is also there when the type you chose is gone, to find it once it is
-    back.
-  - Added an add-on when the phone already had two or more types for that server? The app doesn't look for it by
-    itself, and has no row for that. **Stop Using the VPN on This Phone…** and set it up again. That removes the
-    profiles of every server and turns off connecting by itself.
+  - The server has a type the phone doesn't show yet, because you added an add-on since, or the phone was set up by
+    an older version of the app? The app looks once each time it is started, when you open **This Phone**, and
+    **Look for Other Types** under **Connect with** looks again. Nothing is disconnected for it. That row is also how
+    a chosen type that was gone is found once it is back.
   - If the server no longer has the type you chose, the app doesn't switch to WireGuard by itself: on a network that
     blocks WireGuard, plain WireGuard could give you away. It says so, and **Choose Type…** picks another.
   - Change or renew the disguise in this app, and the phone gets its new AmneziaWG profile. Turning on the stronger

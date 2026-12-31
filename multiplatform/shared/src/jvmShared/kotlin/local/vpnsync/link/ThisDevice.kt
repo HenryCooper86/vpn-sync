@@ -92,17 +92,14 @@ class ThisDevice(
     }
 
     /**
-     * For a set-up from before there were types, or one that had only WireGuard: what else this device has on [server] is
-     * fetched and added. Nothing goes down, and the profile in use isn't written again. Once while the app runs, unless
-     * the person asks [again]. With the chosen type gone, asking [again] looks for what isn't here, that one among it.
-     * Throws what to show.
+     * What else this device has on [server] that isn't here yet is fetched and added: for a set-up from before there
+     * were types, one made by an app that knew fewer of them, and a server that got another since. Nothing goes down, and
+     * the profiles that are here aren't written again. Once while the app runs, unless the person asks [again]. With the
+     * chosen type gone, that one is among what is looked for. Throws what to show.
      */
     suspend fun lookForTypes(store: Store, server: String, again: Boolean = false) = taking.withLock {
         val e = entry(server) ?: return@withLock
-        // (anything but WireGuard alone says they have been looked for)
-        val gone = use(e) !in has(e)
-        if (!(again && gone) && (has(e) != setOf(LinkType.WireGuard) || use(e) != LinkType.WireGuard)) return@withLock
-        val others = if (gone) tunnel.types - has(e) else tunnel.types - LinkType.WireGuard
+        val others = tunnel.types - has(e)
         if (others.isEmpty() || !again && e in looked) return@withLock
         bring(store, e, again = true, only = others)
         looked += e
