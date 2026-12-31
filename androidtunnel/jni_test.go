@@ -45,6 +45,23 @@ func TestFromJava(t *testing.T) {
 	src, _ := filepath.Glob("testdata/java/local/vpnsync/link/*.java")
 	run(nil, filepath.Join(home, "bin", "javac"), append([]string{"-d", tmp}, src...)...)
 
+	trial := func(tuns int, class string, args ...string) ([]byte, error) {
+		java := exec.Command(filepath.Join(home, "bin", "java"), append([]string{"-Xcheck:jni", "-cp", tmp, "local.vpnsync.link." + class}, args...)...)
+		for i := range tuns {
+			java.ExtraFiles = append(java.ExtraFiles, os.NewFile(uintptr(aTun(t)), "tun"))
+			java.Args = append(java.Args, fmt.Sprint(3+i))
+		}
+		for _, f := range java.ExtraFiles {
+			unix.CloseOnExec(int(f.Fd()))
+		}
+		defer func() {
+			for _, f := range java.ExtraFiles {
+				f.Close()
+			}
+		}()
+		return java.CombinedOutput()
+	}
+
 	for _, kind := range []core.Kind{core.WireGuard, core.AmneziaWG} {
 		// the server has the key 1, the phone the key 2
 		public := func(n int) string {
@@ -92,23 +109,29 @@ func TestFromJava(t *testing.T) {
 		if err := os.WriteFile(file, []byte(one(2, 1, phonePort, port)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		args := []string{"-Xcheck:jni", "-cp", tmp, "local.vpnsync.link.Trial", lib, file, fmt.Sprint(kind)}
-		java := exec.Command(filepath.Join(home, "bin", "java"), args...)
-		for i := range 40 {
-			java.ExtraFiles = append(java.ExtraFiles, os.NewFile(uintptr(aTun(t)), "tun"))
-			java.Args = append(java.Args, fmt.Sprint(3+i))
-		}
-		for _, f := range java.ExtraFiles {
-			unix.CloseOnExec(int(f.Fd()))
-		}
-		out, err := java.CombinedOutput()
-		for _, f := range java.ExtraFiles {
-			f.Close()
-		}
+		out, err := trial(40, "Trial", lib, file, fmt.Sprint(kind))
 		server.Close()
 		if err != nil || !strings.Contains(string(out), "ALL WELL") || strings.Contains(string(out), "WARNING in native method") {
 			t.Errorf("kind %d: %v\n%s", kind, err, out)
 		}
 		t.Logf("kind %d: %s", kind, out)
 	}
+
+	// Xray, with a server that takes connections and says nothing
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	file := filepath.Join(tmp, "xray")
+	if err := os.WriteFile(file, fmt.Appendf(nil, `{"inbounds":[{"tag":"tun","protocol":"tun","settings":{"name":"tun0","mtu":1500}}],
+ "outbounds":[{"protocol":"shadowsocks","settings":{"address":"127.0.0.1","port":%d,"method":"2022-blake3-aes-128-gcm",
+  "password":"AAAAAAAAAAAAAAAAAAAAAA==:AQEBAQEBAQEBAQEBAQEBAQ=="}}]}`, l.Addr().(*net.TCPAddr).Port), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := trial(14, "XrayTrial", lib, file)
+	if err != nil || !strings.Contains(string(out), "ALL WELL") || strings.Contains(string(out), "WARNING in native method") {
+		t.Errorf("Xray: %v\n%s", err, out)
+	}
+	t.Logf("Xray: %s", out)
 }
