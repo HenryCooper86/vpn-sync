@@ -1,0 +1,5 @@
+# what build.sh makes: the library, and its copies of a few files of Go's
+out/
+build/
+# (made-up profiles for the tests)
+!testdata/amneziawg/*.conf

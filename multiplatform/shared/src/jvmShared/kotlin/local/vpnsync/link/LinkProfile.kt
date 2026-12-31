@@ -2,18 +2,30 @@ package local.vpnsync.link
 
 /** A profile as WireGuard's Android library takes it, with what a person chose about the tunnel in it. */
 object LinkProfile {
+    /** Which apps use the VPN, as Android is to be told: only those, or all but those. One of the two is empty; both: all. */
+    data class Apps(val only: List<String>, val except: List<String>)
+
     /**
-     * [conf] with the apps of [options]. An app that isn't there any more ([installed]) is left out: Android refuses the whole
-     * tunnel for it. When none of the chosen ones is left, or none was chosen, every app uses the VPN. Without a choice it's
-     * [conf] as it is. VPN Sync itself ([own]) always uses the VPN: it reaches the servers and checks the protection through it.
+     * The apps of [options], for whichever core; null without a choice. An app that isn't there any more ([installed]) is left
+     * out: Android refuses the whole tunnel for it. When none of the chosen ones is left, every app uses the VPN. VPN Sync
+     * itself ([own]) always uses the VPN: it reaches the servers and checks the protection through it.
      */
-    fun withApps(conf: String, options: LinkOptions, own: String? = null, installed: (String) -> Boolean): String {
-        // (the library takes one or the other)
-        val (key, chosen) = if (options.only.isNotEmpty()) INCLUDED to options.only else EXCLUDED to options.except
-        if (chosen.isEmpty()) return conf
+    fun chosenApps(options: LinkOptions, own: String? = null, installed: (String) -> Boolean): Apps? {
+        // (Android takes one or the other)
+        val only = options.only.isNotEmpty()
+        val chosen = if (only) options.only else options.except
+        if (chosen.isEmpty()) return null
         var apps = chosen.filter { it != own && NAME.matches(it) && installed(it) }
-        if (apps.isNotEmpty() && key == INCLUDED && own != null) apps = apps + own
+        if (apps.isNotEmpty() && only && own != null) apps = apps + own
         apps = apps.sorted()
+        return if (only) Apps(apps, emptyList()) else Apps(emptyList(), apps)
+    }
+
+    /** [conf] with [chosenApps] in place of its own; without a choice it's [conf] as it is. */
+    fun withApps(conf: String, options: LinkOptions, own: String? = null, installed: (String) -> Boolean): String {
+        val chosen = chosenApps(options, own, installed) ?: return conf
+        val key = if (chosen.only.isNotEmpty()) INCLUDED else EXCLUDED
+        val apps = chosen.only + chosen.except
         val out = mutableListOf<String>()
         for (l in conf.lines()) {
             val name = l.substringBefore('#').substringBefore('=').trim()

@@ -12,6 +12,7 @@ import local.vpnsync.model.StoreError
 import local.vpnsync.model.check
 import local.vpnsync.platform.Secrets
 import local.vpnsync.store.FakeConnection
+import local.vpnsync.store.ServerCare
 import local.vpnsync.store.Store
 import local.vpnsync.store.StoreTest
 import local.vpnsync.store.exported
@@ -35,6 +36,13 @@ class ThisDeviceTest : StoreTest() {
         /** Each device's keys, by how often they were made. */
         val devices = mutableMapOf("pixel" to 1, "tv" to 1)
         fun profile(d: String, endpoint: String = host): String = profile(endpoint, mark = "$d@$host #${devices[d]}")
+        /** Which of them have AmneziaWG too, and which have no WireGuard. */
+        val amnezia = mutableSetOf<String>(); val noWireGuard = mutableSetOf<String>()
+        /** How often AmneziaWG's disguise was made: a profile of one from before gets nothing through. */
+        var disguise = 1
+        /** A disguise whose profile still gets through: one that was only given the stronger one keeps its place on the other. */
+        var before: Int? = null
+        fun amneziaProfile(d: String): String = profile(host, mark = "$d@$host #${devices[d]} ~d$disguise;").replace("[Interface]\n", "[Interface]\nJc = 4\nJmin = 40\nJmax = 70\n")
     }
     private val tokyo = Server(TOKYO); private val paris = Server(PARIS)
     /** Two servers in a row: pixel comes in through Tokyo and out of Paris. */
@@ -50,8 +58,11 @@ class ThisDeviceTest : StoreTest() {
     private val slow = 20_000L
 
     private fun works(conf: String?): Boolean = conf == null && !walled || conf != null && listOf(tokyo, paris).any { s ->
-        s.devices.any { (d, n) -> "$d@${s.host} #$n" in conf } && (!relayed || s !== paris || "pixel" in tokyo.devices)
+        s.devices.any { (d, n) -> "$d@${s.host} #$n" in conf } && ("~d" !in conf || "~d${s.disguise};" in conf || "~d${s.before};" in conf) && (!relayed || s !== paris || "pixel" in tokyo.devices)
     }
+
+    /** Several files in one, as the server sends a device that has more than one type. */
+    private fun tars(files: List<Pair<String, String>>) = files.joinToString("") { (n, t) -> tar(n, t).dropLast(1024) } + "\u0000".repeat(1024)
 
     private fun tar(name: String, text: String): String {
         val h = CharArray(512) { '\u0000' }
@@ -73,7 +84,18 @@ class ThisDeviceTest : StoreTest() {
             when (words[0]) {
                 "vpn-export-profiles" -> if (words[1] == "--list") ok(s.devices.keys.joinToString("") { "DEVICE\t$it\t1\t1\t0\t1\n" })
                     else if (words[2] !in s.devices) ok("", 66, "no such device")
-                    else { log += "fetched ${words[2]}"; ok(tar("WireGuard/${words[2]}.conf", s.profile(words[2], if (relayed && s === paris) TOKYO else s.host))) }
+                    else {
+                        val d = words[2]
+                        log += "fetched $d"
+                        ok(tars(listOfNotNull(
+                            ("WireGuard/$d.conf" to s.profile(d, if (relayed && s === paris) TOKYO else s.host) + extra).takeIf { d !in s.noWireGuard },
+                            ("Links/amneziawg/$d.conf" to s.amneziaProfile(d)).takeIf { d in s.amnezia },
+                        )))
+                    }
+                "vpn-addon" -> {
+                    if (words[2] != "status") { did("disguise"); s.before = s.disguise.takeIf { words[2] == "use" }; s.disguise++; if (!works(engine.up)) throw SSHError.Timeout }
+                    ok("STRONG\t51831\nDEVICE\tpixel\tstronger\t0\t0\t0\nDEVICE\ttv\tstandard\t0\t0\t0\n")
+                }
                 "vpn-rekey" -> { did("new keys"); s.devices[words[1]] = s.devices[words[1]]!! + 1; if (!works(engine.up)) throw SSHError.Timeout; ok("REKEYED=${words[1]}\n") }
                 "vpn-remove-client" -> { did("removed"); words.drop(1).forEach { s.devices.remove(it) }; if (!works(engine.up)) throw SSHError.Timeout; ok("") }
                 "vpn-relay" -> when {
@@ -86,11 +108,20 @@ class ThisDeviceTest : StoreTest() {
         }
     }
 
-    private fun TestScope.device(secrets: Secrets = platform.secrets): ThisDevice {
+    /** What a server writes after a WireGuard profile, when that should be told from the one kept before. */
+    private var extra = ""
+
+    /** [engine] as one that takes AmneziaWG too. */
+    private class Both(private val inner: FakeEngine) : LinkEngine by inner {
+        override val types = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+        override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text, options)
+    }
+
+    private fun TestScope.device(secrets: Secrets = platform.secrets, both: Boolean = false): ThisDevice {
         val now = { start.toEpochMilli() + testScheduler.currentTime }
         engine = FakeEngine(now)
         servers()
-        return ThisDevice(platform.prefs, secrets, engine, backgroundScope, now, options = { LinkOptions(block = block) })
+        return ThisDevice(platform.prefs, secrets, if (both) Both(engine) else engine, backgroundScope, now, options = { LinkOptions(block = block) })
     }
     /** A Linux computer's "Block the internet without the VPN". */
     private var block = false
@@ -353,5 +384,219 @@ class ThisDeviceTest : StoreTest() {
             s.remove("Osaka"); advanceTimeBy(1_000)
         } else error("the import didn't rename it")
         check("removed here: off and forgotten", listOf(kept("Osaka"), t.link, engine.up, t.profiles.toList()), listOf(null, LinkState.Off, null, listOf(LinkEntry("Paris", "pixel"))))
+    }
+
+    // MARK: more than one type
+
+    private val wg = LinkType.WireGuard; private val awg = LinkType.AmneziaWG
+    private fun disguised(server: String) = platform.secrets.get("this/amneziawg/$server")
+    private val tokyoEntry = LinkEntry("Tokyo", "pixel")
+
+    /** pixel on Tokyo with both types, and connected with [with]. */
+    private suspend fun TestScope.both(with: LinkType = awg, secrets: Secrets = platform.secrets): Pair<Store, ThisDevice> {
+        tokyo.amnezia += "pixel"
+        val t = device(secrets, both = true)
+        val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO), exported("Paris", PARIS)))
+        t.setUp(s, "Tokyo", "pixel")
+        t.useType(t.entry("Tokyo")!!, with); t.connect(); advanceTimeBy(5_000)
+        check("connected", t.link, LinkState.Connected)
+        log.clear(); engine.log.clear()
+        return s to t
+    }
+
+    @Test fun oneFetchKeepsEveryUsableType() = storeTest {
+        tokyo.amnezia += "pixel"
+        val t = device(both = true); val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO), exported("Paris", PARIS)))
+        t.setUp(s, "Tokyo", "pixel")
+        check("one fetch", log, mutableListOf("fetched pixel"))
+        check("both kept", kept("Tokyo") to disguised("Tokyo"), tokyo.profile("pixel") to tokyo.amneziaProfile("pixel"))
+        check("WireGuard is used", t.has(tokyoEntry) to t.use(tokyoEntry), setOf(wg, awg) to wg)
+        // only AmneziaWG on the server: that one is chosen
+        paris.amnezia += "pixel"; paris.noWireGuard += "pixel"
+        t.setUp(s, "Paris", "pixel")
+        val p = LinkEntry("Paris", "pixel")
+        check("AmneziaWG alone", listOf(t.has(p), t.use(p), kept("Paris"), disguised("Paris")), listOf(setOf(awg), awg, null, paris.amneziaProfile("pixel")))
+        t.choose(p); t.connect(); advanceTimeBy(3_000); check("and connects", t.link to engine.up, LinkState.Connected to paris.amneziaProfile("pixel"))
+        // one the core shouldn't be given is left out
+        val real = connector.respondOn
+        fun gives(vararg files: Pair<String, String>) { connector.respondOn = { c, x -> if ("--device" in x) ok(tars(files.toList())) else real(c, x) } }
+        gives("WireGuard/tv.conf" to profile(TOKYO), "Links/amneziawg/tv.conf" to profile(TOKYO).replace("Address", "Jc = 100000\nAddress"))
+        t.setUp(s, "Tokyo", "tv")
+        check("WireGuard alone", t.has(LinkEntry("Tokyo", "tv")) to disguised("Tokyo"), setOf(wg) to null)
+        // none at all
+        gives("OpenVPN/pixel.ovpn" to "client\n")
+        val e = assertFailsWith<StoreError.Failed> { t.setUp(s, "Tokyo", "pixel") }
+        check("said", e.message, "pixel has no profile that VPN Sync can connect with.")
+    }
+
+    @Test fun aWireGuardOnlyEngineIsAsBefore() = storeTest {
+        tokyo.amnezia += "pixel"
+        val t = device(); val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO)))
+        t.setUp(s, "Tokyo", "pixel")
+        check("WireGuard alone", listOf(kept("Tokyo"), disguised("Tokyo"), platform.prefs.string("this.types")), listOf(tokyo.profile("pixel"), null, null))
+        log.clear(); t.lookForTypes(s, "Tokyo", again = true); check("nothing to look for", log, mutableListOf<String>())
+        tokyo.amnezia += "tv"; tokyo.noWireGuard += "tv"
+        val e = assertFailsWith<StoreError.Failed> { t.setUp(s, "Tokyo", "tv") }
+        check("the sentence it always was", e.message, "tv has no WireGuard profile, which is what VPN Sync connects with.")
+        check("as it was", t.entry("Tokyo")?.device to kept("Tokyo"), "pixel" to tokyo.profile("pixel"))
+    }
+
+    @Test fun lookingForTypesDoesNotDisconnect() = storeTest {
+        val t = device(both = true); val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO)))
+        t.setUp(s, "Tokyo", "pixel"); t.connect(); advanceTimeBy(5_000)
+        val before = kept("Tokyo"); val since = t.since
+        engine.log.clear(); log.clear()
+        // nothing else there: asked once, and again only when the person wants it
+        t.lookForTypes(s, "Tokyo"); t.lookForTypes(s, "Tokyo"); check("once", log, mutableListOf("fetched pixel"))
+        check("nothing recorded", platform.prefs.string("this.types"), null)
+        tokyo.amnezia += "pixel"; extra = "# written another way\n"
+        t.lookForTypes(s, "Tokyo"); check("not by itself", disguised("Tokyo"), null)
+        t.lookForTypes(s, "Tokyo", again = true); advanceTimeBy(2_000)
+        check("added", t.has(tokyoEntry) to disguised("Tokyo"), setOf(wg, awg) to tokyo.amneziaProfile("pixel"))
+        check("the one in use is the one it was", kept("Tokyo") to t.use(tokyoEntry), before to wg)
+        check("never down", listOf(engine.log, t.link, t.since, engine.up), listOf(mutableListOf<String>(), LinkState.Connected, since, before))
+        log.clear(); t.lookForTypes(s, "Tokyo", again = true); t.lookForTypes(s, "Berlin"); check("they are known now", log, mutableListOf<String>())
+    }
+
+    @Test fun aRenamedServerTakesEveryTypeAlong() = storeTest {
+        val (s, t) = both()
+        val plain = kept("Tokyo"); val other = disguised("Tokyo")
+        s.importExported(listOf(exported("Osaka", TOKYO), exported("Paris", PARIS))); advanceTimeBy(3_000)
+        val osaka = LinkEntry("Osaka", "pixel")
+        check("both go along", listOf(kept("Osaka"), disguised("Osaka"), kept("Tokyo"), disguised("Tokyo")), listOf(plain, other, null, null))
+        check("and the choice", listOf(t.has(osaka), t.use(osaka), t.chosen, t.link, engine.up), listOf(setOf(wg, awg), awg, osaka, LinkState.Connected, other))
+    }
+
+    @Test fun aChangedDisguiseBringsTheNewProfile() = storeTest {
+        val (s, t) = both(); val care = ServerCare()
+        care.loadDisguise("Tokyo", s)
+        // the stronger one is beside the standard one: what the phone has goes on working, so it stays up until the new one is here
+        care.changeDisguise("pixel", true, "Tokyo", s); advanceTimeBy(3_000)
+        check("through the VPN", log, mutableListOf("disguise on Tokyo, VPN on", "fetched pixel"))
+        check("one reconnect", engine.log, mutableListOf("down $TOKYO", "up $TOKYO"))
+        check("the new one", disguised("Tokyo") to engine.up, tokyo.amneziaProfile("pixel") to tokyo.amneziaProfile("pixel"))
+        check("connected", listOf(t.link, t.problem, care.disguiseFailed, care.disguiseBusy), listOf(LinkState.Connected, null, null, null))
+        // the new profile doesn't get here: the old one stays up, and that is said
+        val had = engine.up
+        fails = { if ("--device" in it) SSHError.Timeout else null }
+        log.clear(); engine.log.clear(); care.changeDisguise("pixel", true, "Tokyo", s); advanceTimeBy(3_000)
+        check("left up", listOf(engine.log, t.link, engine.up), listOf(mutableListOf<String>(), LinkState.Connected, had))
+        check("said", t.problem?.startsWith("The disguise was changed, but the new profile didn't get here. "), true)
+        fails = { null }; t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)
+        // back to the standard one ends the place it is on
+        log.clear(); care.changeDisguise("pixel", false, "Tokyo", s); advanceTimeBy(3_000)
+        check("off first", listOf(log.first(), engine.up, t.link), listOf("disguise on Tokyo, VPN off", tokyo.amneziaProfile("pixel"), LinkState.Connected))
+        log.clear(); care.renewDisguise("Tokyo", s); advanceTimeBy(3_000)
+        check("renewed too", listOf(log.first(), engine.up, t.link), listOf("disguise on Tokyo, VPN off", tokyo.amneziaProfile("pixel"), LinkState.Connected))
+        // another device's disguise is nothing to this one
+        log.clear(); engine.log.clear(); care.changeDisguise("tv", true, "Tokyo", s)
+        check("another's", engine.log to log, mutableListOf<String>() to mutableListOf("disguise on Tokyo, VPN on"))
+        // (the made-up server's one disguise did change for this one too: it gets it again)
+        t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)
+
+        // connected with WireGuard: the other profile is fetched, and nothing goes down
+        t.useType(tokyoEntry, wg); advanceTimeBy(3_000)
+        val since = t.since; log.clear(); engine.log.clear()
+        care.changeDisguise("pixel", true, "Tokyo", s); advanceTimeBy(3_000)
+        check("through the VPN", log, mutableListOf("disguise on Tokyo, VPN on", "fetched pixel"))
+        check("left up", listOf(engine.log, t.link, t.since), listOf(mutableListOf<String>(), LinkState.Connected, since))
+        check("and the new one is here", disguised("Tokyo"), tokyo.amneziaProfile("pixel"))
+        // not to be had: said, and WireGuard stays up
+        fails = { if ("--device" in it) SSHError.Timeout else null }
+        care.renewDisguise("Tokyo", s); advanceTimeBy(3_000)
+        check("still up", t.link to engine.log, LinkState.Connected to mutableListOf<String>())
+        check("why", t.problem?.startsWith("The disguise was changed, but the new profile didn't get here. "), true)
+        // and with AmneziaWG it goes off: what it has is good for nothing
+        fails = { null }; t.getAgain(s, "Tokyo"); t.useType(tokyoEntry, awg); advanceTimeBy(3_000)
+        fails = { if ("--device" in it) SSHError.Timeout else null }
+        care.renewDisguise("Tokyo", s); advanceTimeBy(3_000)
+        check("off", listOf(t.link, engine.up, t.problem?.startsWith("The disguise was changed")), listOf(LinkState.Off, null, true))
+    }
+
+    /** A new strong profile this app can't use (a server newer than the app): the one it has still works, and stays. */
+    @Test fun aDisguiseThatBringsAProfileThatCantBeUsedLeavesTheOldOneUp() = storeTest {
+        val (s, t) = both(); val care = ServerCare()
+        care.loadDisguise("Tokyo", s)
+        val had = engine.up; val real = connector.respondOn
+        connector.respondOn = { c, x ->
+            if ("--device" in x) ok(tars(listOf("WireGuard/pixel.conf" to tokyo.profile("pixel"), "Links/amneziawg/pixel.conf" to tokyo.amneziaProfile("pixel").replace("Jc = 4\n", "Jc = 4\nNewKey = 1\n"))))
+            else real(c, x)
+        }
+        care.changeDisguise("pixel", true, "Tokyo", s); advanceTimeBy(3_000)
+        check("left up", listOf(engine.log, t.link, engine.up), listOf(mutableListOf<String>(), LinkState.Connected, had))
+        check("kept", listOf(disguised("Tokyo"), t.has(tokyoEntry), t.use(tokyoEntry), t.note), listOf(had, setOf(wg, awg), awg, null))
+        check("said", t.problem, "The disguise was changed, but the new profile didn't get here. pixel's profile on Tokyo can't be used here.")
+    }
+
+    @Test fun aChosenTypeThatIsGoneCanBeLookedForAgain() = storeTest {
+        val (s, t) = both()
+        tokyo.amnezia -= "pixel"; t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)
+        check("gone", t.note to t.has(tokyoEntry), LinkNote.TypeGone to setOf(wg))
+        val plain = kept("Tokyo")
+        // still not there
+        log.clear(); t.lookForTypes(s, "Tokyo", again = true); check("asked", log, mutableListOf("fetched pixel"))
+        check("as it was", listOf(t.use(tokyoEntry), t.has(tokyoEntry), t.note), listOf(awg, setOf(wg), LinkNote.TypeGone))
+        // back on the server: kept, and what is here already isn't written again
+        tokyo.amnezia += "pixel"; extra = "# written another way\n"
+        t.lookForTypes(s, "Tokyo"); check("not by itself", disguised("Tokyo"), null)
+        t.lookForTypes(s, "Tokyo", again = true); advanceTimeBy(3_000)
+        check("back", listOf(t.use(tokyoEntry), t.has(tokyoEntry), disguised("Tokyo"), kept("Tokyo")), listOf(awg, setOf(wg, awg), tokyo.amneziaProfile("pixel"), plain))
+        check("and can be used", t.note to t.link, null to LinkState.Off)
+        t.connect(); advanceTimeBy(3_000); check("connects", engine.up, tokyo.amneziaProfile("pixel"))
+    }
+
+    @Test fun getItsProfileAgainDropsATypeThatIsGone() = storeTest {
+        val (s, t) = both()
+        tokyo.amnezia -= "pixel"
+        check("got", t.getAgain(s, "Tokyo"), true); advanceTimeBy(3_000)
+        check("dropped, the choice stays", listOf(t.has(tokyoEntry), t.use(tokyoEntry), disguised("Tokyo")), listOf(setOf(wg), awg, null))
+        check("not WireGuard instead", listOf(t.link, t.note, engine.up), listOf(LinkState.Off, LinkNote.TypeGone, null))
+        t.connect(); advanceTimeBy(3_000); check("nor when asked to connect", t.note to engine.up, LinkNote.TypeGone to null)
+        t.useType(tokyoEntry, wg); t.connect(); advanceTimeBy(3_000); check("until it is chosen", engine.up, tokyo.profile("pixel"))
+        // one that isn't chosen just goes
+        tokyo.amnezia += "pixel"; t.getAgain(s, "Tokyo"); tokyo.amnezia -= "pixel"; t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)
+        check("no matter", listOf(t.has(tokyoEntry), t.link, platform.prefs.string("this.types")), listOf(setOf(wg), LinkState.Connected, null))
+    }
+
+    /** A store of secrets that does [then] after each write. */
+    private class Watched(private val inner: Secrets) : Secrets by inner {
+        var then: (String) -> Unit = {}
+        override fun set(account: String, value: String) { inner.set(account, value); then(account) }
+    }
+
+    @Test fun forgottenWhileItWasFetchedLeavesNothing() = storeTest {
+        val secrets = Watched(platform.secrets)
+        val (s, t) = both(secrets = secrets)
+        fun nothing(server: String) = check("nothing left", listOf(kept(server), disguised(server), t.entry(server)), listOf(null, null, null))
+        connector.takes = { if ("--device" in it) 5_000L else 0L }
+        val a = launch { t.getAgain(s, "Tokyo") }; advanceTimeBy(1_000); t.forget("Tokyo"); a.join()
+        nothing("Tokyo")
+        // while it was being written
+        connector.takes = { 0L }; t.setUp(s, "Tokyo", "pixel")
+        secrets.then = { secrets.then = {}; t.forget("Tokyo") }
+        t.getAgain(s, "Tokyo"); nothing("Tokyo")
+        // and a server taken off the list while it was set up
+        connector.takes = { if ("--device" in it) 5_000L else 0L }
+        val b = launch { runCatching { t.setUp(s, "Tokyo", "pixel") } }; advanceTimeBy(1_000); s.remove("Tokyo"); b.join()
+        nothing("Tokyo")
+    }
+
+    @Test fun whatIsKeptOnlyPartWayIsTakenBack() = storeTest {
+        var full = false
+        val secrets = Watched(platform.secrets).apply { then = { if (full && it.startsWith("this/")) error("the disk is full") } }
+        tokyo.amnezia += "pixel"; tokyo.amnezia += "tv"
+        val t = device(secrets, both = true); val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO)))
+        full = true
+        assertFailsWith<StoreError.Failed> { t.setUp(s, "Tokyo", "pixel") }
+        check("nothing of a new one", listOf(kept("Tokyo"), disguised("Tokyo"), t.entry("Tokyo"), platform.prefs.string("this.types")), listOf(null, null, null, null))
+        full = false; t.setUp(s, "Tokyo", "pixel")
+        full = true
+        assertFailsWith<StoreError.Failed> { t.setUp(s, "Tokyo", "tv") }
+        check("the old one as it was", listOf(kept("Tokyo"), disguised("Tokyo"), t.entry("Tokyo")?.device), listOf(tokyo.profile("pixel"), tokyo.amneziaProfile("pixel"), "pixel"))
     }
 }

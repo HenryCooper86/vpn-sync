@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import local.vpnsync.link.KeysChange
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.changingKeys
 import local.vpnsync.model.AlertsSetup
 import local.vpnsync.model.AuditFinding
 import local.vpnsync.model.BackupSeal
@@ -307,7 +310,8 @@ class ServerCare {
 
     /** Which of the two a device uses. */
     suspend fun changeDisguise(device: String, stronger: Boolean, server: String, store: Store) =
-        disguiseStep(device, (if (stronger) "use " else "not ") + shellQuoted(device), server, store) { now ->
+        // (the stronger one is added beside the standard one, and what a device has goes on working until it has the new one)
+        disguiseStep(device, (if (stronger) "use " else "not ") + shellQuoted(device), server, store, cuts = !stronger) { now ->
             now.devices.firstOrNull { it.name == device }?.stronger == stronger
         }
 
@@ -315,32 +319,42 @@ class ServerCare {
     suspend fun renewDisguise(server: String, store: Store) = disguiseStep(RENEWING, "renew", server, store) { !it.old }
 
     /** [who] is busy meanwhile; [done]: what the server has is what was asked for. */
-    private suspend fun disguiseStep(who: String, args: String, server: String, store: Store, done: (ServerDisguise) -> Boolean): Unit = withContext(store.main) {
+    private suspend fun disguiseStep(
+        who: String, args: String, server: String, store: Store, cuts: Boolean = true, done: (ServerDisguise) -> Boolean,
+    ): Unit = withContext(store.main) {
         val was = disguise ?: return@withContext
         if (disguiseBusy != null) return@withContext
         disguiseBusy = who; disguiseFailed = null; disguiseSaid = null; disguiseChanges++
         try {
-            try {
-                disguise = askDisguise(server, store, args, 300)
-                disguiseNote = null
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                disguiseFailed = notDone(e)
-                if (e is NotSent) return@withContext
-                // (with its answer lost it may be done all the same: what is, is read again)
-                if (answerLost(e)) store.waitForTools(server, 120)
-                val now = try { askDisguise(server, store, "status", 30) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
-                if (now != null) {
-                    disguise = now
-                    if (done(now)) disguiseFailed = null
+            // (this device may be one of them, and connected with AmneziaWG: the change makes its profile another, and may
+            // end the one it has)
+            val devices = if (who == RENEWING) was.devices.filter { it.stronger }.map { it.name } else listOf(who)
+            store.changingKeys(server, devices, removes = false, types = setOf(LinkType.AmneziaWG), cuts = cuts) {
+                var result = KeysChange.Done
+                try {
+                    disguise = askDisguise(server, store, args, 300)
+                    disguiseNote = null
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    disguiseFailed = notDone(e)
+                    if (e is NotSent) return@changingKeys KeysChange.NotDone
+                    // (with its answer lost it may be done all the same: what is, is read again)
+                    if (answerLost(e)) store.waitForTools(server, 120)
+                    val now = try { askDisguise(server, store, "status", 30) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+                    result = KeysChange.Unsure
+                    if (now != null) {
+                        disguise = now
+                        if (done(now)) { disguiseFailed = null; result = KeysChange.Done } else if (!answerLost(e)) result = KeysChange.NotDone
+                    }
                 }
-            }
-            // its port comes and goes with it, in the provider's firewall too
-            val port = disguise?.port
-            if (port != was.port) {
-                disguiseSaid = listOfNotNull(
-                    was.port?.let { store.portFirewall(server, ServerPort("amneziawg", "udp", it), open = false) },
-                    port?.let { store.portFirewall(server, ServerPort("amneziawg", "udp", it), open = true) },
-                ).joinToString(" ").ifEmpty { null }
+                // its port comes and goes with it, in the provider's firewall too (before anything connects to it)
+                val port = disguise?.port
+                if (port != was.port) {
+                    disguiseSaid = listOfNotNull(
+                        was.port?.let { store.portFirewall(server, ServerPort("amneziawg", "udp", it), open = false) },
+                        port?.let { store.portFirewall(server, ServerPort("amneziawg", "udp", it), open = true) },
+                    ).joinToString(" ").ifEmpty { null }
+                }
+                result
             }
         } finally { disguiseBusy = null }
     }

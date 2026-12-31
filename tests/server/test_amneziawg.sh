@@ -6,6 +6,8 @@
 # "ip link add" are stand-ins, for a kernel the container doesn't run); alma has firewalld. "move" makes a
 # backup and restores it on a fresh server, one that can't take AmneziaWG first. "strong" is the stronger disguise.
 # AWG_BIN=DIR: amneziawg-go and awg for Linux, static; without it they're built in a golang container.
+# The server's systems and "strong" also connect with the Android apps' own library (androidtunnel/cmd/try), built with
+# the go here or else in a golang container. TRY_BIN=FILE: one that is built already.
 # Everything it makes is called vpnsync-feat-s5-* and removed again.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
@@ -89,6 +91,28 @@ tunnel() {
 	c "ip route replace blackhole $WEB metric 1000; ip route replace $WEB dev t0"          # (through it or not at all)
 }
 L=/root/vpn-setup/addons/amneziawg A=/etc/vpn-sync/addons
+# trybin: the apps' own library as a program for the containers, built the first time it's wanted
+trybin() {
+	[[ -z "${TRY_BIN:-}" ]] || return 0
+	local arch; arch=$(docker version -f '{{.Server.Arch}}')
+	if command -v go >/dev/null; then
+		(cd androidtunnel && GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -o "$tmp/try" ./cmd/try)
+	else
+		docker run --rm --name $T-build -v "$PWD/androidtunnel:/src:ro" -v "$tmp:/out" -w /src -e CGO_ENABLED=0 -e GOTOOLCHAIN=auto \
+			golang:1.25-bookworm go build -buildvcs=false -trimpath -o /out/try ./cmd/try
+	fi && TRY_BIN="$tmp/try"
+}
+# apps NAME WHAT: the client connects with that device's profile, the whole file as it is, through the apps' own library,
+# and something from the far side has to come back. (In place of amneziawg-go: "tunnel" starts that again)
+apps() {
+	local r
+	trybin || { ok "$2: cmd/try is built" no yes; return; }
+	c 'pkill amneziawg-go; sleep 0.3; ip link del t0 2>/dev/null; true'
+	docker cp -q "$TRY_BIN" ${C:-$T-cli}:/usr/local/bin/vpnsync-try
+	s "cat $L/$1.conf" | c 'mkdir -p /k; umask 077; cat > /k/p.conf'
+	r=$(c "/usr/local/bin/vpnsync-try -probe $WEB:9 /k/p.conf" 2>&1)
+	ok "$2 ($r)" "$(sed -E 's/(received|sent)=[1-9][0-9]*/\1=N/g' <<< "$r")" "ok answered received=N sent=N"
+}
 
 # older SECONDS: time passes for what's kept of where devices were seen. Places at once takes 10 minutes of looks to be
 # sure, and what a look sees has to be from now (vpn-report compares it with Xray's and sing-box's own times, so
@@ -202,6 +226,7 @@ P
 		c "ip route del blackhole $WEB"; c 'pkill amneziawg-go; sleep 0.3; grep -v ^DNS /k/p.conf > /k/q0.conf; awg-quick up /k/q0.conf >/k/log 2>&1'; ok "awg-quick takes the profile" "$?,$(c "ip route get $WEB" | grep -c 'dev q0'),$(reach)" 0,1,1
 		c 'awg-quick down /k/q0.conf >/dev/null 2>&1; rm -f /k/q0.conf'; }
 
+	apps phone "the apps' own library, standard disguise"
 	places "$d"
 
 	# ---- suspended and back
@@ -345,6 +370,8 @@ P
 	s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1
 	tunnel phone; ok "with the new profile: through it" "$(reach),$(s 'awg show awg1 latest-handshakes | awk "{print (\$2 > 0)}"')" 1,1
 	ok "full-size packets" "$(c "ping -c2 -W2 -M do -s 1252 $WEB >/dev/null && echo 1")" 1
+	apps phone "the apps' own library, stronger disguise"
+	tunnel phone; ok "(back to amneziawg-go)" "$(reach)" 1
 	s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1; c "ping -c20 -i0.05 -s1000 -q $WEB >/dev/null"; s 'vpn-usage collect; vpn-report collect' >/dev/null 2>&1
 	ok "its data is counted, once" "$(s 'vpn-usage collect >/dev/null 2>&1; vpn-usage report' | awk -F'\t' '$1=="USAGE" && $2=="phone" { print ($3 > 20000 && $4 > 20000 && $3 + $4 < 70000) }')" 1
 	ok "and in the report" "$(s 'vpn-report show' | awk -F'\t' '$1=="SEG" && $2=="phone" && $6=="open" { print $3 }' | sort -u)" amneziawg

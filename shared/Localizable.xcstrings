@@ -258,6 +258,36 @@
         }
       }
     },
+    "%@ has more than one type. Choose one above, then press Send.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 有多种连接方式。请在上面选择一种，然后按“发送”。"
+          }
+        }
+      }
+    },
+    "%@ has no profile that VPN Sync can connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有 VPN Sync 可以用来连接的配置。"
+          }
+        }
+      }
+    },
+    "%@ has no profile that the TV can connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有电视可以用来连接的配置。"
+          }
+        }
+      }
+    },
     "%@ is in use from %lld places at once. Its limit is %lld.": {
       "localizations": {
         "zh-Hans": {
@@ -274,6 +304,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 同时在太多地方使用"
+          }
+        }
+      }
+    },
+    "%@ isn't set up for %@ on %@ any more. Choose another type to connect.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ isn't set up for %2$@ on %3$@ any more. Choose another type to connect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%3$@ 上的 %2$@ 已不再支持 %1$@。请选择其他方式连接。"
           }
         }
       }
@@ -5936,6 +5982,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "返回"
+          }
+        }
+      }
+    },
+    "It is still set to %@. To use %@, choose it under Connect with.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "It is still set to %1$@. To use %2$@, choose it under Connect with."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前仍设为 %1$@。要使用 %2$@，请在“连接方式”中选择。"
+          }
+        }
+      }
+    },
+    "This TV is still set to connect as %@. To use %@, choose it under Connect through.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV is still set to connect as %1$@. To use %2$@, choose it under Connect through."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视仍设为以 %1$@ 的身份连接。要使用 %2$@，请在“连接到”中选择它。"
+          }
+        }
+      }
+    },
+    "This TV is still set to connect as %@, with %@. To use %@, choose it under Connect through.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV is still set to connect as %1$@, with %2$@. To use %3$@, choose it under Connect through."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视仍设为以 %1$@ 的身份、使用 %2$@ 连接。要使用 %3$@，请在“连接到”中选择它。"
+          }
+        }
+      }
+    },
+    "This version of VPN Sync can't read which type was chosen for %@. To connect to it, choose it under Connect through, then a type under Connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 VPN Sync 无法读取为 %@ 选择的连接方式。要连接它，请先在“连接到”中选中它，再在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
+    "This TV was set to %@ for %@, which isn't there any more. To connect to it, choose it under Connect through, then a type under Connect with.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV was set to %1$@ for %2$@, which isn't there any more. To connect to it, choose it under Connect through, then a type under Connect with."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视原本用 %1$@ 连接 %2$@，但这种方式已经没有了。要连接它，请先在“连接到”中选中它，再在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
+    "This version of VPN Sync can't read which type was chosen for %@. The TV is not connected now. Choose a type under Connect with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 VPN Sync 无法读取为 %@ 选择的连接方式。电视现在未连接。请在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
+    "This TV was set to %@ for %@, which isn't there any more. The TV is not connected now. Choose a type under Connect with.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "This TV was set to %1$@ for %2$@, which isn't there any more. The TV is not connected now. Choose a type under Connect with."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电视原本用 %1$@ 连接 %2$@，但这种方式已经没有了。电视现在未连接。请在“连接方式”中选择一种。"
+          }
+        }
+      }
+    },
+    "This version of VPN Sync can't read which type was chosen for %@. Choose one to connect.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 VPN Sync 无法读取为 %@ 选择的连接方式。请选择一种后再连接。"
           }
         }
       }
@@ -13094,6 +13250,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "让另一台设备可以停止和启动你的 Lightsail 服务器。密钥会放进加密文件，然后存入那台设备自己的安全存储。"
+          }
+        }
+      }
+    },
+    "Licences": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "许可证"
           }
         }
       }
@@ -22751,6 +22917,16 @@
         }
       }
     },
+    "The disguise was changed, but the new profile didn't get here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装方式已更改，但没有取到新的配置。"
+          }
+        }
+      }
+    },
     "The server makes a Let's Encrypt account, which accepts their terms (letsencrypt.org/repository), and gets a certificate for its dynamic DNS name. It needs TCP 80 and 8449: on Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud and Huawei Cloud they're opened for you, elsewhere allow them in the provider's firewall first.": {
       "localizations": {
         "zh-Hans": {
@@ -22977,6 +23153,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN 没有连上。请再试一次。"
+          }
+        }
+      }
+    },
+    "These are the open-source parts inside the app's VPN connection, each with its licence. VPN Sync itself is under the MIT licence, and its source is on GitHub: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下是本应用 VPN 连接部分包含的开源组件及其各自的许可证。VPN Sync 本身采用 MIT 许可证，源代码在 GitHub 上：%@"
           }
         }
       }
@@ -32865,6 +33051,22 @@
         }
       }
     },
+    "as %@, with %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "as %1$@, with %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作为 %1$@，使用 %2$@"
+          }
+        }
+      }
+    },
     "Another VPN app is on": {
       "localizations": {
         "zh-Hans": {
@@ -34781,6 +34983,170 @@
           "stringUnit": {
             "state": "translated",
             "value": "这台手机是 %@"
+          }
+        }
+      }
+    },
+    "Connect with": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接方式"
+          }
+        }
+      }
+    },
+    "The usual one. Fast, and easy on the battery.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用方式，速度快，省电。"
+          }
+        }
+      }
+    },
+    "WireGuard in disguise, for networks that block WireGuard.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伪装后的 WireGuard，适合封锁 WireGuard 的网络。"
+          }
+        }
+      }
+    },
+    "Looks like a visit to an ordinary website. For strict networks.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看起来像访问普通网站，适合管控严格的网络。"
+          }
+        }
+      }
+    },
+    "Fast on poor connections. Uses UDP, which some networks slow down.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "线路较差时依然较快。使用 UDP，部分网络会限速。"
+          }
+        }
+      }
+    },
+    "Simple and light. Encrypted, but not disguised.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简单轻便。流量已加密，但没有伪装。"
+          }
+        }
+      }
+    },
+    "The oldest one. Slower, but works in many places.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史最久。速度较慢，但在很多地方都能用。"
+          }
+        }
+      }
+    },
+    "With %@, this phone goes straight to %@, not through %@ first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "With %1$@, this phone goes straight to %2$@, not through %3$@ first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %1$@ 时，这部手机会直接连接 %2$@，不会先经过 %3$@。"
+          }
+        }
+      }
+    },
+    "With %@, this computer goes straight to %@, not through %@ first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "With %1$@, this computer goes straight to %2$@, not through %3$@ first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %1$@ 时，这台电脑会直接连接 %2$@，不会先经过 %3$@。"
+          }
+        }
+      }
+    },
+    "Look for Other Types": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找其他方式"
+          }
+        }
+      }
+    },
+    "%@ has no other type on %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ has no other type on %2$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 上的 %1$@ 没有其他方式。"
+          }
+        }
+      }
+    },
+    "Choose Type…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择方式…"
+          }
+        }
+      }
+    },
+    "%@ as %@, with %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ as %2$@, with %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，作为 %2$@，使用 %3$@"
+          }
+        }
+      }
+    },
+    "With %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 %@"
           }
         }
       }

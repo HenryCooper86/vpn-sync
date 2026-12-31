@@ -6,7 +6,8 @@
 #                                          whether Nyr has a newer commit by now (needs GitHub). A newer one is
 #                                          said, not failed: read it, run test_upkeep.sh --real with it, then
 #                                          change the address and the checksum together. The same for the driver
-#                                          the Windows app connects with (wintunnel/fetch-dll.sh)
+#                                          the Windows app connects with (wintunnel/fetch-dll.sh), and for the VPN
+#                                          code in the Android apps (androidtunnel/go.mod; needs Go's module proxy)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 pin() { sed -n "s/^$1=//p" server/install.sh; }
@@ -32,6 +33,20 @@ if [[ "${1:-}" == --upstream ]]; then
 	if [[ "$theirs" == "$want" ]]; then echo "ok   and it's the one WireGuard's own app is built with"; else echo "FAIL WireGuard's app is built with [$theirs], not [$want]"; rc=1; fi
 	newest=$(curl -fsSL -m 60 https://download.wireguard.com/wireguard-nt/ | grep -o 'href="wireguard-nt-[0-9.]*zip"' | cut -d'"' -f2 | sort -V | tail -n 1)
 	if [[ "$newest" == "$file" ]]; then echo "ok   $file is the newest"; else echo "::warning file=wintunnel/fetch-dll.sh::there is a newer driver than the pinned $file: $newest"; fi
+	# the VPN code in the Android apps, as Go's proxy knows it (go.sum holds the checksums of what is pinned). WireGuard's
+	# has had no new release tag since 2020, so what counts there is its branch; AmneziaWG's, the newest release
+	for m in golang.zx2c4.com/wireguard:@v/master.info github.com/amnezia-vpn/amneziawg-go/v3:@latest; do
+		module=${m%:*}
+		have=$(awk -v m="$module" '$1 == m { print $2 }' androidtunnel/go.mod)
+		now=$(curl -fsSL -m 60 "https://proxy.golang.org/$module/${m#*:}" | sed -n 's/.*"Version":"\([^"]*\)".*/\1/p')
+		if [[ -z "$have" || -z "$now" ]]; then echo "FAIL $module: pinned [$have], newest [$now]"; rc=1
+		elif [[ "$now" == "$have" ]]; then echo "ok   $module $have is the newest"
+		else echo "::warning file=androidtunnel/go.mod::there is a newer $module than the pinned $have: $now"; fi
+	done
+	# (a new major version has another name: the ask above would never see it)
+	if curl -fsSL -m 60 -o /dev/null https://proxy.golang.org/github.com/amnezia-vpn/amneziawg-go/v4/@latest 2> /dev/null; then
+		echo "::warning file=androidtunnel/go.mod::there is a github.com/amnezia-vpn/amneziawg-go/v4 by now"
+	fi
 	exit $rc
 fi
 if [[ "${1:-}" != --inside ]]; then

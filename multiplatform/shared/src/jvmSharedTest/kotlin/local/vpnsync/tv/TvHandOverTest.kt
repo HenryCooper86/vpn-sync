@@ -11,6 +11,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.STANDARD
+import local.vpnsync.link.STRONGER
+import local.vpnsync.link.awgProfile
 import local.vpnsync.model.BackupSeal
 
 internal const val KEY = "aGVsbG8gdGhpcyBpcyBhIGtleSBvZiAzMiBieXRlcyE="
@@ -75,9 +79,9 @@ class TvHandOverTest {
         assertEquals(WireGuardConf.Problem.NotWhole, p(CONF.replace(KEY, "short")))
     }
 
-    private class Tv(host: InetAddress, val keeps: Boolean = true) {
+    private class Tv(host: InetAddress, val keeps: Boolean = true, types: Set<LinkType> = setOf(LinkType.WireGuard)) {
         val got = LinkedBlockingQueue<TvProfile>(); val end = LinkedBlockingQueue<TvReceiver.End>()
-        val r = TvReceiver(host, "7K2M9QXA4TBE", { got.add(it as TvProfile); if (keeps) TvReceiver.OK else TvReceiver.NOT_KEPT }, { end.add(it) })
+        val r = TvReceiver(host, "7K2M9QXA4TBE", { got.add(it as TvProfile); if (keeps) TvReceiver.OK else TvReceiver.NOT_KEPT }, { end.add(it) }, types)
         val at = r.start()
     }
 
@@ -90,6 +94,43 @@ class TvHandOverTest {
         assertEquals(TvSender.Result.Sent, TvSender.send(t.at, profile))
         assertEquals(profile, t.got.poll(5, TimeUnit.SECONDS)); assertEquals(TvReceiver.End.Taken, t.end.poll(5, TimeUnit.SECONDS))
         assertEquals(TvSender.Result.NoTV, TvSender.send(t.at, profile, connectMs = 1000))
+    }
+
+    private val both = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+
+    @Test fun aDisguisedProfileIsTaken() {
+        for (s in listOf(STANDARD, STRONGER)) {
+            val t = Tv(home, types = both)
+            val p = profile.copy(conf = awgProfile(s))
+            assertEquals(TvSender.Result.Sent, TvSender.send(t.at, p, type = LinkType.AmneziaWG))
+            assertEquals(p, t.got.poll(5, TimeUnit.SECONDS)); assertEquals(TvReceiver.End.Taken, t.end.poll(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test fun aTypeTheTvCannotUseIsRefused() {
+        val t = Tv(home)
+        val p = profile.copy(conf = awgProfile())
+        // as a TV from before there were types answers: a sender that knows what it sent says the TV is too old
+        assertEquals(TvSender.Result.Disguised, TvSender.send(t.at, p))
+        assertEquals(TvSender.Result.TooOld, TvSender.send(t.at, p, type = LinkType.AmneziaWG))
+        // (and the other answer an old one gives)
+        assertEquals(TvSender.Result.TooOld, TvSender.send(t.at, profile.copy(conf = "vless://x"), type = LinkType.AmneziaWG))
+        assertTrue(t.got.isEmpty())
+        assertEquals(TvSender.Result.Sent, TvSender.send(t.at, profile))
+    }
+
+    @Test fun aHostileProfileIsRefused() {
+        val t = Tv(home, types = both)
+        fun peer(line: String) = CONF + line + "\n"
+        fun own(line: String) = CONF.replace("DNS =", "$line\nDNS =")
+        for (c in listOf(
+            own("IncludedApplications = com.example.one"), own("ExcludedApplications = com.example.bank"), peer("IncludedApplications = a.b"),
+            own("Table = off"), own("ListenPort = 1"), peer("Jc = 4"), peer("[Other]"), own("PostUp = reboot"), own("I1 = <b 0x00>"),
+            awgProfile(STANDARD + "IncludedApplications = a.b\n"), awgProfile("Jc = 100000\n"), awgProfile(STANDARD + "I1 = <b 0x00>\n"),
+            awgProfile(STANDARD + "PostUp = reboot\n"), "client\nremote 203.0.113.7 1194\n", "vless://id@203.0.113.7:443", "", "[Interface]\n",
+        )) assertEquals(TvSender.Result.NotTaken, TvSender.send(t.at, profile.copy(conf = c)), c)
+        assertTrue(t.got.isEmpty()); assertTrue(t.end.isEmpty())
+        t.r.close()
     }
 
     @Test fun oneThatCouldntBeKeptMayComeAgain() {

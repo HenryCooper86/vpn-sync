@@ -290,8 +290,8 @@ it opens; the second sees the sites and only the first server's address. Sites s
 
 ### Send to TV
 
-VPN Sync for Android TV and Google TV ([how to install it](../README.md#install)) connects the TV itself, with WireGuard. A device's profile gets there without typing
-a key with the remote:
+VPN Sync for Android TV and Google TV ([how to install it](../README.md#install)) connects the TV itself, with
+WireGuard or AmneziaWG. A device's profile gets there without typing a key with the remote:
 
 1. On the TV, open VPN Sync and choose **Add from Phone or Computer**. It shows an address, a code and a QR code.
 2. On an iPhone or an Android phone that has VPN Sync, scan the QR code with the camera, choose the device and press
@@ -303,7 +303,21 @@ a key with the remote:
 - Both must be on the same network, and any other VPN app on the TV must be off while you send: Android keeps the profile
   from arriving otherwise. An iPhone asks once whether VPN Sync may use the local network.
 - The profile goes straight to the TV, encrypted with the code. A code works once, for 10 minutes.
-- A device with the stronger disguise can't be sent: the TV app doesn't have it yet.
+- **AmneziaWG:** the Android, Windows and Linux app can send it, with the standard or the stronger disguise. When the
+  device has both types, choose under **Connect with** before you send. The Mac app, the command and the iPhone send
+  WireGuard for now. A TV with an older VPN Sync answers that it is too old for AmneziaWG: update it there first.
+- A TV that was sent both types for a server has a **Connect with** row to choose between them, and shows the server
+  "as" the device, "with AmneziaWG", when that is the one. The other types still need their own apps.
+- The TV connects with the type of the first profile it gets for a server. After that you switch it on the TV: sending a
+  profile again, from the Mac for example, refreshes that type and leaves the TV on the one it uses. A WireGuard
+  profile with new keys (after **Replace Keys…**, say) also removes the old AmneziaWG one, if the TV also has a
+  WireGuard one for it. If that was the type in use, the TV disconnects and says to choose another.
+- While the TV is set to AmneziaWG for a server, a profile for another device of that server is added to the list but
+  isn't switched to: choose it under **Connect through**.
+- The TV takes only profiles written the way the servers write them. One you edited by hand to add settings is
+  refused.
+- **Licences**, the open-source code inside the app's VPN, is on the TV's first screen, or in **Settings** under
+  **Manage Servers** once it has servers.
 - For a TV that is sold or lost: **Replace Keys…** or **Remove Device…**, as for any device.
 
 #### Your servers on the TV
@@ -441,6 +455,7 @@ firewalls, ports and every VPN setting alone. `vpn-sync server uninstall` takes 
   packets' headers and varies their length, and it runs beside the standard one, so you move devices one at a time. A
   device needs its new profile, and AmneziaVPN 5.0.1.5 or AmneziaWG 3.1 or later; the profile it has works until it
   connects with the new one. The app shows which devices have connected with it. It needs the AmneziaWG add-on.
+  VPN Sync on an Android phone or TV can [connect with it itself](#the-vpn-on-your-android-phone).
   Networks learn: by the makers of AmneziaWG, some block its versions 1.5 and 2 since 2026. A server that still uses
   version 2 says so, and **Renew the Disguise** (`vpn-sync disguise <server> renew`) gives it 3.1; its devices then need
   a new profile once more, and their standard one works meanwhile.
@@ -491,8 +506,9 @@ The **+** next to the services installs more on a server:
   is installed, so the smallest plan with 512 MB is enough for OpenVPN, WireGuard and Reality. It needs 2 GB of free
   disk; without that, setup says so and goes on. Remove it under the add-ons and it isn't added again.
 - **AmneziaWG** is WireGuard that's harder to recognise. Each device gets a profile and QR code for the AmneziaWG
-  app. It needs Ubuntu 22.04 or newer, 900 MB of memory with swap, and no Secure Boot. Installing builds a kernel
-  module: about 5 minutes, during which other changes to that server wait or ask you to try again.
+  app; VPN Sync on an Android phone or TV can also [connect with it itself](#the-vpn-on-your-android-phone). It
+  needs Ubuntu 22.04 or newer, 900 MB of memory with swap, and no Secure Boot. Installing builds a kernel module:
+  about 5 minutes, during which other changes to that server wait or ask you to try again.
 - **Pocket ID** ([pocket-id.org](https://pocket-id.org)) is a sign-in service of your own: apps you run yourself
   (Nextcloud, Immich, Jellyfin, anything that knows OpenID Connect) let you in with a passkey instead of a password.
   VPN Sync doesn't sign in with it, and a VPN connection can't.
@@ -862,14 +878,31 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 ## The VPN on your Android phone
 
-The Android app connects the phone it is on, with WireGuard, so it needs no other app for that. (The Linux
-app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so does the
+The Android app connects the phone it is on, with WireGuard or AmneziaWG, so it needs no other app for that. (The
+Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so does the
 [Windows app](#the-vpn-on-your-windows-computer). On the iPhone and iPad and the Mac, devices still connect with
 [the apps made for it](https://vpnsync.bionicloud.net/apps/); [why](#the-vpn-on-your-mac-and-iphone).)
 
 - **Set it up:** on the first screen, **Use the VPN on This Phone → Set Up…**. Choose which of the server's devices
-  this phone is, or make a **New Device…**. Its WireGuard profile is fetched over SSH and kept on the phone. With more
-  than one server, the card's sheet, **This Phone**, chooses which to connect through, or **Best Server Now**.
+  this phone is, or make a **New Device…**. Its profiles, WireGuard's and AmneziaWG's, are fetched over SSH and
+  kept on the phone. With more than one server, the card's sheet, **This Phone**, chooses which to connect through,
+  or **Best Server Now**.
+- **Connect with:** in **This Phone**, for each server, choose among the types this device has there. **WireGuard**
+  is the usual one, fast and easy on the battery, and what you get unless you choose another. **AmneziaWG** is
+  WireGuard in disguise, for networks that block WireGuard: it needs the [AmneziaWG add-on](#add-ons) on the
+  server, and works with the standard and the stronger disguise, whichever the device has. The card and the
+  notification name the type when it isn't WireGuard.
+  - Set up before the app could do this, or added the add-on since? The app looks when you open **This Phone**, and
+    **Look for Other Types** looks again. It is there too when the type you chose is gone, to find it once it is back.
+  - If the server no longer has the type you chose, the app doesn't switch to WireGuard by itself: on a network that
+    blocks WireGuard, plain WireGuard could give you away. It says so, and **Choose Type…** picks another.
+  - Change or renew the disguise in this app, and the phone gets its new AmneziaWG profile. Turning on the stronger
+    disguise leaves the phone connected until that profile is there; going back to the standard one, or renewing,
+    disconnects it for the change. Changed somewhere else,
+    and it says **No Answer**? Press **Get Its Profile Again**.
+  - With AmneziaWG the phone goes straight to the server, also when the device normally goes through
+    [another server first](#two-servers-in-a-row). The list says so.
+  - Speed caps and AdGuard Home's filter don't cover AmneziaWG ([limits](#limits-worth-knowing)).
 - **Connect** and **Disconnect** are on the card. Android asks once whether VPN Sync may be the VPN. While it's
   connected a notification says how the connection is and has **Disconnect**, and you can put the tile **VPN Sync**
   among Android's quick settings. Connected, the notification also counts the time and shows what has been received
@@ -897,10 +930,9 @@ app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so do
 
 What it can't do:
 
-- **Only WireGuard.** AmneziaWG (also its stronger disguise), Reality, Hysteria2, Shadowsocks, TUIC and OpenVPN
-  stay with their own apps, so on a network that blocks WireGuard use one of those.
-- **One device, one place.** A WireGuard profile used on two devices at once makes both drop. Give the phone a
-  device of its own.
+- **Only WireGuard and AmneziaWG.** Reality, Hysteria2, Shadowsocks, TUIC and OpenVPN stay with their own apps.
+- **One device, one place.** A profile used on two devices at once makes both drop. Give the phone a device of its
+  own.
 - Android runs one VPN at a time: connecting here takes over from another VPN app.
 - Some phone makers stop apps in the background to save battery. If the connection doesn't last, allow VPN Sync to run
   in the background in the phone's battery settings.
@@ -962,8 +994,9 @@ sudo /usr/lib/vpn-sync-link/vpn-sync-link remove
 
 What it can't do:
 
-- **Only WireGuard**, as on [the phone](#the-vpn-on-your-android-phone), and a device of its own for this computer: a profile used on
-  two devices at once makes both drop. It can't choose which apps use the VPN.
+- **Only WireGuard** (the [Android app](#the-vpn-on-your-android-phone) also has AmneziaWG), and a device of its
+  own for this computer: a profile used on two devices at once makes both drop. It can't choose which apps use the
+  VPN.
 - **What was never tried:** the part that runs as root is tested in containers with Ubuntu 24.04 (NetworkManager) and Debian 12
   (`wg-quick`). The app is tested against a stand-in for that part, and was tried once by hand with the real one and `wg-quick`.
   Nothing has been tried on a real desktop or another distribution: the password window, a computer that sleeps and wakes, and a
@@ -1040,8 +1073,8 @@ uninstall VPN Sync, connecting nothing. To remove it then, open **Command Prompt
 
 What it can't do:
 
-- **Only WireGuard**, as on [the phone](#the-vpn-on-your-android-phone), and a device of its own for this computer: a profile used on
-  two devices at once makes both drop.
+- **Only WireGuard** (the [Android app](#the-vpn-on-your-android-phone) also has AmneziaWG), and a device of its
+  own for this computer: a profile used on two devices at once makes both drop.
 - **Not on Windows:** connecting away from Wi-Fi you trust, and choosing which apps use the VPN.
 - **What was tried, and what wasn't:** this was tried only on GitHub's Windows Server machine (windows-2025), with a test server on
   the same machine: installing, connecting, the block, a second account, removing, and deleting the app. A restart was only

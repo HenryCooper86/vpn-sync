@@ -1,0 +1,51 @@
+package local.vpnsync.store
+
+import kotlin.test.Test
+import kotlinx.coroutines.test.TestScope
+import local.vpnsync.link.LinkType
+import local.vpnsync.model.CommandResult
+import local.vpnsync.model.check
+
+/** What one fetch of a device's files (vpn-export-profiles --device) gives, by type. */
+class DeviceProfilesTest : StoreTest() {
+    /** One entry of a tar file (ustar), padded to 512-byte blocks. */
+    private fun entry(name: String, body: String): ByteArray {
+        val h = ByteArray(512)
+        fun put(s: String, at: Int) { s.toByteArray().forEachIndexed { i, b -> h[at + i] = b } }
+        val n = body.toByteArray().size
+        put(name, 0); put("%011o".format(n), 124); put("0", 156); put("ustar", 257)
+        return h + body.toByteArray() + ByteArray((512 - n % 512) % 512)
+    }
+
+    private suspend fun TestScope.serverWith(vararg files: Pair<String, String>): Store {
+        val tar = files.fold(ByteArray(0)) { a, (n, t) -> a + entry(n, t) } + ByteArray(1024)
+        connector.respond = { command, _ -> if ("vpn-export-profiles --device" in command) CommandResult(0, tar, "") else null }
+        return store().also { it.importExported(listOf(exported("Tokyo"))) }
+    }
+
+    @Test fun everyTypeIsFound() = storeTest {
+        val s = serverWith("OpenVPN/pixel.ovpn" to "client", "WireGuard/pixel.conf" to "wg", "WireGuard/pixel-wireguard-qr.png" to "png",
+            "Reality/pixel.txt" to "vless://", "Links/amneziawg/pixel.conf" to "awg", "Links/amneziawg/pixel-qr.png" to "png",
+            "Links/hysteria2/pixel.txt" to "hysteria2://")
+        // (the links and OpenVPN's file are left out until the app can connect with them)
+        check("by type", s.deviceProfiles("Tokyo", "pixel").toList(), listOf(LinkType.WireGuard to "wg", LinkType.AmneziaWG to "awg"))
+        check("WireGuard alone", s.wireGuardProfile("Tokyo", "pixel"), "wg")
+    }
+
+    @Test fun aDeviceWithoutWireGuard() = storeTest {
+        val s = serverWith("OpenVPN/pixel.ovpn" to "client", "Links/amneziawg/pixel.conf" to "awg")
+        check("AmneziaWG alone", s.deviceProfiles("Tokyo", "pixel"), mapOf(LinkType.AmneziaWG to "awg"))
+        check("no WireGuard", s.wireGuardProfile("Tokyo", "pixel"), null)
+    }
+
+    @Test fun otherDevicesAreLeftOut() = storeTest {
+        val s = serverWith("WireGuard/tv.conf" to "tv", "WireGuard/pixel2.conf" to "pixel2", "Links/amneziawg/tv.conf" to "awg-tv",
+            "Links/other/pixel.conf" to "other add-on's", "pixel/pixel.ovpn" to "client")
+        check("nothing of pixel's", s.deviceProfiles("Tokyo", "pixel"), emptyMap<LinkType, String>())
+    }
+
+    @Test fun theSampleHasBoth() = storeTest {
+        val s = store(demo = true)
+        check("on Tokyo", s.deviceProfiles("Tokyo", "alex-iphone").keys.toList(), listOf(LinkType.WireGuard, LinkType.AmneziaWG))
+    }
+}

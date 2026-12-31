@@ -8,8 +8,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- (Connect when this phone starts) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- (while it's connected the app stays, and says so in a notification: LinkService. The VPN itself is WireGuard's own
-         service, which its library brings along; Android asks the person before it may be the VPN) -->
+    <!-- (while it's connected the app stays, and says so in a notification: LinkService. The VPN itself is a
+         service of its own, TunnelService below; Android asks the person before it may be the VPN) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -104,6 +104,19 @@
             android:exported="false"
             android:foregroundServiceType="systemExempted|location"
             tools:ignore="ForegroundServicePermission" />
+
+        <!-- The app's VPN, for every type (shared: link/TunnelService.kt). Android starts it by its action for Always-on VPN, so
+             there is one in the app and no more: WireGuard's library, which only reads the profiles here, brings another. -->
+        <service
+            android:name="local.vpnsync.link.TunnelService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <!-- (lint: the class is in WireGuard's library, which only this line takes its service out of) -->
+        <service android:name="com.wireguard.android.backend.GoBackend$VpnService" tools:node="remove" tools:ignore="MissingClass" />
 
         <receiver android:name=".StartReceiver" android:exported="false">
             <intent-filter>

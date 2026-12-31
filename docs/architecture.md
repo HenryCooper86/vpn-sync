@@ -23,13 +23,16 @@ your own servers. There are three kinds of machines:
 - **Your servers** (any Linux machine with SSH: Lightsail, Hetzner, DigitalOcean, Vultr, Tencent Cloud, Alibaba Cloud, Huawei Cloud, a box at home). They run
   the VPNs and a small set of VPN Sync tools that count, limit and report.
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
-  AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync can
-  also connect with it: the app fetches its own WireGuard profile over SSH and brings the tunnel up with WireGuard's
-  library, as the TV app does ([more](multiplatform-app.md#connecting-this-phone)). A Linux computer that has the app can too, with
-  the kernel's WireGuard ([below](#what-runs-as-root-on-a-linux-computer)), and a Windows computer, with WireGuard's driver
+  AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync
+  can also connect with it, with WireGuard or AmneziaWG: the app fetches its own profiles over SSH and brings the
+  tunnel up with a VPN service and library of its own ([androidtunnel/](../androidtunnel/README.md)), as the TV app
+  does. It keeps a WireGuard profile as the secret `this.<server>`, another as `this/<type>/<server>`, and the
+  choice in the setting `this.types` ([more](multiplatform-app.md#connecting-this-phone)). The other types still
+  need their own apps. A Linux computer that has the app can too, with the kernel's WireGuard
+  ([below](#what-runs-as-root-on-a-linux-computer)), and a Windows computer, with WireGuard's driver
   ([below](#what-runs-as-system-on-a-windows-computer)). The Mac and iPhone apps don't yet: what would connect them
-  (WireGuardKit in a Network Extension, `apple/`) is built only with `VPNSYNC_TUNNEL`, is in no download, and has been
-  compiled but never run, because signing it needs a paid Apple account
+  (WireGuardKit in a Network Extension, `apple/`) is built only with `VPNSYNC_TUNNEL`, is in no download, and has
+  been compiled but never run, because signing it needs a paid Apple account
   ([the steps for then](apple-release.md#the-day-you-have-the-account-the-vpn-on-this-mac-and-iphone)).
 
 ```mermaid
@@ -70,6 +73,7 @@ iPhone app and the Android/desktop app can all do the same things and agree on w
 | `shared/` | Swift used by the Mac app, the iPhone app and the demo: parsers for what the server tools print, cloud provider APIs, the sealed export file, the English and Chinese strings | Swift |
 | `apple/` | What would connect the Mac and the iPhone, compiled only with `VPNSYNC_TUNNEL` and never run: WireGuard's Apple library (`WireGuardKit/`), the tunnel extension (`Tunnel/`, `Mac/`, `Phone/`), what the app tells the system (`Engine/`) and what app and extension share (`Link/`) | Swift, C, Go |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app, one codebase (`shared/`, `androidApp/`, `desktopApp/`, `tvApp/`), with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
+| `androidtunnel/` | The library that connects the Android phone's and TV's apps, with WireGuard's code and AmneziaWG's | Go, C |
 | `wintunnel/` | The Windows service that connects the Windows app's computer, on WireGuard's own tunnel code and signed driver | Go |
 | `homegate/` | The program that lets this Mac be the one at home for Reach Home | Go |
 | `server/` | Everything that goes onto a server: `install.sh`, the tools in `bin/`, their libraries in `lib/`, add-ons in `addons/`, systemd units in `systemd/` | bash, Python |
@@ -407,7 +411,7 @@ and `real` run again on their own:
 | `linux` | Ubuntu | The command (`tests/test_cli.py`, with stand-ins for ssh, the cloud and the Keychain) and the Linux install |
 | `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, a build with the oldest supported Xcode, the Go helper for Reach Home, and the release signing script |
 | `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
-| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app |
+| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app; the Go tests of the Android apps' VPN (`androidtunnel/`) and its library; no APK has a native library that isn't on the list, or another VPN service than the app's |
 | `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`); the `.msi` carries the part that connects, byte for byte as built |
 | `wintunnel` | Windows | What connects the Windows app's computer, for pull requests that change it and with its box ticked: built, installed for a standard account, connected to a server on the same machine, the block, a second account, removed, the app deleted; each defence is taken out of a copy, and a test has to fail; then the app's side drives the same program |
 | `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |

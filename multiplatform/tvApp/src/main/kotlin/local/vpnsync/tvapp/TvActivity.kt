@@ -31,7 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import local.vpnsync.Strings
-import local.vpnsync.link.WireGuardTunnel
+import local.vpnsync.link.AndroidTunnel
 import local.vpnsync.link.startedSince
 import local.vpnsync.platform.AndroidPlatform
 import local.vpnsync.platform.MemorySecrets
@@ -65,7 +65,7 @@ object Tv {
         val store = Store(demo = demo, platform = platform, appVersion = { "" })
         store.vpnOn = { made?.on == true }
         servers = TvServers(store, if (demo) TvPin(MemorySecrets()).apply { set("042042") } else TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
-        TvModel(if (demo) MemoryPrefs() else platform.prefs, if (demo) MemorySecrets() else platform.secrets, WireGuardTunnel(app, platform.bridge), scope, { homeAddress(app) },
+        TvModel(if (demo) MemoryPrefs() else platform.prefs, if (demo) MemorySecrets() else platform.secrets, AndroidTunnel(app, platform.bridge), scope, { homeAddress(app) },
             otherVpn = { otherVpn(app) }, takeServers = { servers.take(it) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }

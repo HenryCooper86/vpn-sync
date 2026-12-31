@@ -14,6 +14,7 @@ import local.vpnsync.cloud.APIKeyPair
 import local.vpnsync.cloud.AWSKey
 import local.vpnsync.cloud.CloudProvider
 import local.vpnsync.cloud.FirewallPlan
+import local.vpnsync.link.LinkType
 import local.vpnsync.model.ConnectionReport
 import local.vpnsync.model.DemoReport
 import local.vpnsync.model.ProfileFile
@@ -296,18 +297,35 @@ suspend fun Profiles.fetch(device: String, server: String, store: Store): List<P
 }
 
 /**
- * One device's own WireGuard profile as text, or null when it has none. Read from the server and never written here: for
- * a TV that gets it ([local.vpnsync.tv.TvSender]).
+ * One device's profiles as text, by type, in the order a choice lists them; empty when it has none that can be used. One
+ * fetch brings them all. Read from the server and never written here.
  */
-suspend fun Store.wireGuardProfile(server: String, device: String): String? = withContext(main) {
+suspend fun Store.deviceProfiles(server: String, device: String): Map<LinkType, String> = withContext(main) {
     val files = if (demo) Profiles.demoFiles(device, server) else {
         val r = run(server, Profiles.command(device), timeout = 60)
         if (r.code < 0) throw SSHError.Closed
         if (r.code != 0) throw StoreError.Failed(r.stderr.ifEmpty { tr("Couldn't get %@'s profiles.", device) })
         withContext(io) { Tar.read(r.stdout) }
     }
-    files.firstOrNull { (path, _) -> ProfileFile.place(path).let { it.addon == null && it.file == "$device.conf" } }?.second?.decodeToString()
+    val found = mutableMapOf<LinkType, String>()
+    for ((path, data) in files) {
+        val (addon, file) = ProfileFile.place(path)
+        val type = when {
+            addon == null && file == "$device.conf" -> LinkType.WireGuard
+            addon == "amneziawg" && file == "amneziawg-$device.conf" -> LinkType.AmneziaWG
+            // (Stage 2 adds the Reality, Hysteria2 and Shadowsocks links here, Stage 3 OpenVPN's .ovpn)
+            else -> continue
+        }
+        if (type !in found) found[type] = data.decodeToString()
+    }
+    found.toSortedMap()
 }
+
+/**
+ * One device's own WireGuard profile as text, or null when it has none. Read from the server and never written here: for
+ * a TV that gets it ([local.vpnsync.tv.TvSender]).
+ */
+suspend fun Store.wireGuardProfile(server: String, device: String): String? = deviceProfiles(server, device)[LinkType.WireGuard]
 
 /** The 24-hour (3-day, 7-day) report, with the ports the provider's firewall keeps out when this device can tell. */
 suspend fun Store.loadReport(name: String, ports: List<ServerPort>, hours: Int = 24): ConnectionReport = withContext(main) {

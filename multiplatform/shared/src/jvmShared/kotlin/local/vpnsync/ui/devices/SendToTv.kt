@@ -1,4 +1,4 @@
-// Send to TV: a device's WireGuard profile to the VPN Sync app on a TV that shows its address and code (docs/tv-app.md).
+// Send to TV: a device's WireGuard or AmneziaWG profile to the VPN Sync app on a TV that shows its address and code (docs/tv-app.md).
 // From a device's page or menu, or from the TV's QR code, which opens the app with both filled in.
 package local.vpnsync.ui.devices
 
@@ -28,11 +28,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import local.vpnsync.link.LinkType
+import local.vpnsync.link.ProfileCheck
+import local.vpnsync.link.TypedProfile
 import local.vpnsync.model.DeviceKind
 import local.vpnsync.store.Store
+import local.vpnsync.store.deviceProfiles
 import local.vpnsync.store.said
 import local.vpnsync.store.serversForTv
-import local.vpnsync.store.wireGuardProfile
 import local.vpnsync.store.withJumps
 import local.vpnsync.tr
 import local.vpnsync.tv.TvAddress
@@ -44,14 +47,22 @@ import local.vpnsync.tv.TvServerKeys
 import local.vpnsync.ui.LucideIcon
 import local.vpnsync.ui.Sheet
 import local.vpnsync.ui.Sheets
+import local.vpnsync.ui.link.TypeChoice
 import local.vpnsync.ui.mainButtonColors
 import local.vpnsync.ui.palette
+
+/** The types a TV is sent. */
+private val SENDABLE = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
+
+/** [TvSender.send], told the type of the profile that goes: what an old TV answers then means it's old. */
+internal fun sendToTv(a: TvAddress, p: TvHandOver): TvSender.Result =
+    TvSender.send(a, p, type = (p as? TvProfile)?.let { ProfileCheck.typeOf(it.conf) } ?: LinkType.WireGuard)
 
 internal class SendToTvModel(
     val store: Store, server: String, device: String?, scanned: TvAddress? = null,
     /** Servers to manage from the TV, in place of a device's profile. */
     servers: Boolean = false,
-    private val send: (TvAddress, TvHandOver) -> TvSender.Result = { a, p -> TvSender.send(a, p) },
+    private val send: (TvAddress, TvHandOver) -> TvSender.Result = ::sendToTv,
 ) {
     var sheet: Sheet? = null
     /** Whether the server and device are chosen here (the TV's QR code doesn't say whose it is). */
@@ -67,6 +78,13 @@ internal class SendToTvModel(
     var working by mutableStateOf(false); private set
     var sent by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
+    /** The types the device's profile can be sent as, as far as they were looked up. */
+    private var found by mutableStateOf<Set<LinkType>>(emptySet())
+    /** The one the person chose; null: the usual one. */
+    private var asked by mutableStateOf<LinkType?>(null)
+    val type: LinkType get() = asked ?: usual(found)
+    /** What there is to choose from: nothing, unless there is more than one, or the chosen one is gone. */
+    val choices: List<LinkType> get() = if (found.size > 1 || asked?.let { it !in found } == true) LinkType.entries.filter { it in found } else emptyList()
 
     private var job: Job? = null
     private var closed = false
@@ -80,8 +98,24 @@ internal class SendToTvModel(
     /** What is wrong with the address, once it's typed whole: only a TV on the home network is sent to. */
     val addressProblem: Boolean get() = at.count { it == '.' } >= 3 && !at.endsWith(".") && TvAddress.of(at, "0".repeat(TvCode.LENGTH)) == null
 
-    fun choose(server: String) { if (server != this.server) { this.server = server; device = null; suggest() } }
-    fun pick(device: String) { this.device = device }
+    fun choose(server: String) { if (server != this.server) { this.server = server; device = null; forgetTypes(); suggest() } }
+    fun pick(device: String) { if (device != this.device) { this.device = device; forgetTypes() } }
+    fun useType(type: LinkType) { asked = type; error = null }
+    private fun forgetTypes() { found = emptySet(); asked = null }
+    private fun usual(of: Set<LinkType>): LinkType = if (LinkType.WireGuard in of) LinkType.WireGuard else of.minOrNull() ?: LinkType.WireGuard
+    /** (An AmneziaWG one that a TV would refuse isn't one to choose.) */
+    private suspend fun profiles(server: String, device: String) = store.deviceProfiles(server, device).filter { (type, text) ->
+        type == LinkType.WireGuard || type in SENDABLE && ProfileCheck.problem(TypedProfile(type, text)) == null
+    }
+
+    /** Which types the device has, for the choice. What goes wrong is said by Send, which asks again. */
+    suspend fun look() {
+        if (servers || sent) return
+        val s = server
+        val d = device ?: return
+        val types = try { profiles(s, d).keys } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        if (s == server && d == device) found = types
+    }
     fun send(servers: Boolean) { if (choosing) { this.servers = servers; error = null } }
     fun toggle(name: String) { if (name in picked) picked -= name else picked += name }
 
@@ -99,11 +133,19 @@ internal class SendToTvModel(
         val s = server
         if (!ready) return
         working = true; error = null
+        // (as it is when Send is pressed: a look that is still under way has offered nothing yet)
+        val offered = choices.isNotEmpty()
         job = store.launchChange {
             try {
-                val conf = store.wireGuardProfile(s, d)
-                if (conf == null) { error = tr("%@ has no WireGuard profile, which is what the TV connects with.", live?.title(d) ?: d); return@launchChange }
+                val all = profiles(s, d)
+                if (all.isEmpty()) { error = tr("%@ has no profile that the TV can connect with.", live?.title(d) ?: d); return@launchChange }
                 if (closed) return@launchChange
+                found = all.keys
+                // (there is something to choose that the person hasn't seen: it's shown, and nothing goes yet)
+                if (!offered && all.size > 1) { error = tr("%@ has more than one type. Choose one above, then press Send.", live?.title(d) ?: d); return@launchChange }
+                // (a type that was chosen and is gone isn't swapped for another)
+                val t = type
+                val conf = all[t] ?: run { error = tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", t.shown, live?.title(d) ?: d, s); return@launchChange }
                 sending = true
                 val r = if (store.demo) TvSender.Result.Sent else withContext(store.io) { send(a, TvProfile(s, d, conf)) }
                 if (r == TvSender.Result.Sent) { sent = true; code = ""; sheet?.dismissLabel = tr("Done") }
@@ -174,6 +216,7 @@ internal fun SendToTvContent(m: SendToTvModel) {
     val d = m.device
     val title = d?.let { live?.title(it) ?: it }
     LaunchedEffect(m.server, m.servers) { if (m.choosing && !m.servers) { if (m.devices.isEmpty()) live?.refreshDevices(); m.suggest() } }
+    LaunchedEffect(m.server, d, m.servers) { m.look() }
     Column(Modifier.fillMaxWidth()) {
         if (m.sent) {
             FormSection(footer = if (m.servers) tr("To take them off again, choose Manage Servers there.") else tr("The TV has its own copy now. Nothing was kept on this device.")) {
@@ -209,6 +252,9 @@ internal fun SendToTvContent(m: SendToTvModel) {
                 MenuPicker<String?>(tr("Device"), listOfNotNull(if (d == null) null to tr("Choose…") else null) + m.devices.map { it to (live?.title(it) ?: it) }, d) { it?.let(m::pick) }
             }
         }
+        if (!m.servers && m.choices.isNotEmpty()) FormSection(header = tr("Connect with")) {
+            for (type in m.choices) row { TypeChoice(type, type == m.type, "tv-send-type-${type.id}", enabled = !m.working) { m.useType(type) } }
+        }
         FormSection(
             header = if (m.choosing || m.servers) tr("The TV") else tr("%@ on %@", title ?: "", m.server),
             footer = if (m.servers) tr("On the TV, open VPN Sync and choose Add from Phone or Computer. It shows both. Send only to your own TV: whoever has these keys controls your servers.")
@@ -218,7 +264,7 @@ internal fun SendToTvContent(m: SendToTvModel) {
             if (m.addressProblem) row { NoteRow(tr("That isn't an address on a home network."), palette.warning) }
             row { RowTextField(m.code, { m.code = it.uppercase() }, tr("Code, like %@", "7K2M-9QXA-4TBE"), RowPadding.fillMaxWidth().testTag("tv-send-code"), enabled = !m.working, description = tr("Code on the TV")) }
         }
-        if (!m.servers && d != null && live?.wgOnline(d) == true) FormSection {
+        if (!m.servers && d != null && m.type == LinkType.WireGuard && live?.wgOnline(d) == true) FormSection {
             row { NoteRow(tr("%@ is connected with WireGuard right now. If that isn't this TV, send another device's profile: two can't use one at the same time.", title ?: d), palette.warning) }
         }
         FormError(m.error)

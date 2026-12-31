@@ -42,6 +42,19 @@
             android:foregroundServiceType="systemExempted"
             tools:ignore="ForegroundServicePermission" />
 
+        <!-- The app's VPN, for every type (shared: link/TunnelService.kt). Android starts it by its action for Always-on VPN, so
+             there is one in the app and no more: WireGuard's library, which only reads the profiles here, brings another. -->
+        <service
+            android:name="local.vpnsync.link.TunnelService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+        <!-- (lint: the class is in WireGuard's library, which only this line takes its service out of) -->
+        <service android:name="com.wireguard.android.backend.GoBackend$VpnService" tools:node="remove" tools:ignore="MissingClass" />
+
         <receiver android:name=".StartReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
