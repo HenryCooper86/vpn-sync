@@ -29,6 +29,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -1163,9 +1164,9 @@ func TestATunThatGoesAwayFromXray(t *testing.T) {
 func TestOnlyOneXray(t *testing.T) {
 	settings := shadowsocksTo(freePort(t), "AAAAAAAAAAAAAAAAAAAAAA==:AQEBAQEBAQEBAQEBAQEBAQ==")
 	c, _, _ := up(t, settings, yes)
-	fd, _ := newPhone(t)
-	if _, err := Start(Xray, fd, settings, yes); err != ErrBusy || open(fd) {
-		t.Errorf("%v, tun open: %v", err, open(fd))
+	fd, p := newPhone(t)
+	if _, err := Start(Xray, fd, settings, yes); err != ErrBusy || p.hasTun(t) {
+		t.Errorf("%v, tun open: %v", err, p.hasTun(t))
 	}
 	if _, err := c.Stats(); err != nil {
 		t.Errorf("the first one: %v", err)
@@ -1212,6 +1213,49 @@ func TestSettingsAreAsXrayReadsThem(t *testing.T) {
 		same(got.server.SenderSettings, want.Outbound[0].SenderSettings)
 		if got.server.Tag != want.Outbound[0].Tag || got.mtu != 1500 {
 			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// The apps' settings for a server's link (XrayConfig.kt makes these files, and its test holds it to them) are taken here,
+// and by everything that they are given to: what the apps write and what is read here is written down twice.
+func TestGoldenConfigsLoad(t *testing.T) {
+	files, err := filepath.Glob("../testdata/xray/*.json")
+	if err != nil || len(files) < 5 {
+		t.Fatalf("%d files: %v", len(files), err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := os.ReadFile(strings.TrimSuffix(f, ".json") + ".address")
+		if err != nil {
+			t.Fatal(err)
+		}
+		address := `"` + strings.TrimSpace(string(at)) + `"`
+		if strings.Count(string(b), address) != 1 {
+			t.Fatalf("%s: %s isn't in it once", f, address)
+		}
+		// (IPv6 as the apps write it, without brackets)
+		for _, address6 := range []string{address, `"2001:db8:0:0:0:0:0:7"`} {
+			s, err := readXray(strings.Replace(string(b), address, address6, 1))
+			if err != nil {
+				t.Errorf("%s, %s: %v", f, address6, err)
+				continue
+			}
+			if s.mtu != 1500 {
+				t.Errorf("%s: MTU %d", f, s.mtu)
+			}
+			fd, _ := newPair(t)
+			tun := os.NewFile(uintptr(fd), "tun")
+			i, err := newInstance(&runTun{file: tun, done: make(chan struct{})}, s, new(counter), new(counter))
+			if err != nil {
+				t.Errorf("%s, %s: %v", f, address6, err)
+			} else {
+				i.close()
+			}
+			tun.Close()
 		}
 	}
 }
