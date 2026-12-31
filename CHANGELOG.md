@@ -2,28 +2,46 @@
 
 ## Unreleased
 
-- **Choose what to connect with** on an Android phone or TV: **WireGuard**, as before and unless you choose another, or
-  **AmneziaWG**, which is WireGuard in disguise for networks that block it, with the standard or the stronger disguise.
-  The server needs the AmneziaWG add-on. On the phone it's **Connect with** in **This Phone**, for each server;
-  **Look for Other Types** is for a phone set up before, and for a chosen type that has come back. If the chosen type is
-  gone from the server, the app says so and doesn't switch to WireGuard by itself. Turning on the stronger disguise for
-  this phone leaves it connected until its new profile is there. With AmneziaWG the phone goes straight to the server,
-  not through another one first. The Linux and Windows apps still connect with WireGuard only, and the Mac and iPhone
-  are as they were.
-- **The Android apps run their VPN with a library and service of their own** now, for both types. Always-on VPN,
-  Block connections without VPN, the choice of apps, the tile and the notification work as before. The apps are smaller,
-  by up to about 9 MB. 32-bit x86 Android devices are no longer supported; arm64, 32-bit ARM and x86_64 are.
-- **AmneziaWG goes to a TV too**, from the Android, Windows and Linux app, which let you choose when the device has both
-  types. A TV that has both has its own **Connect with** row, and that is where its type is switched: sending a profile
-  again, from the Mac too, doesn't switch it. While it is set to AmneziaWG for a server, a profile for another device of
-  that server is added but not switched to. The Mac app, the command and the iPhone send WireGuard for now. A TV with
-  an older VPN Sync says it is too old for AmneziaWG.
+- **Choose what to connect with** on an Android phone or TV: **WireGuard**, as before and unless you choose another;
+  **AmneziaWG**, which is WireGuard in disguise for networks that block it, with the standard or the stronger disguise;
+  **Reality**, which looks like a visit to an ordinary website; **Hysteria2**, for poor connections; or
+  **Shadowsocks**. The server needs to have the type: AmneziaWG, Hysteria2 and Shadowsocks are add-ons. On the phone
+  it's **Connect with** in **This Phone**, for each server; **Look for Other Types** is for a phone that has only
+  WireGuard so far, and for a chosen type that has come back. If the chosen type is gone from the server, the app says
+  so and doesn't switch to WireGuard by itself. Turning on the stronger disguise for this phone leaves it connected
+  until its new profile is there. With any type but WireGuard the phone goes straight to the server, not through
+  another one first. The Linux and Windows apps still connect with WireGuard only, and the Mac and iPhone are as they
+  were.
+- **With Reality, Hysteria2 and Shadowsocks**, IPv6 is blocked rather than carried, names are looked up at 1.1.1.1
+  and 8.8.8.8 through the tunnel, and a change of network cuts the connections that are open, which apps then make
+  again. Reality doesn't carry UDP to port 443, so a browser goes over TCP instead of QUIC. Reality over XHTTP and
+  TUIC aren't among the types (TUIC's client code is under the GPL), and OpenVPN comes later. As with the others,
+  **Connected** is shown only once a real answer has come back through the tunnel.
+- **The apps read the server's links strictly**: only what a VPN Sync server writes is taken. A Hysteria2 link has to
+  carry the server's certificate (`pinSHA256`), which links from server tools of before 5 December 2026 don't. An
+  update of the server tools (**Set Up This Server…**) now writes the add-ons' links again, so such a link gets it.
+  No key changes and nothing restarts.
+- **The Android apps run their VPN with a library and service of their own** now, for every type. Always-on VPN,
+  Block connections without VPN, the choice of apps, the tile and the notification work as before. The library holds
+  WireGuard's code, AmneziaWG's and the parts of Xray that Reality, Hysteria2 and Shadowsocks need, so the phone's app
+  and the TV's are now about 43 MB each, up from about 32 MB. 32-bit x86 Android devices are no longer supported;
+  arm64, 32-bit ARM and x86_64 are.
+- **The other types go to a TV too**, from the Android, Windows and Linux app, which let you choose when the device has
+  more than one. A TV that has more than one has its own **Connect with** row, and that is where its type is switched:
+  sending a profile again, from the Mac too, doesn't switch it. While it is set to another type than WireGuard for a
+  server, a profile for another device of that server is added but not switched to. A link whose server is on a home
+  network isn't taken by a TV. The Mac app, the command and the iPhone send WireGuard for now. A TV with an older VPN
+  Sync says it is too old for the other types.
 - **The TV takes only profiles written the way the servers write them** now. One with settings added by hand is refused.
 - **Licences**: a page in the Android apps with the licences of the open-source code inside their VPN. On the phone in
-  **Settings**; on the TV in its settings, and on the first screen while it has no servers.
-- **Known:** all of this has been tried only on Android emulators (a phone with API 37, a TV with API 36) against
-  servers in containers. No real phone or TV, a real sleep, a 32-bit device, an Android below 16, or an update over
-  the published app has been tried.
+  **Settings**; on the TV in its settings, and on the first screen while it has no servers. Three parts, Xray-core, its
+  REALITY code and a small scripting bridge it uses (gopher-luar), are under the Mozilla Public License 2.0; the page
+  says where their source is. Nothing under the GPL or the LGPL is in the apps: an LGPL rate limiter that Xray's
+  Reality code asks for is replaced by a small one of VPN Sync's own.
+- **Known:** WireGuard and AmneziaWG have been tried only on Android emulators (a phone with API 37, a TV with API 36)
+  against servers in containers. For Reality, Hysteria2 and Shadowsocks only the apps' library has been tried, on
+  Linux, against servers in containers. No real phone or TV, a real sleep, a 32-bit device, an Android below 16, or an
+  update over the published app has been tried.
 - **The notification on an Android phone says more.** While the phone is connected it counts the time and shows
   what has been received and sent. Pulled down, it also says how fast each is going now, which device this phone
   is on the server, and since when it has been connected. The figures move every two seconds while the screen is

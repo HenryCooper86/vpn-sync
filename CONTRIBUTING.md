@@ -13,6 +13,7 @@ do before you write it.
 | `shared/` | Swift the Mac and iPhone apps use |
 | `apple/` | What would connect the Mac and the iPhone by WireGuard: built only with `VPNSYNC_TUNNEL`, compiled but never run ([why](docs/apple-release.md#the-day-you-have-the-account-the-vpn-on-this-mac-and-iphone)) |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app (Kotlin, Compose Multiplatform), with its own SSH client |
+| `androidtunnel/` | The library that connects the Android phone's and TV's apps (Go and a little C): WireGuard's code, AmneziaWG's and parts of Xray ([more](androidtunnel/README.md)) |
 | `homegate/` | The Go program that lets a Mac be the one at home for Reach Home |
 | `wintunnel/` | The Go program that connects the Windows app's computer: a service that runs as SYSTEM, and its commands |
 | `server/` | What's installed on a server: `install.sh`, the tools in `bin/`, one script per add-on |
@@ -58,7 +59,11 @@ for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python
 (cd multiplatform && ./gradlew :shared:desktopTest)  # the Android, TV, Windows and Linux apps' logic and screens
 (cd homegate && go vet . && go test ./...)           # the Go helper for Reach Home
 (cd wintunnel && go test ./...)                      # what connects the Windows computer: what needs no Windows
+(cd androidtunnel && go vet ./... && go test ./...)  # what connects the Android apps (with a JDK in JAVA_HOME also from Java)
 ```
+
+The Android apps need that library built before they are: `androidtunnel/build.sh` (Go and Android's NDK 29.0.14206865).
+Its licences are in `androidtunnel/LICENSES.txt`; a test there fails when what is compiled in and that file differ.
 
 Each file says at its top what it covers and how it runs. The ones that download real software
 (`tests/server/test_reality.sh` and others) take longer and need the network. `tests/test_app_buttons.py`

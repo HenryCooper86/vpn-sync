@@ -291,7 +291,8 @@ it opens; the second sees the sites and only the first server's address. Sites s
 ### Send to TV
 
 VPN Sync for Android TV and Google TV ([how to install it](../README.md#install)) connects the TV itself, with
-WireGuard or AmneziaWG. A device's profile gets there without typing a key with the remote:
+WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks. A device's profile gets there without typing a key with the
+remote:
 
 1. On the TV, open VPN Sync and choose **Add from Phone or Computer**. It shows an address, a code and a QR code.
 2. On an iPhone or an Android phone that has VPN Sync, scan the QR code with the camera, choose the device and press
@@ -303,19 +304,22 @@ WireGuard or AmneziaWG. A device's profile gets there without typing a key with 
 - Both must be on the same network, and any other VPN app on the TV must be off while you send: Android keeps the profile
   from arriving otherwise. An iPhone asks once whether VPN Sync may use the local network.
 - The profile goes straight to the TV, encrypted with the code. A code works once, for 10 minutes.
-- **AmneziaWG:** the Android, Windows and Linux app can send it, with the standard or the stronger disguise. When the
-  device has both types, choose under **Connect with** before you send. The Mac app, the command and the iPhone send
-  WireGuard for now. A TV with an older VPN Sync answers that it is too old for AmneziaWG: update it there first.
-- A TV that was sent both types for a server has a **Connect with** row to choose between them, and shows the server
-  "as" the device, "with AmneziaWG", when that is the one. The other types still need their own apps.
+- **Other types:** the Android, Windows and Linux app can also send AmneziaWG (with the standard or the stronger
+  disguise), Reality, Hysteria2 and Shadowsocks ([which to choose](#the-vpn-on-your-android-phone)). When the device
+  has more than one type, choose under **Connect with** before you send. The Mac app, the command and the iPhone send
+  WireGuard for now. A TV with an older VPN Sync answers that it is too old: update it there first. TUIC and OpenVPN
+  still need their own apps.
+- A TV that was sent more than one type for a server has a **Connect with** row to choose between them, and shows the
+  server "as" the device, "with AmneziaWG" for example, when the type isn't WireGuard.
 - The TV connects with the type of the first profile it gets for a server. After that you switch it on the TV: sending a
   profile again, from the Mac for example, refreshes that type and leaves the TV on the one it uses. A WireGuard
-  profile with new keys (after **Replace Keys…**, say) also removes the old AmneziaWG one, if the TV also has a
-  WireGuard one for it. If that was the type in use, the TV disconnects and says to choose another.
-- While the TV is set to AmneziaWG for a server, a profile for another device of that server is added to the list but
-  isn't switched to: choose it under **Connect through**.
+  profile with new keys (after **Replace Keys…**, say) also removes the old ones of the other types, if the TV also has
+  a WireGuard one for it. If one of those was the type in use, the TV disconnects and says to choose another.
+- While the TV is set to another type than WireGuard for a server, a profile for another device of that server is added
+  to the list but isn't switched to: choose it under **Connect through**.
 - The TV takes only profiles written the way the servers write them. One you edited by hand to add settings is
-  refused.
+  refused. So is a Reality, Hysteria2 or Shadowsocks link whose server is on a home network: WireGuard or AmneziaWG
+  work for that.
 - **Licences**, the open-source code inside the app's VPN, is on the TV's first screen, or in **Settings** under
   **Manage Servers** once it has servers.
 - For a TV that is sold or lost: **Replace Keys…** or **Remove Device…**, as for any device.
@@ -479,7 +483,8 @@ The **+** next to the services installs more on a server:
   links also name the certificate itself (`pinSHA256`): an app that can hold a server to it takes no other
   server for yours. Hysteria's own apps do, and so do apps built on Clash Meta with a subscription's profile;
   an app that can't goes on as before. Apps built on Xray (such as v2rayNG) no longer skip the check at all:
-  they hold the server to the certificate named in the link, so the link works there as it is. TUIC needs an app
+  they hold the server to the certificate named in the link, so the link works there as it is. So does VPN Sync on
+  an Android phone or TV, which can [connect with Reality, Hysteria2 and Shadowsocks itself](#the-vpn-on-your-android-phone). TUIC needs an app
   built on sing-box or Clash Meta, as Xray has no TUIC. Hysteria2's obfuscation password keeps strangers out either way.
 - **Port hopping** (Hysteria2's entry in the **+**): a range of UDP ports, 20000-20199 unless you choose, leads to
   Hysteria2's own and is named in its links, for networks that slow one port down. Off until you turn it on. On
@@ -878,31 +883,53 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 ## The VPN on your Android phone
 
-The Android app connects the phone it is on, with WireGuard or AmneziaWG, so it needs no other app for that. (The
+The Android app connects the phone it is on, with WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks, so it needs
+no other app for those. (The
 Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so does the
 [Windows app](#the-vpn-on-your-windows-computer). On the iPhone and iPad and the Mac, devices still connect with
 [the apps made for it](https://vpnsync.bionicloud.net/apps/); [why](#the-vpn-on-your-mac-and-iphone).)
 
 - **Set it up:** on the first screen, **Use the VPN on This Phone → Set Up…**. Choose which of the server's devices
-  this phone is, or make a **New Device…**. Its profiles, WireGuard's and AmneziaWG's, are fetched over SSH and
-  kept on the phone. With more than one server, the card's sheet, **This Phone**, chooses which to connect through,
+  this phone is, or make a **New Device…**. Its profiles, one for each type the server has for it, are fetched over SSH
+  and kept on the phone. With more than one server, the card's sheet, **This Phone**, chooses which to connect through,
   or **Best Server Now**.
-- **Connect with:** in **This Phone**, for each server, choose among the types this device has there. **WireGuard**
-  is the usual one, fast and easy on the battery, and what you get unless you choose another. **AmneziaWG** is
-  WireGuard in disguise, for networks that block WireGuard: it needs the [AmneziaWG add-on](#add-ons) on the
-  server, and works with the standard and the stronger disguise, whichever the device has. The card and the
-  notification name the type when it isn't WireGuard.
-  - Set up before the app could do this, or added the add-on since? The app looks when you open **This Phone**, and
-    **Look for Other Types** looks again. It is there too when the type you chose is gone, to find it once it is back.
+- **Connect with:** in **This Phone**, for each server, choose among the types this device has there. **WireGuard** is
+  what you get unless you choose another. The card and the notification name the type when it isn't WireGuard.
+
+  | Type | When to choose it | What the server needs |
+  |---|---|---|
+  | **WireGuard** | The usual one. Fast, and easy on the battery. | WireGuard |
+  | **AmneziaWG** | WireGuard in disguise, for networks that block WireGuard. Standard or stronger disguise, whichever the device has. | The [AmneziaWG add-on](#add-ons) |
+  | **Reality** | Looks like a visit to an ordinary website. For strict networks. | VLESS + Reality |
+  | **Hysteria2** | Fast on poor connections. Uses UDP, which some networks slow down. | The [Hysteria2 add-on](#add-ons) |
+  | **Shadowsocks** | Simple and light. Encrypted, but not disguised. | The [Shadowsocks add-on](#add-ons) |
+
+  - Only WireGuard on the phone so far, and the server has more? The app looks when you open **This Phone**, and
+    **Look for Other Types** looks again. That row is also there when the type you chose is gone, to find it once it is
+    back.
+  - Added an add-on when the phone already had two or more types for that server? The app doesn't look for it by
+    itself, and has no row for that. **Stop Using the VPN on This Phone…** and set it up again. That removes the
+    profiles of every server and turns off connecting by itself.
   - If the server no longer has the type you chose, the app doesn't switch to WireGuard by itself: on a network that
     blocks WireGuard, plain WireGuard could give you away. It says so, and **Choose Type…** picks another.
   - Change or renew the disguise in this app, and the phone gets its new AmneziaWG profile. Turning on the stronger
     disguise leaves the phone connected until that profile is there; going back to the standard one, or renewing,
     disconnects it for the change. Changed somewhere else,
     and it says **No Answer**? Press **Get Its Profile Again**.
-  - With AmneziaWG the phone goes straight to the server, also when the device normally goes through
+  - With any type but WireGuard the phone goes straight to the server, also when the device normally goes through
     [another server first](#two-servers-in-a-row). The list says so.
-  - Speed caps and AdGuard Home's filter don't cover AmneziaWG ([limits](#limits-worth-knowing)).
+  - Speed caps and AdGuard Home's filter don't cover AmneziaWG, Reality, Hysteria2 or Shadowsocks. Hysteria2 and
+    Shadowsocks data is counted only with counting switched on ([limits](#limits-worth-knowing)).
+  - With **Reality**, **Hysteria2** and **Shadowsocks**:
+    - IPv6 is blocked rather than carried, and names are looked up at 1.1.1.1 and 8.8.8.8 through the tunnel.
+    - When the phone changes networks, open connections are cut and apps make new ones.
+    - Reality doesn't carry UDP to port 443, so a browser goes over TCP instead of QUIC.
+    - Reality over XHTTP can't be used here.
+  - **Hysteria2 isn't in the list though the server has it?** Its link may be from older server tools, without the
+    server's certificate. Choose **Set Up This Server…** in the server's menu, which writes the links again, then get
+    the profiles as above. When the device has nothing else to connect with, the app says so: "This Hysteria2 link has
+    no certificate pin, so VPN Sync can't tell your server from another. Choose Set Up This Server… in the server's
+    menu, then try again."
 - **Connect** and **Disconnect** are on the card. Android asks once whether VPN Sync may be the VPN. While it's
   connected a notification says how the connection is and has **Disconnect**, and you can put the tile **VPN Sync**
   among Android's quick settings. Connected, the notification also counts the time and shows what has been received
@@ -930,7 +957,7 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
 
 What it can't do:
 
-- **Only WireGuard and AmneziaWG.** Reality, Hysteria2, Shadowsocks, TUIC and OpenVPN stay with their own apps.
+- **No TUIC or OpenVPN.** They stay with their own apps, as does Reality over XHTTP.
 - **One device, one place.** A profile used on two devices at once makes both drop. Give the phone a device of its
   own.
 - Android runs one VPN at a time: connecting here takes over from another VPN app.
@@ -994,7 +1021,7 @@ sudo /usr/lib/vpn-sync-link/vpn-sync-link remove
 
 What it can't do:
 
-- **Only WireGuard** (the [Android app](#the-vpn-on-your-android-phone) also has AmneziaWG), and a device of its
+- **Only WireGuard** (the [Android app](#the-vpn-on-your-android-phone) has other types too), and a device of its
   own for this computer: a profile used on two devices at once makes both drop. It can't choose which apps use the
   VPN.
 - **What was never tried:** the part that runs as root is tested in containers with Ubuntu 24.04 (NetworkManager) and Debian 12
@@ -1073,7 +1100,7 @@ uninstall VPN Sync, connecting nothing. To remove it then, open **Command Prompt
 
 What it can't do:
 
-- **Only WireGuard** (the [Android app](#the-vpn-on-your-android-phone) also has AmneziaWG), and a device of its
+- **Only WireGuard** (the [Android app](#the-vpn-on-your-android-phone) has other types too), and a device of its
   own for this computer: a profile used on two devices at once makes both drop.
 - **Not on Windows:** connecting away from Wi-Fi you trust, and choosing which apps use the VPN.
 - **What was tried, and what wasn't:** this was tried only on GitHub's Windows Server machine (windows-2025), with a test server on
