@@ -172,7 +172,7 @@ def unbound(provider, ip):
     return "\n".join(lines) + "\n"
 
 
-def ask(ip, src=""):
+def ask(ip, src=None):
     """(a few names, so that one that's gone or blocked says nothing about the resolver)"""
     for name in ("example.com", "www.wikipedia.org", "www.apple.com"):
         n = secrets.randbits(16)
@@ -192,5 +192,5 @@ if __name__ == "__main__":
     if what == "rules": sys.stdout.write(rules(dict(a.split("=", 1) for a in args)))
     elif what == "unbound": sys.stdout.write(unbound(*args))
     elif what == "ip6": print(ip6())
-    elif what == "ask": sys.exit(0 if all(ask(args[0], a) for a in args[1:] or [""] if a or not args[1:]) else 1)
+    elif what == "ask": sys.exit(0 if all(ask(args[0], a) for a in args[1:] or [None] if a or not args[1:]) else 1)
     else: sys.exit(__doc__)

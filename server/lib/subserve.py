@@ -53,7 +53,8 @@ def language(header):
     best = {"en": 0.0, "zh": 0.0}
     for part in header[:500].lower().split(","):
         tag, _, rest = part.strip().partition(";")
-        q = re.fullmatch(r"\s*q=([01](?:\.[0-9]{0,3})?)\s*", rest)
+        rest = rest.strip()
+        q = re.fullmatch(r"q=([01](?:\.[0-9]{0,3})?)", rest)
         q = float(q.group(1)) if q else (0.0 if rest else 1.0)
         if tag[:2] in best and tag[2:3] in ("", "-"):
             best[tag[:2]] = max(best[tag[:2]], q)
