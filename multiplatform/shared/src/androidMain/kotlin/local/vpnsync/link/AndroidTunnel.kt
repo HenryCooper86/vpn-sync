@@ -67,6 +67,7 @@ class AndroidTunnel(
     override suspend fun up(profile: TypedProfile, options: LinkOptions): Unit = one.connect(profile, options, around)
 
     override fun shut(): Boolean = one.shut
+    override suspend fun shutAgain(options: LinkOptions): Unit = one.shutAgain(options, around)
     override fun callOff() = one.callOff()
     override suspend fun stopTrying() { withContext(Dispatchers.IO) { one.shut(null, around) } }
 

@@ -46,6 +46,8 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     /** How often what was on its way up in the place of such a one was given up. */
     var stopped = 0
     override suspend fun stopTrying() { stopped++ }
+    /** The app was ended while it was connected. */
+    override suspend fun shutAgain(options: LinkOptions) = alone { if (keepsShut && up == null) { up = "held"; over = LinkFailed(LinkFailed.Why.Other); log += "shut" } }
     /** How long the server's name is looked up, before anything else is touched: a name server that says nothing. [callOff] ends it. */
     var lookup = 0L
     private var going: Job? = null
@@ -392,6 +394,22 @@ class LinkTypesTest {
         f.openVpn(wg to f.plain); f.m.useType(f.tokyo, LinkType.OpenVPN); over(f); assertEquals(0, f.fake.stopped)
         f.secrets.values.remove("x.Tokyo/phone"); f.m.useType(f.tokyo, wg); advanceTimeBy(1_100)
         assertEquals(1, f.fake.stopped); assertEquals(LinkNote.NotReadable, f.m.note); assertEquals(0, f.fake.opened)
+    }
+
+    @Test fun afterTheAppWasEndedNothingComesBeforeItIsShut() = test { f ->
+        f.openVpn(wg to f.plain); f.m.useType(f.tokyo, wg); f.m.connect(); advanceTimeBy(2_100); assertEquals("true", f.prefs.values["x.reached"])
+        // of whichever type, with a name that isn't found
+        val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.fake.dead = true; g.m.connectAgain(started = false); advanceTimeBy(60_000)
+        assertEquals("shut", g.fake.log.first()); assertEquals(LinkNote.NoName, g.m.note); assertEquals(LinkState.NoAnswer, g.m.link); assertEquals(0, g.fake.opened)
+        // a clock that is still to be set comes first: the time comes over the network
+        val prefs = MemoryPrefs(); for ((k, v) in f.prefs.values) prefs.setString(k, v); prefs.setString("x.clock", (f.now() + 50_000).toString()); prefs.setBool("x.atStart", true)
+        val h = Fx(this, prefs, f.secrets, keepsShut = true); h.m.connectAgain(started = true); advanceTimeBy(48_000); assertTrue(h.fake.log.isEmpty())
+        advanceTimeBy(5_000); assertEquals(listOf("shut", "up $TOKYO"), h.fake.log); assertTrue(h.fake.options!!.hold)
+        // a profile that can't be read
+        f.secrets.values.remove("x.Tokyo/phone")
+        val i = Fx(this, f.prefs, f.secrets, keepsShut = true); i.m.connectAgain(started = false); advanceTimeBy(1_100)
+        assertEquals(listOf("shut"), i.fake.log); assertEquals(LinkState.NoAnswer, i.m.link); assertEquals(LinkNote.NotReadable, i.m.note); assertNotNull(i.m.stats?.over)
+        i.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, i.m.link); assertNull(i.fake.up); assertNull(f.prefs.values["x.reached"])
     }
 
     @Test fun oneThatWasOverBeforeTheFirstLookWasUpAllTheSame() = test { f ->

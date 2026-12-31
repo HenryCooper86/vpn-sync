@@ -70,8 +70,13 @@ interface LinkEngine {
     /** What is on its way up in the place of such a one is given up, and its place stays [shut]. */
     suspend fun stopTrying() {}
     /**
-     * What [up] is at isn't wanted any more: it needn't come to its end, and nothing is put up or started from here on. Called on
-     * the thread that it's called on, and waits for nothing. What it throws then says nothing.
+     * For a connection that was up before the system ended the app ([LinkOptions.hold]), and to come before all that can take its time or
+     * go wrong: it's [shut] from here on. Does nothing where there is something up. Throws [LinkFailed] when it can't; [up] tries it once more.
+     */
+    suspend fun shutAgain(options: LinkOptions) {}
+    /**
+     * What [up] or [shutAgain] is at isn't wanted any more: it needn't come to its end, and nothing is put up or started from here on. Called on
+     * the thread that they are called on, and waits for nothing. What they throw then says nothing.
      */
     fun callOff() {}
 
@@ -468,6 +473,8 @@ open class LinkModel(
         val n = asked
         fun anew() = asked != n
         if (opens && engine.shut()) down()
+        // (not with a clock that is still to be set: the time doesn't come in either then, and with an old one no server lets it in)
+        if (reached && still() && clockTold()) try { engine.shutAgain(options()) } catch (_: LinkFailed) {}
         val conf = conf(p)
         if (!still()) return
         if (conf == null) { gaveUp(p, if (type in has(p)) LinkNote.NotReadable else LinkNote.TypeGone); return }
@@ -525,10 +532,12 @@ open class LinkModel(
      * comes from before their last visit, and with the VPN up the right time couldn't come in: so the clock is waited for.
      */
     private suspend fun clockIsRight(p: LinkEntry) {
-        val last = prefs.string(kept + CLOCK)?.toLongOrNull() ?: return
         var waited = 0L
-        while (due(p) && now() < last && waited < CLOCK_MS) { delay(LOOK_MS); waited += LOOK_MS }
+        while (due(p) && !clockTold() && waited < CLOCK_MS) { delay(LOOK_MS); waited += LOOK_MS }
     }
+
+    /** Whether it isn't before a time that it was already. */
+    private fun clockTold(): Boolean = now() >= (prefs.string(kept + CLOCK)?.toLongOrNull() ?: 0)
 
     /**
      * Up. A server's name that isn't found is looked up again, since the network may be only just coming: after a power cut a
