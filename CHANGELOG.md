@@ -32,15 +32,19 @@
   can't use, or the server ended the connection. If it was connected before, still nothing gets out: the app says
   **No Answer** with the reason, and there is no internet. What ends that: a connection that works, **Disconnect**,
   **Get Its Profile Again** or new keys (the app asks first), removing the server or this device from it, a Wi-Fi you trust when
-  that setting is on and Always-on VPN isn't, or another VPN app. Pressing **Connect** there opens nothing on the way, also when the server's name isn't found.
+  that setting is on and Always-on VPN isn't, or another VPN app, which
+  then keeps the VPN until you press **Connect**. Pressing **Connect** there opens nothing on the way, also when the
+  server's name isn't found.
   **Get Its Profile Again** has to turn the VPN off to fetch the profile, and says so before it does; if the new one never
   connects, the VPN ends up off. As the phone goes over from UDP to TCP while
   connected, or is connected again after that, something can get out for a few milliseconds, about a tenth of a second
   when the choice of apps is another one; Android's own block closes that too. An app from the choice of apps that is
   uninstalled meanwhile ends no connection. Only a profile as VPN Sync's server writes it is taken. One with other
   lines, added by hand or written by another server, can't be used.
-- **After Android ended the app while it was connected**, or restarted with **Connect when this phone starts** on, nothing gets
-  out from the moment the app is back until it's connected or you disconnect, with every type. Android starts the app again
+- **After Android ended the app while it was connected**, or restarted with **Connect when this phone starts** on: with
+  OpenVPN nothing gets out from the moment the app is back until it's connected or you disconnect. The other types are as
+  before: with a server given by its address nothing gets out once the tunnel is up, which is at once; with one given by a
+  name everything is outside until the name is found. Android starts the app again
   between half a second and two seconds later when tried; until then everything is outside. A device whose clock is behind
   after a restart first gets the time, outside the VPN.
 - **Disconnect works at once while the server's name is looked up**, with every type, and nothing connects afterwards. It

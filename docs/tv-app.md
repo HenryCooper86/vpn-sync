@@ -32,12 +32,13 @@ server's word that it's up), **No answer** when it hasn't within 15 seconds (27 
 or three addresses), or when the last answer is older than 3 minutes.
 While there is no answer the TV's traffic isn't let out past the VPN: it stays up until Disconnect is pressed. That is also
 so when an OpenVPN connection that was up ends for good: the screen says **No answer** and why, and that the TV has no
-internet until you disconnect. What ends that is a connection that works, **Disconnect**, or removing the server from the TV.
+internet until you disconnect. What ends that is a connection that works, **Disconnect**, removing the server from the TV, or another VPN app that you connect with.
 A profile sent to the TV then, or another server chosen, takes its place: when that one connects, something can get out for
-the few milliseconds in which Android changes over (4 to 10 packets in 3 to 8 ms when tried, with one sent each millisecond); when it
-doesn't, nothing does, and the screen says what went wrong. When Android ends the app itself while it's connected, with any type,
-everything is outside until Android has started it again, between half a second and two seconds when tried; from then on nothing gets out until it's
-connected or you disconnect. The same after the TV has started, if it connects then. Only a TV whose clock is behind, as after a power cut, first gets the
+the few milliseconds in which Android changes over (3 to 10 packets in 3 to 8 ms when tried, with one sent each millisecond); when it
+doesn't, nothing does, and the screen says what went wrong. When Android ends the app itself while it's connected,
+everything is outside until Android has started it again, between half a second and two seconds when tried. With OpenVPN nothing gets out from then on until it's
+connected or you disconnect. With the other types, a server given by its address lets nothing out once its tunnel is up, which is at once; with one given by a
+name everything is outside until the name is found. The same after the TV has started, if it connects then. Only a TV whose clock is behind, as after a power cut, first gets the
 time, outside the VPN and for up to two minutes. Otherwise changing the
 server takes one tunnel down before the other is up; the new server's name is looked up before that, once: when
 it isn't found, the old tunnel may be the reason. When it can't connect at

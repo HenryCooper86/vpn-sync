@@ -948,7 +948,8 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
       VPN app that you connect with.
     - From there **Connect**, another server or another type opens nothing on the way, also when it doesn't work: the card
       then says what went wrong this time, such as that the server's name wasn't found, which takes up to about a
-      minute when nothing answers. **Get Its Profile Again** can only fetch the new profile outside the VPN. The app
+      minute when nothing answers. Once you have connected with another VPN app, VPN Sync stops trying and says so, until
+      you press **Connect**. **Get Its Profile Again** can only fetch the new profile outside the VPN. The app
       says so and asks first; then everything on the phone uses the internet outside the VPN until it's connected
       again, about a second with a server that answers quickly. A profile fetched again counts as a new connection:
       if it never connects, the VPN ends up off, and everything stays outside.
@@ -970,11 +971,13 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
   the app is closed. **No Answer** means the server has gone quiet: what goes into the VPN stays there, so those
   apps have no internet until it answers or you disconnect. **Get Its Profile Again** helps when its keys were
   replaced.
-- **If Android ends the app itself** while it's connected, with any type, everything is outside until Android has started
-  it again, between half a second and two seconds when tried. From then on nothing gets out until it's connected again or
-  you disconnect, also when the server's name isn't found.
+- **If Android ends the app itself** while it's connected, everything is outside until Android has started
+  it again, between half a second and two seconds when tried. With OpenVPN nothing gets out from then on until it's
+  connected again or you disconnect, also when the server's name isn't found. With the other types it depends on how
+  the profile gives the server: with an address, nothing gets out once the tunnel is up, which is at once; with a name,
+  everything is outside until the name is found.
 - **Connect when this phone starts:** it comes back after a restart, if it was connected. What the phone sends before the
-  app has started is outside; from then on nothing gets out until it's connected or you disconnect. Only when the phone's
+  app has started is outside; from then on it's as after Android ended the app (above). Only when the phone's
   clock is behind after the restart, it first gets the time, outside the VPN and for up to two minutes, as no server lets
   it in with a wrong one.
 - **Connect away from Wi-Fi you trust:** on mobile data and on every Wi-Fi you haven't trusted it connects, and on a

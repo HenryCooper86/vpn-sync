@@ -129,8 +129,11 @@ Wi-Fi, when that setting is on and Android's Always-on VPN isn't (`Away.kt`); an
 state has ended, is a first connection.
 
 The setting `this.reached` (`tv.reached`) says that a connection was up. When Android ends the app and starts it again, or
-the device restarts and is to connect then, the empty tun goes up first, for every type (`LinkEngine.shutAgain`): before the profile is
-read and before the server's name is looked up. A profile that can't be read leaves it held, with that as the reason. One thing comes before it: on a
+the device restarts and is to connect then, the empty tun goes up first with OpenVPN (`LinkEngine.shutAgain`): before the profile is
+read and before the server's name is looked up. A profile that can't be read leaves it held, with that as the reason. The other types come back
+without it: a server given by its address lets nothing out from the moment its tunnel is up, which is at once, and one given by a name is
+outside until the name is found, as it's looked up in the usual way first. When another type was chosen in the held state, its server's name wasn't
+found and the app is then ended, it doesn't come back held. With OpenVPN one thing comes before it: on a
 device whose clock is behind the last time the server answered, the clock is waited for, up to 2 minutes and with everything outside, since Android's
 network time doesn't come in while a tun leads nowhere (tried on the emulator). Whatever leaves the app Off clears the setting.
 
@@ -139,7 +142,13 @@ library is stopped and the tun stays. The server's
 name can't be asked for through a tun that leads nowhere, so it's asked for on the networks under the VPN
 (`Network.getAllByName`). Android lets the app that is the VPN do that for itself, and no other app's packets get out with it. When that finds
 nothing within 5 seconds on each network, the addresses that the name led to last are used, for as long as the app runs (`Names` in `TunSpec.kt`); without
-any, and with a name server that says nothing, the app said that the name wasn't found after 49 seconds, several tries together.
+any, and with a name server that says nothing, the app says that the name wasn't found after about 50 seconds, several tries together. From the held state a name may lead where it may
+lead otherwise with that type: on a TV a WireGuard or AmneziaWG server may be on the home network, one of the other types may not.
+
+While it's held and tried again, the app looks once a second, and before each try, at whether its tun is still the VPN (`LinkModel.up`). Asking
+Android for the VPN takes it from any other app, so once another VPN app has it, it isn't asked: the state is over, the app says that another
+app took over, and nothing is tried until Connect. The same look says whether Always-on VPN is on, so that a trusted Wi-Fi doesn't end
+the state and the notification doesn't offer Disconnect then.
 
 A lookup can't be stopped, so it has a thread of its own that is left to itself. Disconnect, or anything else that is asked for meanwhile, calls the
 connection off (`LinkEngine.callOff`): the tun goes at once (0.05 to 0.4 seconds after the press when tried), and an answer that comes later starts nothing. openvpn3
@@ -150,11 +159,11 @@ emulator, with a packet each millisecond:
 | | Packets |
 |---|---|
 | Held, and Connect that fails: another certificate, no such name, name server gone | 0 |
-| Connect that works, to OpenVPN or WireGuard | 4 to 10, as Android changes over |
+| Connect that works, to OpenVPN or WireGuard | 3 to 10, as Android changes over |
 | The same with fewer apps in the VPN than before | 89; 0 when it fails |
 | With more apps in the VPN than before | 80, also when it fails: they are taken in at once |
 | The app's process killed, until Android has started it again | 1,658; between half a second and two seconds |
-| From then on, held, with a name that isn't found | 0 |
+| From then on with OpenVPN, held, with a name that isn't found | 0 |
 | Get Its Profile Again, which says so first, with a server that answers in half a second | 1,028 |
 
 With other apps Android can't change its VPN over in one step, so it takes about a tenth of a second there. Only its own block closes these gaps.
