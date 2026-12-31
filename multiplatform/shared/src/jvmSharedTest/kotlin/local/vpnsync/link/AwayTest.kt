@@ -86,6 +86,17 @@ class AwayTest {
         assertEquals(LinkState.Off, f.t.link); assertNull(f.engine.up)
     }
 
+    /** But not while Android keeps the VPN on, which is known also right after the app was ended and is back. */
+    @Test fun aTrustedWifiLeavesWhatAndroidKeepsOnAndLetsNothingOut() = runTest {
+        for (keeps in listOf(true, false)) {
+            val f = Fx(this, MemoryPrefs().apply { setBool("this.on", true); setString("this.reached", "true"); setString("this.types", """{"Lab/phone":{"use":"openvpn","has":["openvpn"]}}""") }, keepsShut = true)
+            f.secrets.set("this/openvpn/Lab", ovpnProfile("remote $TOKYO 1194\n")); f.engine.keptOn = keeps; f.engine.dead = true
+            f.away.enable(true); f.away.trust("home"); f.t.connectAgain(started = false); f.away.seen(Net.Wifi("home"))
+            repeat(60) { f.later() }
+            assertEquals("shut", f.engine.log.first()); assertEquals(if (keeps) LinkState.NoAnswer else LinkState.Off, f.t.link); assertEquals(if (keeps) 0 else 1, f.engine.opened)
+        }
+    }
+
     @Test fun aPersonsPressStandsUntilTheNetworkIsAnother() = runTest {
         val f = Fx(this)
         f.away.enable(true); f.away.trust("home"); f.away.seen(Net.Wifi("cafe")); f.later()

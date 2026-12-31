@@ -143,6 +143,8 @@ open class LinkFailed(
         NotAllowed, NoName, Other,
         /** The profile can't be used, or not any more: a new one helps, trying again doesn't. */
         Profile,
+        /** Nothing got out before, and now another VPN app has the place of that, or the system ended it: it isn't taken back. */
+        TakenOver,
         /** The person closed the system's password window: nothing is wrong, and nothing is said. */
         Dismissed,
     }
@@ -484,14 +486,15 @@ open class LinkModel(
         fun anew() = asked != n
         if (opens && engine.shut()) down()
         // (not with a clock that is still to be set: the time doesn't come in either then, and with an old one no server lets it in)
-        if (reached && type != null && still() && clockTold()) try { engine.shutAgain(type, options()) } catch (_: LinkFailed) {}
+        var held = engine.shut()
+        if (reached && type != null && still() && clockTold()) try { held = engine.shutAgain(type, options()) || held } catch (_: LinkFailed) {}
         val conf = conf(p)
         if (!still()) return
         if (conf == null) { gaveUp(p, if (type in has(p)) LinkNote.NotReadable else LinkNote.TypeGone); return }
         endpoint = ProfileCheck.endpoint(conf)
         clockIsRight(p)
         if (!still()) return
-        try { up(p, conf, ::anew) } catch (e: LinkFailed) {
+        try { up(p, conf, held, ::anew) } catch (e: LinkFailed) {
             // (what failed with the type before says nothing about the one that is wanted now)
             if (use(p) == type && !anew()) gaveUp(p, e.note, e.sentence, e.kept)
             return
@@ -504,6 +507,7 @@ open class LinkModel(
         LinkFailed.Why.NoName -> LinkNote.NoName
         LinkFailed.Why.Other -> LinkNote.Failed
         LinkFailed.Why.Profile -> LinkNote.NotReadable
+        LinkFailed.Why.TakenOver -> LinkNote.TakenOver
         LinkFailed.Why.Dismissed -> null
     }
 
@@ -553,14 +557,28 @@ open class LinkModel(
      * Up. A server's name that isn't found is looked up again, since the network may be only just coming: after a power cut a
      * TV is there long before the router, so with nobody waiting it goes on for as long as it's wanted. A busy device that has
      * only just started can also be too slow for the tunnel's own service, so that is tried again then too. It returns
-     * without having put anything up once something else is wanted, or the same [anew].
+     * without having put anything up once something else is wanted, or the same [anew]. [shut]: nothing got out before this. When
+     * another VPN app takes the place of that, it's over, as for one that is [watch]ed: the VPN isn't taken back from it.
      */
-    private suspend fun up(p: LinkEntry, conf: TypedProfile, anew: () -> Boolean) {
+    private suspend fun up(p: LinkEntry, conf: TypedProfile, shut: Boolean, anew: () -> Boolean) {
         var names = 0; var others = 0
         val began = now()
         // (with another type chosen, this profile isn't tried again)
         fun still() = due(p) && use(p) == conf.type && !anew()
+        var held = shut
+        /** Looks after what lets nothing out: whether it's still there, and what the system says of it. */
+        suspend fun there(): Boolean {
+            if (!held && !engine.shut()) return true
+            held = true
+            val s = engine.stats() ?: return false
+            keptOn = s.keptOn; blocks = s.blocks
+            // (taken since that was read, or connected again by itself just before it was to be put up anew)
+            if (!engine.shut()) { engine.stats() ?: return false; held = false }
+            return true
+        }
         while (still()) try {
+            if (!there()) throw LinkFailed(LinkFailed.Why.TakenOver)
+            if (!still()) return
             engine.up(conf, options().let { if (reached) it.copy(hold = true) else it }); isUp = true; running = p; turns++
             if (stats?.over != null) { overSaid(); stats = null; link = LinkState.Connecting }
             return
@@ -570,7 +588,7 @@ open class LinkModel(
             val again = when (e.why) {
                 LinkFailed.Why.NoName -> ++names < NAME_TRIES && now() - began < NAMES_MS || alone
                 LinkFailed.Why.Other -> alone && ++others < OTHER_TRIES
-                LinkFailed.Why.NotAllowed, LinkFailed.Why.Profile, LinkFailed.Why.Dismissed -> false
+                LinkFailed.Why.NotAllowed, LinkFailed.Why.Profile, LinkFailed.Why.TakenOver, LinkFailed.Why.Dismissed -> false
             }
             if (!again || !still()) throw e
             // (the tunnel to the server before may be a dead one, and names are asked for through it)
@@ -584,7 +602,7 @@ open class LinkModel(
             }
             val pause = if (names >= NAME_TRIES) LATER_MS else NAME_MS
             var waited = 0L
-            while (still() && waited < pause) { delay(LOOK_MS); waited += LOOK_MS }
+            while (still() && waited < pause && there()) { delay(LOOK_MS); waited += LOOK_MS }
         }
     }
 

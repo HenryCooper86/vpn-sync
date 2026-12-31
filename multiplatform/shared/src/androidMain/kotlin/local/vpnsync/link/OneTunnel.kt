@@ -150,11 +150,15 @@ internal class OneTunnel(private val io: CoroutineScope) {
 
     /**
      * [profile] up in the place of what there is, for as long as it's wanted. What let nothing out until now goes on so, whatever comes of this,
-     * and so does OpenVPN that was connected before the system ended the app ([LinkOptions.hold]). Throws [LinkFailed].
+     * and so does OpenVPN that was connected before the system ended the app ([LinkOptions.hold]). Where that was so and another VPN app takes
+     * over on the way, it ends with [LinkFailed.Why.TakenOver], and Android is asked for nothing. Throws [LinkFailed].
      */
-    suspend fun connect(profile: TypedProfile, options: LinkOptions, around: Around): Unit = whileWanted { mine ->
-        try {
-            val shut = shut(if (options.hold) empty(profile.type, options, around) else null, around, mine::isActive)
+    suspend fun connect(profile: TypedProfile, options: LinkOptions, around: Around) {
+        // (read here, on the thread that Android says it on when it's taken)
+        var held = shut
+        whileWanted { mine -> try {
+            val shut = shut(if (options.hold && !held) empty(profile.type, options, around) else null, around, mine::isActive)
+            held = held || shut
             // (the name first: it's asked for through what is up, and that stays when it isn't found. The library too: a
             // tun that nobody reads would take everything and lead nowhere)
             val ready = aside(mine) {
@@ -162,12 +166,18 @@ internal class OneTunnel(private val io: CoroutineScope) {
                 ready(profile, options, around.own, around.fromOutside, shut, lookUp = { if (shut) around.names.outside(it, strict) else around.names.usual(it, strict) }) { around.number(it) != null }
             }
             around.load(ready.kind)
-            up(ready, around, options.hold, mine::isActive)
+            up(ready, around, options.hold, mine::isActive, held)
             around.say("up: ${profile.type.id}")
         } catch (e: CancellationException) { throw e
-        } catch (e: LinkFailed) { around.say("not up: ${profile.type.id}, ${e.why}"); if (e.why != LinkFailed.Why.Dismissed) failed(e); throw e
-        } catch (e: Exception) { throw other(e, around) } catch (e: LinkageError) { throw other(e, around) }
+        } catch (e: LinkFailed) {
+            // (what went wrong after another app took over went wrong because of that)
+            val why = if (held && gone && e.why != LinkFailed.Why.Dismissed) LinkFailed(LinkFailed.Why.TakenOver) else e
+            around.say("not up: ${profile.type.id}, ${why.why}"); if (why.why != LinkFailed.Why.Dismissed) failed(why); throw why
+        } catch (e: Exception) { throw other(e, around) } catch (e: LinkageError) { throw other(e, around) } }
     }
+
+    /** What was there is no more, and it wasn't this that took it down: Android did, mostly for another VPN app. */
+    private val gone: Boolean get() = running?.over != false
 
     /** (the kind of thing it was, and not its words: what they quote may be of the profile) */
     private fun other(e: Throwable, around: Around): LinkFailed {
@@ -239,10 +249,14 @@ internal class OneTunnel(private val io: CoroutineScope) {
     /** What was to come in the place of one that is [shut] didn't, and why. */
     fun failed(why: LinkFailed) { running?.takeIf { it.closed }?.failed = why }
 
-    /** Puts [ready] up in the place of what there is. One that is [shut] stays so until the new tun is there, and also when it then goes wrong. */
-    suspend fun up(ready: Ready, around: Around, hold: Boolean, still: () -> Boolean = { true }): Unit = turn.withLock {
+    /**
+     * Puts [ready] up in the place of what there is. One that is [shut] stays so until the new tun is there, and also when it then goes wrong.
+     * [held]: [shut] said that there is one. When it's gone by now another VPN app has its place. Android isn't asked
+     * then at all, since that would take it back; one that lost its place gets no tun either.
+     */
+    suspend fun up(ready: Ready, around: Around, hold: Boolean, still: () -> Boolean = { true }, held: Boolean = false): Unit = turn.withLock {
         if (!still()) throw calledOff()
-        if (!around.allowed()) throw LinkFailed(LinkFailed.Why.NotAllowed)
+        if (held) { if (gone) throw LinkFailed(LinkFailed.Why.TakenOver) } else if (!around.allowed()) throw LinkFailed(LinkFailed.Why.NotAllowed)
         val before = running?.takeIf { it.shut }
         if (before != null) close(before) else if (running != null) takeDown()
         stuck?.let {

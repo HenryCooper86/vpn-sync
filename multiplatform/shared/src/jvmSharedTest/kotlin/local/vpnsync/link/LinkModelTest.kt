@@ -443,6 +443,48 @@ class LinkTypesTest {
         }
     }
 
+    /** It lets nothing out and is tried again and again, and the person connects another VPN app: that one stays. */
+    @Test fun whatAnotherVpnAppTookWhileItWasTriedAgainStaysTaken() = test { f ->
+        f.openVpn(); f.m.connect(); advanceTimeBy(2_100)
+        // before the first try is over, between two, and long after; and while the name is looked up
+        for ((lookup, at) in listOf(0L to 100L, 0L to 4_500L, 0L to 70_000L, 5_000L to 2_000L, 5_000L to 90_000L)) for (atStart in listOf(false, true)) {
+            f.prefs.setBool("x.on", true); f.prefs.setString("x.reached", "true"); f.prefs.setBool("x.atStart", true)
+            val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.fake.dead = true; g.fake.lookup = lookup
+            g.m.connectAgain(started = atStart); advanceTimeBy(at); assertEquals("shut", g.fake.log.first()); assertTrue(g.m.on)
+            g.fake.take(); g.fake.log.clear(); val asks = g.fake.asks; advanceTimeBy(6_100)
+            assertEquals(LinkState.Off, g.m.link, "$at"); assertEquals(LinkNote.TakenOver, g.m.note); assertNull(g.m.detail); assertNull(g.m.stats); assertEquals(false, g.alive.last())
+            advanceTimeBy(600_000); g.m.connectAgain(started = false); advanceTimeBy(60_000)
+            assertFalse("shut" in g.fake.log, "${g.fake.log}"); assertNull(g.fake.up); assertEquals(asks, g.fake.asks); assertNull(f.prefs.values["x.reached"])
+            // Connect takes it back, as a first connection
+            g.fake.dead = false; g.fake.lookup = 0; g.m.connect(); advanceTimeBy(1_100); assertEquals(LinkState.Connected, g.m.link); assertFalse(g.fake.options!!.hold); g.m.disconnect(); runCurrent()
+        }
+        // in the very moment it was shut, and between the look at it and the next try
+        for (look in listOf(false, true)) {
+            f.prefs.setBool("x.on", true); f.prefs.setString("x.reached", "true")
+            val h = Fx(this, f.prefs, f.secrets, keepsShut = true); if (look) h.fake.afterLook = h.fake::take else h.fake.takenAtOnce = true; h.m.connectAgain(started = false); val asks = h.fake.asks; advanceTimeBy(60_000)
+            assertEquals(listOf("shut", "taken"), h.fake.log); assertEquals(LinkNote.TakenOver, h.m.note); assertEquals(LinkState.Off, h.m.link); assertEquals(asks, h.fake.asks)
+        }
+        // the same where Connect was pressed, or another server chosen, before the other app
+        f.fake.lookup = 0; f.m.disconnect(); over(f); f.fake.dead = true; f.m.tryAgain(); advanceTimeBy(1_500); f.fake.take(); f.fake.log.clear(); advanceTimeBy(2_100)
+        assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.TakenOver, f.m.note); assertTrue(f.fake.log.isEmpty()); assertNull(f.fake.up)
+    }
+
+    /** An engine that notices by itself, on the way. */
+    @Test fun whatTheEngineSaysWasTakenIsOver() = test { f ->
+        f.openVpn(); f.fake.fail += LinkFailed.Why.TakenOver; f.m.connect(); advanceTimeBy(60_000)
+        assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.TakenOver, f.m.note); assertEquals(1, f.engine.ups.size)
+    }
+
+    /** What the system says of its Always-on VPN is known while it's tried again too: it isn't to be offered to disconnect that. */
+    @Test fun whatTheSystemKeepsOnIsKnownBeforeItWasConnected() = test { f ->
+        f.openVpn(); f.m.connect(); advanceTimeBy(2_100)
+        val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.fake.dead = true; g.fake.keptOn = true; g.m.systemAsks(started = false)
+        runCurrent(); assertTrue(g.m.keptOn); assertFalse(g.m.blocks); assertEquals(LinkState.Connecting, g.m.link)
+        advanceTimeBy(60_000); assertEquals(LinkState.NoAnswer, g.m.link); assertTrue(g.m.keptOn); assertTrue(g.m.stats!!.keptOn)
+        // and when that changes
+        g.fake.keptOn = false; g.fake.blocks = true; advanceTimeBy(1_100); assertFalse(g.m.keptOn); assertTrue(g.m.blocks)
+    }
+
     /** What was connected once doesn't make a later connection one that was. */
     @Test fun whatConnectsNextIsAFirstOne() = test { f ->
         f.openVpn(); f.m.keep("Paris", "phone", profile(PARIS)); f.m.choose(f.tokyo)

@@ -420,6 +420,28 @@ class OneTunnelTest {
         }
     }
 
+    /** Another VPN app takes the place of what lets nothing out: it keeps it, at whatever point that is. */
+    @Test fun whatAnotherVpnAppTookIsNotTakenBack() = test { s, t ->
+        suspend fun taken(what: String, profile: TypedProfile = openVpn) {
+            s.asks = 0; s.log.clear(); assertEquals(LinkFailed.Why.TakenOver, t.fails(profile, hold, s), what)
+            assertEquals(0, s.asks, what); assertTrue(s.taken, what); assertFalse(t.shut, what); assertNull(t.stats(), what); assertFalse(s.log.any { it.startsWith("tun") || it.endsWith("start") }, "$what ${s.log}")
+            t.over(); t.down(); assertTrue(s.open.isEmpty(), what); s.asking = {}; s.loading = {}; s.taken = false
+        }
+        for (it in listOf(openVpn, wireGuard, link)) {
+            // while the name is looked up: not found, and found
+            for (leads in listOf(null, "198.51.100.9")) {
+                if (leads == null) s.leads.clear() else s.leads[name] = leads
+                assertTrue(t.shutAgain(LinkType.OpenVPN, hold, s)); s.asking = { s.take() }; taken("${it.type} $leads", it)
+            }
+            // and after it, with the service's end seen to already
+            t.shutAgain(LinkType.OpenVPN, hold, s); s.loading = { s.take(); t.over() }; taken("${it.type} loading", it)
+        }
+        // the empty one was only put up by this very call
+        s.asking = { s.asks = 0; s.take() }; assertEquals(LinkFailed.Why.TakenOver, t.fails(openVpn, hold, s)); assertEquals(0, s.asks); t.down(); s.asking = {}
+        // Connect after that, which is a first one, does ask
+        s.leads[name] = "198.51.100.9"; t.connect(openVpn, LinkOptions(), s); assertEquals(1, s.asks); assertNotNull(s.now)
+    }
+
     @Test fun itCanBeShutBeforeThereIsAProfile() = test { s, t ->
         assertTrue(t.shutAgain(LinkType.OpenVPN, LinkOptions(except = setOf("org.a", "org.gone"), hold = true), s)); assertTrue(t.shut); assertEquals(listOf("come", "tun 1 -org.a"), s.log)
         assertTrue(t.shutAgain(LinkType.OpenVPN, LinkOptions(), s)); assertEquals(2, s.log.size); t.down(); assertNull(s.now)
