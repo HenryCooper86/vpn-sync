@@ -189,6 +189,9 @@ class ThisDeviceCardTest {
         onNodeWithText("Connect").performClick(); later(x)
         says("Connected"); onNodeWithText("Connect").assertDoesNotExist(); assertEquals(true, x.engine.options?.hold)
         x.engine.over = LinkFailed(LinkFailed.Why.Other, sentence = "Over."); later(x)
+        // the name isn't found: that in the place of what was said, and still nothing gets out
+        x.engine.dead = true; onNodeWithText("Connect").performClick(); later(x, 60_000); x.engine.dead = false
+        says("No Answer"); says("The server's name wasn't found. Is this computer online? Until it's connected again, or you disconnect, this phone has no internet.")
         onNodeWithText("Disconnect").performClick(); later(x)
         says("Not connected"); assertNull(x.engine.up)
     }

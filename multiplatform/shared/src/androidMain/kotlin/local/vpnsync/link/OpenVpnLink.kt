@@ -19,12 +19,13 @@ import local.vpnsync.tr
  * holds that one, and waits for a call that is under way.
  */
 internal class OpenVpnLink(
-    /** Which apps the library's tun is for: those of the first one. */
-    private val apps: LinkProfile.Apps,
     /** How long it may take to be connected ([ProfileCheck.patience]): also anew, before that counts as no answer. */
     private val patience: Long,
-    /** The first one, which is there already. */
+    /** The first one, which is there already, and what Android was told of it. */
     first: OwnTun,
+    spec: TunSpec,
+    /** Whose the library's are. The first one may take more apps than these ([OneTunnel.instead]), and does so until then. */
+    private val apps: LinkProfile.Apps,
     private val hold: Boolean = false,
     /** Keeps a socket out of the VPN; false: Android doesn't let this app. */
     private val keepOut: (Int) -> Boolean,
@@ -40,27 +41,37 @@ internal class OpenVpnLink(
     @Volatile private var connected = false
     /** It's being stopped: no tun is made any more, which would take the place of the next connection's. */
     @Volatile private var stopped = false
+    /** It's stopped, and its tun stays all the same ([quit]). */
+    @Volatile private var kept = false
 
     /** This app's own number of the tun that is there: the empty one, then the library's. */
     private val lock = Any()
     private var held: OwnTun? = first
-    private fun letGo() { synchronized(lock) { held.also { held = null } }?.close() }
+    /** What Android was told of it. */
+    var spec: TunSpec = spec; private set
     /** It has ended for good, and its tun lets nothing out all the same. */
-    val holds: Boolean get() = over != null && synchronized(lock) { held != null } && (connected || hold)
+    val holds: Boolean get() = over != null && shut
+    /** It was connected (or [hold]) and isn't now: its tun lets nothing out, and nothing gets through it either. */
+    val shut: Boolean get() = (connected || hold) && (!connected || lost != null || over != null) && synchronized(lock) { held != null }
 
     private val last = LongArray(3)
 
     override fun protect(socket: Int): Boolean = keepOut(socket)
 
     override fun establish(tun: OpenVpnNative.Tun): Int {
-        val made = make(TunSpec.of(tun, apps)) { !stopped } ?: return -1
-        val mine = try { made.again() } catch (e: Exception) { made.close(); throw e }
-        // (the new one is there before the old one goes. Android itself takes a few milliseconds to change over, in which
-        // something can get outside: only its own block prevents that)
-        val (wanted, old) = synchronized(lock) { if (stopped) false to null else (true to held).also { held = mine } }
-        if (!wanted) { mine.close(); made.close(); return -1 }
+        if (stopped) return -1
+        val told = TunSpec.of(tun, apps)
+        val made = make(told) { !stopped || kept } ?: return -1
+        val mine = try { made.again() } catch (_: Exception) { null }
+        // (from here on this is the one that Android has, and the one before is nothing any more: so it's this one that has to stay,
+        // also when there is no second number of it, and the library can't have it. The change itself takes Android a few milliseconds,
+        // in which something can get outside: only its own block prevents that)
+        val (stays, old) = synchronized(lock) {
+            if (stopped && !kept) false to null else (true to held).also { held = mine ?: made; spec = told }
+        }
         old?.close()
-        return made.detach()
+        if (!stays) { mine?.close(); made.close(); return -1 }
+        return if (mine == null) -1 else made.detach()
     }
 
     override fun event(what: Int) {
@@ -91,11 +102,20 @@ internal class OpenVpnLink(
 
     /** Stops it with [stop], the library's, and gives its code back. After [OpenVpnNative.NOT_YET] a call to Android is stuck. */
     fun stop(stop: () -> Int): Int {
-        synchronized(lock) { stopped = true }
+        synchronized(lock) { stopped = true; kept = false }
         val code = stop()
-        letGo()
+        give()?.close()
         return code
     }
+
+    /** The same, but the tun stays, for as long as nobody takes it ([give]) or it's stopped for good. */
+    fun quit(stop: () -> Int): Int {
+        synchronized(lock) { stopped = true; kept = true }
+        return stop()
+    }
+
+    /** The tun that is there, which is the caller's from now on. */
+    fun give(): OwnTun? = synchronized(lock) { kept = false; held.also { held = null } }
 }
 
 /**

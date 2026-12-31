@@ -116,6 +116,9 @@ class LinkAwayTest {
         assertEquals("No Answer", a.d.tileLine()); assertEquals(TilePress.Disconnect, a.press())
         a.engine.keptOn = true; advanceTimeBy(1_100)
         assertTrue(a.d.phoneNotice()!!.text!!.endsWith("To get out, turn off Always-on VPN in VPN settings.")); assertEquals(TilePress.Open, a.press())
+        // it was to connect again, and the server's name isn't found
+        a.engine.keptOn = false; a.engine.keepsShut = true; a.engine.dead = true; a.d.tryAgain(); advanceTimeBy(60_000)
+        assertEquals("The server's name wasn't found. Is this phone online? Until it's connected again, or you disconnect, this phone has no internet.", a.d.phoneNotice()!!.text)
         a.d.disconnect(); runCurrent(); assertNull(a.d.phoneNotice()); assertNull(a.d.overNotice())
     }
 

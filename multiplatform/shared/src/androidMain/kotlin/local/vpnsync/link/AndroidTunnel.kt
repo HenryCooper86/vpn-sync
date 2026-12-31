@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
+import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,15 +67,38 @@ class AndroidTunnel(
 
     override suspend fun up(profile: TypedProfile, options: LinkOptions): Unit = withContext(Dispatchers.IO) {
         try {
+            // (what let nothing out until now goes on so, whatever comes of this. So does one that was connected before Android ended the app)
+            val empty = if (options.hold && profile.type == LinkType.OpenVPN) TunSpec.meanwhile(LinkProfile.chosenApps(options, app.packageName, ::installed)) else null
+            val shut = one.shut(empty, around)
             // (the name first: it's asked for through what is up, and that stays when it isn't found. The library too: a
             // tun that nobody reads would take everything and lead nowhere)
-            val ready = ready(profile, options, app.packageName, fromOutside, installed = ::installed)
+            val ready = ready(profile, options, app.packageName, fromOutside, shut, lookUp = if (shut) names::outside else names::usual, installed = ::installed)
             if (ready.kind == Ready.OPENVPN) OpenVpnNative.load() else Native.load()
             one.up(ready, around, options.hold)
             Log.i(TunnelService.TAG, "up: ${profile.type.id}")
         } catch (e: CancellationException) { throw e
-        } catch (e: LinkFailed) { Log.w(TunnelService.TAG, "not up: ${profile.type.id}, ${e.why}"); throw e
-        } catch (e: Exception) { throw other(e) } catch (e: LinkageError) { throw other(e) }
+        } catch (e: LinkFailed) { Log.w(TunnelService.TAG, "not up: ${profile.type.id}, ${e.why}"); one.failed(e); throw e
+        } catch (e: Exception) { throw other(e).also(one::failed) } catch (e: LinkageError) { throw other(e).also(one::failed) }
+    }
+
+    override fun shut(): Boolean = one.shut
+    override suspend fun stopTrying() { withContext(Dispatchers.IO) { one.shut(null, around) } }
+
+    // MARK: the server's name
+
+    private val names = Names { host -> under().asSequence().mapNotNull { try { it.getAllByName(host) } catch (_: UnknownHostException) { null } }.firstOrNull() ?: throw UnknownHostException() }
+
+    /**
+     * The networks under the VPN, those that lead to the internet first. The app that is the VPN may ask on them for itself, past its own
+     * tun; no other app's questions go there for it.
+     */
+    @Suppress("DEPRECATION")
+    private fun under(): List<Network> {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        return cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }
+            .filter { (_, c) -> c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) }
+            .sortedByDescending { (_, c) -> (if (c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 0) + if (c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) 1 else 0 }
+            .map { it.first }
     }
 
     /** (the kind of thing it was, and not its words: what they quote may be of the profile) */

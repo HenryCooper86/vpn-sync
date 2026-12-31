@@ -62,6 +62,13 @@ interface LinkEngine {
     suspend fun stats(): LinkStats?
     /** Whether it keeps the place of a connection that was up and failed for good. Only such a one is told of [LinkOptions.hold]. */
     val keepsShut: Boolean get() = false
+    /**
+     * Whether it does so now: nothing gets out, and nothing through either. From there [up] opens nothing on its way, and what goes
+     * wrong leaves it so, whichever profile it's for: only [down] ends it. (Also while the next one is on its way up in its place.)
+     */
+    fun shut(): Boolean = false
+    /** What is on its way up in the place of such a one is given up, and its place stays [shut]. */
+    suspend fun stopTrying() {}
 
     // The rest is for an engine whose tunnel and block outlive the app (the Linux computer's).
 
@@ -376,7 +383,8 @@ open class LinkModel(
 
     private fun want(p: LinkEntry?, pressed: Boolean = true) {
         wanted = p; this.pressed = pressed
-        if (p == null || pressed) reached = false
+        // (also another profile that is asked for from where nothing gets out: only Disconnect opens that)
+        if (p == null || pressed && !engine.shut()) reached = false
         if (p == null) { keptOn = false; blocks = false }
         prefs.setBool(kept + WAS_ON, p != null)
         keepAlive(p != null)
@@ -444,18 +452,21 @@ open class LinkModel(
         // (another type chosen from here on has the worker asked again: what is under way is then left where it is)
         val type = use(p)
         fun still() = due(p) && use(p) == type
+        // (asked once more from where nothing gets out: that begins anew right after this, and this one says nothing any more)
+        val n = asked
+        fun anew() = asked != n && engine.shut()
         val conf = conf(p)
         if (!still()) return
         if (conf == null) { gaveUp(p, if (type in has(p)) LinkNote.NotReadable else LinkNote.TypeGone); return }
         endpoint = ProfileCheck.endpoint(conf)
         clockIsRight(p)
         if (!still()) return
-        try { up(p, conf) } catch (e: LinkFailed) {
+        try { up(p, conf, ::anew) } catch (e: LinkFailed) {
             // (what failed with the type before says nothing about the one that is wanted now)
-            if (use(p) == type) gaveUp(p, e.note, e.sentence, e.kept)
+            if (use(p) == type && !anew()) gaveUp(p, e.note, e.sentence, e.kept)
             return
         }
-        if (still()) { val patience = ProfileCheck.patience(conf); watching = scope.launch { watch(p, patience = patience) } }
+        if (still() && !anew()) { val patience = ProfileCheck.patience(conf); watching = scope.launch { watch(p, patience = patience) } }
     }
 
     private val LinkFailed.note: LinkNote? get() = when (why) {
@@ -493,7 +504,7 @@ open class LinkModel(
         if (!isUp) { isUp = true; turns++ }
         scope.launch { conf(e)?.let { if (wanted == e) endpoint = ProfileCheck.endpoint(it) } }
         // (an answer from a while ago counts, and without one it says so at once)
-        watching = scope.launch { watch(e, began = now() - STALE_MS) }
+        watching = scope.launch { watch(e, began = now() - STALE_MS, said = why != null) }
     }
 
     /**
@@ -509,14 +520,19 @@ open class LinkModel(
     /**
      * Up. A server's name that isn't found is looked up again, since the network may be only just coming: after a power cut a
      * TV is there long before the router, so with nobody waiting it goes on for as long as it's wanted. A busy device that has
-     * only just started can also be too slow for the tunnel's own service, so that is tried again then too.
+     * only just started can also be too slow for the tunnel's own service, so that is tried again then too. It returns
+     * without having put anything up once something else is wanted, or the same [anew].
      */
-    private suspend fun up(p: LinkEntry, conf: TypedProfile) {
+    private suspend fun up(p: LinkEntry, conf: TypedProfile, anew: () -> Boolean) {
         var names = 0; var others = 0
         val began = now()
         // (with another type chosen, this profile isn't tried again)
-        fun still() = due(p) && use(p) == conf.type
-        while (still()) try { engine.up(conf, options().let { if (reached) it.copy(hold = true) else it }); isUp = true; running = p; turns++; return } catch (e: LinkFailed) {
+        fun still() = due(p) && use(p) == conf.type && !anew()
+        while (still()) try {
+            engine.up(conf, options().let { if (reached) it.copy(hold = true) else it }); isUp = true; running = p; turns++
+            if (stats?.over != null) { overSaid(); stats = null; link = LinkState.Connecting }
+            return
+        } catch (e: LinkFailed) {
             // (nor by itself where the engine left what was up as it was: a switch of a choice isn't tried over and over)
             val alone = !pressed && !(e.kept && engine.isUp())
             val again = when (e.why) {
@@ -527,8 +543,12 @@ open class LinkModel(
             if (!again || !still()) throw e
             // (the tunnel to the server before may be a dead one, and names are asked for through it)
             // (not for the same profile again, as with a switch: what is up stays up)
-            if (names == 1 && e.why == LinkFailed.Why.NoName && !engine.blocked() && !(running == p && engine.isUp())) {
+            if (names == 1 && e.why == LinkFailed.Why.NoName && !engine.blocked() && !engine.shut() && !(running == p && engine.isUp())) {
                 down()?.let { if (it.why == LinkFailed.Why.Dismissed) throw it }
+            }
+            // (nobody waits for it, but nothing gets out meanwhile: so what is the matter is said, though it goes on trying)
+            if (engine.shut() && (names >= NAME_TRIES || now() - began >= NAMES_MS)) {
+                stats = LinkStats(0, 0, 0, keptOn, blocks, over = e); link = LinkState.NoAnswer; note = e.note; detail = e.sentence
             }
             val pause = if (names >= NAME_TRIES) LATER_MS else NAME_MS
             var waited = 0L
@@ -539,6 +559,12 @@ open class LinkModel(
     /** Off, and why; not when something else is wanted by now. (An engine may have put back the tunnel that was there before.) */
     private suspend fun gaveUp(p: LinkEntry, why: LinkNote?, said: String? = null, left: Boolean = false) {
         val type = use(p)
+        // Where nothing gets out it stays so, also when something else is wanted by now, which is seen to next: only Disconnect opens it.
+        if (engine.shut()) {
+            engine.stopTrying()
+            if (due(p) && use(p) == type) keep(p, why, said)
+            return
+        }
         // A block that holds stays until Disconnect, and so does what was up when the password window was closed, or what the
         // engine left as it was.
         if (due(p) && (engine.blocked() || (why == null || left) && engine.isUp())) {
@@ -555,8 +581,11 @@ open class LinkModel(
         keepAlive(false)
     }
 
-    /** What the server says: it answered, not yet, or not for a while. [patience]: how long the first answer may take. */
-    private suspend fun watch(p: LinkEntry, began: Long = now(), patience: Long = PATIENCE_MS) {
+    /**
+     * What the server says: it answered, not yet, or not for a while. [patience]: how long the first answer may take. [said]: why
+     * connecting again went wrong is said already, and stays in the place of why the one before was over.
+     */
+    private suspend fun watch(p: LinkEntry, began: Long = now(), patience: Long = PATIENCE_MS, said: Boolean = false) {
         var last: Pair<LinkStats, Long>? = null
         while (due(p)) {
             val s = try { engine.stats() } catch (e: LinkFailed) { if (due(p)) gaveUp(p, e.note, e.sentence); return }
@@ -568,7 +597,8 @@ open class LinkModel(
             val over = s.over
             if (over != null) {
                 // (watched all the same: another VPN app can still take its place)
-                link = LinkState.NoAnswer; note = over.note; detail = over.sentence; since = null; speed = null
+                link = LinkState.NoAnswer; since = null; speed = null
+                if (!said) { note = over.note; detail = over.sentence }
                 // (it may have been connected for less than a look. One that wasn't is never said to be over)
                 reached = true
                 delay(LOOK_MS); continue

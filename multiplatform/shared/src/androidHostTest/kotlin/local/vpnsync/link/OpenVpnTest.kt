@@ -90,6 +90,9 @@ class OpenVpnTest {
         /** What Android was asked for, and in what order that and the closing came. */
         val made = mutableListOf<TunSpec>()
         val log = mutableListOf<String>()
+        /** The one that Android has: each that it makes takes the place of the one before, whatever becomes of its numbers. null: everything goes outside. */
+        var now: Int? = 1
+        private fun left(n: Int) { if (now == n && n !in open) now = null }
         var number: Int? = 70
         /** Runs while Android makes a tun. */
         var meanwhile: () -> Unit = {}
@@ -97,9 +100,10 @@ class OpenVpnTest {
         var full = false
         private fun own(n: Int): OwnTun = object : OwnTun {
             init { open += n }
+            // (from then on the library has it)
             override fun detach(): Int { open -= n; return n }
             override fun again(): OwnTun { if (full) throw java.io.IOException(); return own(n) }
-            override fun close() { if (open.remove(n)) log += "closed $n" }
+            override fun close() { if (open.remove(n)) { log += "closed $n"; left(n) } }
         }
         // (as TunnelService does it)
         private fun make(spec: TunSpec, still: () -> Boolean): OwnTun? {
@@ -107,10 +111,11 @@ class OpenVpnTest {
             made += spec; log += "tun"
             meanwhile()
             val t = number?.let(::own) ?: return null
+            now = number
             if (still()) return t
             t.close(); return null
         }
-        val link = OpenVpnLink(LinkProfile.Apps(listOf("me"), emptyList()), patience, own(1), hold, keepOut = { it != 13 }, make = ::make, awake = { awake })
+        val link = OpenVpnLink(patience, own(1), TunSpec.meanwhile(LinkProfile.Apps(emptyList(), emptyList())), LinkProfile.Apps(listOf("me"), emptyList()), hold, keepOut = { it != 13 }, make = ::make, awake = { awake })
         /** What the library's stats gives. */
         var code = 0
         var figures = longArrayOf(0, 0, 0)
@@ -198,9 +203,11 @@ class OpenVpnTest {
         val g = Fx(); g.connected(); g.meanwhile = { throw SecurityException() }
         assertFailsWith<SecurityException> { g.link.establish(tun()) }                          // (the library drops it)
         g.link.event(-4); assertTrue(g.link.holds); assertEquals(listOf(70), g.open)
-        // no second number of the new one: nothing of it is left
+        // no second number of the new one: Android has it in the place of the one before all the same, so that is the one to keep
         val h = Fx(); h.connected(); h.number = 71; h.full = true
-        assertFailsWith<java.io.IOException> { h.link.establish(tun()) }; assertEquals(listOf(70), h.open)
+        assertEquals(-1, h.link.establish(tun())); assertEquals(listOf(71), h.open); assertEquals(71, h.now)
+        h.link.event(-4); assertTrue(h.link.holds); assertEquals(71, h.now)
+        h.link.stop { 0 }; assertNull(h.now); assertTrue(h.open.isEmpty())
     }
 
     @Test fun oneThatIsOverAlwaysSaysWhy() {
@@ -294,6 +301,33 @@ class OpenVpnTest {
         assertEquals(LinkFailed.Why.NoName, why(ovpnProfile("remote $home 1194\n")))
         assertEquals(LinkFailed.Why.NoName, why(ovpnProfile("remote $home 1194\n"), home to "0.0.0.0"))
         assertEquals(LinkFailed.Why.NoName, why(ovpnProfile("remote $home 1194\nremote other.example.org 443 tcp\nserver-poll-timeout 10\n"), home to "198.51.100.9"))
+    }
+
+    @Test fun whileNothingGetsOutTheNameIsAskedForPastTheTun() {
+        val there = mutableMapOf(home to "198.51.100.9"); val asked = mutableListOf<String>()
+        fun look(how: String): (String) -> Array<InetAddress> = { asked += "$how $it"; names(*there.toList().toTypedArray())(it) }
+        val n = Names(look("usual"), look("under"))
+        val text = ovpnProfile("remote $home 1194\nremote $home 443 tcp\nserver-poll-timeout 10\n")
+        fun ready(shut: Boolean, type: LinkType = LinkType.OpenVPN, text: String) =
+            ready(TypedProfile(type, text), LinkOptions(), "me", shut = shut, lookUp = if (shut) n::outside else n::usual) { true }.settings
+        assertTrue("remote 198.51.100.9 443 tcp" in ready(false, text = text)); assertEquals(listOf("usual $home"), asked)
+        // (the server may be somewhere else by now)
+        there[home] = "198.51.100.10"; asked.clear(); assertTrue("remote 198.51.100.10 1194" in ready(true, text = text)); assertEquals(listOf("under $home"), asked)
+        // not found: where it was last
+        there.clear(); assertTrue("remote 198.51.100.10 1194" in ready(true, text = text))
+        assertEquals(LinkFailed.Why.NoName, assertFailsWith<LinkFailed> { ready(false, text = text) }.why)
+        assertEquals(LinkFailed.Why.NoName, assertFailsWith<LinkFailed> { ready(true, text = text.replace(home, "other.example.org")) }.why)
+        // an address is none that has to be asked for
+        asked.clear(); assertTrue("remote 203.0.113.4 " in ready(true, text = text.replace(home, "203.0.113.4"))); assertTrue(asked.isEmpty())
+        // WireGuard's library would ask by itself, and then into the tun
+        there["wg.example.org"] = "198.51.100.11"
+        for (type in listOf(LinkType.WireGuard, LinkType.AmneziaWG)) {
+            val conf = profile("wg.example.org").let { if (type == LinkType.AmneziaWG) it.replace("[Peer]", "Jc = 4\nJmin = 40\nJmax = 70\nS1 = 1\nS2 = 2\nH1 = 5\nH2 = 6\nH3 = 7\nH4 = 8\n\n[Peer]") else it }
+            assertTrue("endpoint=198.51.100.11:443" in ready(true, type, conf)); there["wg.example.org"] = "2001:db8::7"
+            assertTrue("endpoint=[2001:db8:0:0:0:0:0:7]:443" in ready(true, type, conf)); there["wg.example.org"] = "198.51.100.11"
+            assertTrue("endpoint=203.0.113.4:443" in ready(true, type, conf.replace("wg.example.org", "203.0.113.4")))
+            assertEquals(LinkFailed.Why.NoName, assertFailsWith<LinkFailed> { ready(true, type, conf.replace("wg.", "no.")) }.why)
+        }
     }
 
     @Test fun fromOutsideANameDoesNotLeadIntoTheHomeNetwork() {

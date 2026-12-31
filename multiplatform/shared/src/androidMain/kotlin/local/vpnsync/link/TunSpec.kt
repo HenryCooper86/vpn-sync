@@ -7,6 +7,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 
 /** What Android is to be told of the tun, whichever core reads from it. */
 internal data class TunSpec(
@@ -118,10 +119,11 @@ internal class Ready(val kind: Int, val settings: String, val tun: TunSpec, val 
 
 /**
  * [profile] made ready. Looks up the server's name, so it may take a while; throws [LinkFailed]. [fromOutside]: the
- * profile came from someone else ([ProfileCheck.problemFromOutside]).
+ * profile came from someone else ([ProfileCheck.problemFromOutside]). [shut]: what is asked for in the usual way leads nowhere
+ * just now, so WireGuard's names are asked for with [lookUp] too, and its library, which would ask by itself, gets the address.
  */
 internal fun ready(
-    profile: TypedProfile, options: LinkOptions, own: String, fromOutside: Boolean = false,
+    profile: TypedProfile, options: LinkOptions, own: String, fromOutside: Boolean = false, shut: Boolean = false,
     lookUp: (String) -> Array<InetAddress> = InetAddress::getAllByName, installed: (String) -> Boolean,
 ): Ready {
     if (profile.type in LINKS) return readyLink(profile, options, own, fromOutside, lookUp, installed)
@@ -132,12 +134,45 @@ internal fun ready(
         LinkType.AmneziaWG -> AmneziaConf.split(profile.text) ?: throw LinkFailed(LinkFailed.Why.Other)
         else -> throw LinkFailed(LinkFailed.Why.Other)
     }
-    val c = try { Config.parse(LinkProfile.withApps(disguise?.plain ?: profile.text, options, own, installed).byteInputStream()) }
+    val plain = (disguise?.plain ?: profile.text).let { if (shut) withAddresses(it, lookUp) else it }
+    val c = try { Config.parse(LinkProfile.withApps(plain, options, own, installed).byteInputStream()) }
         // (without what the parser says: it quotes the line, which may be the key's)
         catch (_: BadConfigException) { throw LinkFailed(LinkFailed.Why.Other) }
     if (c.peers.any { p -> p.endpoint.isPresent && !p.endpoint.get().resolved.isPresent }) throw LinkFailed(LinkFailed.Why.NoName)
     val settings = c.toWgUserspaceString()
     return if (disguise == null) Ready(Native.WIREGUARD, settings, TunSpec.of(c)) else Ready(Native.AMNEZIAWG, disguised(settings, disguise.uapi), TunSpec.of(c))
+}
+
+/**
+ * Where names lead, for [ready]. What was found last is remembered while the app runs: with one that was connected and is over, the
+ * network under the VPN may not find it, and the server is mostly where it was. [under] asks on that network.
+ */
+internal class Names(
+    private val ask: (String) -> Array<InetAddress> = InetAddress::getAllByName, private val under: (String) -> Array<InetAddress>,
+) {
+    private val last = ConcurrentHashMap<String, Array<InetAddress>>()
+    private fun found(host: String, there: Array<InetAddress>) = there.also { if (it.isNotEmpty()) last[host] = it }
+
+    /** As every app asks. */
+    fun usual(host: String): Array<InetAddress> = found(host, ask(host))
+
+    /** While that would lead into a tun that nobody reads. */
+    fun outside(host: String): Array<InetAddress> {
+        // (asked as a name without a network, an address would lead nowhere)
+        if (ShareLink.isAddress(host)) return arrayOf(InetAddress.getByName(host))
+        return try { found(host, under(host)) } catch (e: UnknownHostException) { last[host] ?: throw e }
+    }
+}
+
+/** [conf] with the address in place of each server's name. */
+private fun withAddresses(conf: String, lookUp: (String) -> Array<InetAddress>): String = conf.lines().joinToString("\n") { line ->
+    val at = line.substringBefore('#').substringAfter('=', "").trim()
+    val host = at.substringBeforeLast(':').removeSurrounding("[", "]")
+    if (!line.substringBefore('=').trim().equals("Endpoint", ignoreCase = true) || ShareLink.isAddress(host)) line
+    else {
+        val address = addressOf(host, fromOutside = false, lookUp) ?: throw LinkFailed(LinkFailed.Why.NoName)
+        "Endpoint = ${if (':' in address) "[$address]" else address}:${at.substringAfterLast(':')}"
+    }
 }
 
 private val LINKS = setOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks)

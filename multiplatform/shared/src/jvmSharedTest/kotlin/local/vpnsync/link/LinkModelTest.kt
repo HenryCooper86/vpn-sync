@@ -23,7 +23,7 @@ internal fun profile(host: String, mark: String = "") =
 
 /**
  * One tunnel, as WireGuard's Android library has it: what's there goes down before the next one goes up, and comes back when
- * that one fails. It notes when two calls are in it at once.
+ * that one fails. It notes when two calls are in it at once. One that was up and is [over] stays where it is, as Android's OpenVPN does.
  */
 class FakeEngine(val now: () -> Long) : LinkEngine {
     var may = true; var says = true; var asked = 0
@@ -33,6 +33,9 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     /** It failed for good after it was up, and its place is kept (Android's, with OpenVPN). */
     var over: LinkFailed? = null
     override var keepsShut = false
+    override fun shut() = keepsShut && over != null && up != null
+    /** How often everything could go outside: it was taken down. */
+    var opened = 0
     var received = 1L; var sent = 2L
     /** A Linux computer's block, which only [down] takes away, and whether the person closes the password window for that. */
     var holdsBlock = false; var downRefused = false
@@ -54,8 +57,10 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     override fun allowed() = may
     override suspend fun ask(): Boolean { asked++; may = says; return says }
     override suspend fun up(profile: String, options: LinkOptions) = alone {
+        // (it was connected before the app was ended: nothing gets out until it is again)
+        if (keepsShut && options.hold && up == null) { up = profile; over = LinkFailed(LinkFailed.Why.Other); log += "shut" }
         val before = up
-        if (before != null) { up = null; log += "down ${host(before)}" }
+        if (before != null && !shut()) { up = null; log += "down ${host(before)}" }
         delay(slow)
         (if (dead) LinkFailed.Why.NoName else fail.removeFirstOrNull())?.let { up = before; log += "fail ${host(profile)}"; throw LinkFailed(it) }
         up = profile; this.options = options; answered = 0; over = null; log += "up ${host(profile)}"
@@ -64,7 +69,7 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     override suspend fun down() = alone {
         delay(slow)
         if (downRefused) throw LinkFailed(LinkFailed.Why.Dismissed)
-        up?.let { log += "down ${host(it)}" }; up = null; blocking = false
+        up?.let { log += "down ${host(it)}"; opened++ }; up = null; over = null; blocking = false
     }
     override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(received, sent, if (over != null) 0 else answered, keptOn, blocks, over = over) }
 }
@@ -303,7 +308,39 @@ class LinkTypesTest {
     private val broken = LinkFailed(LinkFailed.Why.Other, sentence = "Broken off.")
 
     /** Connected, over, and the first look has seen it. */
-    private fun TestScope.over(f: Fx) { f.m.connect(); advanceTimeBy(2_100); f.fake.over = broken; advanceTimeBy(1_100); assertEquals("Broken off.", f.m.detail) }
+    private fun TestScope.over(f: Fx) { f.m.connect(); advanceTimeBy(2_100); f.fake.over = broken; advanceTimeBy(1_100); assertEquals("Broken off.", f.m.detail); f.fake.opened = 0 }
+
+    @Test fun aNameThatIsNotFoundOpensNothingWhereOneWasOver() = test { f ->
+        f.openVpn(); over(f)
+        f.fake.dead = true; f.m.tryAgain(); advanceTimeBy(10_000)
+        assertEquals(LinkState.Connecting, f.m.link); assertNull(f.m.detail); assertNotNull(f.fake.up)
+        advanceTimeBy(60_000)
+        // that is what is said now, and that it's still so that nothing gets out
+        fun held() { assertEquals(LinkState.NoAnswer, f.m.link); assertEquals(LinkNote.NoName, f.m.note); assertNull(f.m.detail); assertNotNull(f.m.stats?.over); assertTrue(f.m.on); assertEquals(0, f.fake.opened); assertFalse(false in f.alive) }
+        held(); val tries = f.engine.ups.size; advanceTimeBy(600_000); held(); assertEquals(tries, f.engine.ups.size)
+        // another choice of apps is the same way
+        f.m.optionsChanged(); runCurrent(); assertEquals(LinkState.Connecting, f.m.link); assertNull(f.m.note); advanceTimeBy(60_000); held()
+        // the name is there again
+        f.fake.dead = false; f.m.tryAgain(); advanceTimeBy(1_100)
+        assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note); assertNull(f.m.detail); assertEquals(0, f.fake.opened); assertTrue(f.fake.options!!.hold)
+        f.fake.over = broken; advanceTimeBy(1_100); f.fake.dead = true; f.m.tryAgain(); advanceTimeBy(5_000)
+        f.m.disconnect(); runCurrent(); assertEquals(1, f.fake.opened); assertEquals(LinkState.Off, f.m.link); assertNull(f.fake.up)
+    }
+
+    @Test fun afterTheAppWasEndedItSaysWhatIsTheMatterAndGoesOnTrying() = test { f ->
+        f.openVpn(); over(f)
+        val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.fake.dead = true
+        g.m.connectAgain(started = false); runCurrent(); assertEquals("shut", g.fake.log.first()); assertEquals(LinkState.Connecting, g.m.link)
+        advanceTimeBy(60_000); assertEquals(LinkState.NoAnswer, g.m.link); assertEquals(LinkNote.NoName, g.m.note); assertNotNull(g.m.stats?.over)
+        val tries = g.engine.ups.size; advanceTimeBy(120_000); assertTrue(g.engine.ups.size > tries); assertEquals(LinkState.NoAnswer, g.m.link)
+        // Connect doesn't wait for the next try
+        val before = g.engine.ups.size; g.m.tryAgain(); advanceTimeBy(300); assertTrue(g.engine.ups.size > before); assertEquals(LinkState.Connecting, g.m.link); assertNull(g.m.note)
+        advanceTimeBy(60_000); assertEquals(LinkNote.NoName, g.m.note); assertEquals(0, g.fake.opened)
+        // and by itself once the name is there
+        val h = Fx(this, f.prefs, f.secrets, keepsShut = true); h.fake.dead = true
+        h.m.connectAgain(started = false); advanceTimeBy(60_000); h.fake.dead = false; advanceTimeBy(32_000)
+        assertEquals(LinkState.Connected, h.m.link); assertNull(h.m.note); assertNull(h.m.stats?.over); assertEquals(0, h.fake.opened)
+    }
 
     @Test fun oneThatWasOverBeforeTheFirstLookWasUpAllTheSame() = test { f ->
         f.openVpn(); f.fake.answers = false
@@ -320,6 +357,21 @@ class LinkTypesTest {
         advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note); assertNull(f.m.detail)
         f.fake.over = broken; advanceTimeBy(1_100); assertEquals("Broken off.", f.m.detail)
         f.m.away { assertNull(f.m.note); assertNull(f.m.detail) }; advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note); assertNull(f.m.detail)
+    }
+
+    @Test fun anotherProfileFromThereOpensNothingEither() = test { f ->
+        f.openVpn(wg to f.plain, awg to f.disguised); f.m.useType(f.tokyo, LinkType.OpenVPN); f.m.keep("Paris", "phone", profile(PARIS)); f.m.choose(f.tokyo); over(f)
+        // another type that doesn't start, another server whose name isn't found
+        f.fake.fail += LinkFailed.Why.Other; f.m.useType(f.tokyo, wg); advanceTimeBy(1_100); assertEquals(LinkState.NoAnswer, f.m.link); assertEquals(LinkNote.Failed, f.m.note)
+        f.fake.dead = true; f.m.choose(LinkEntry("Paris", "phone")); assertEquals("true", f.prefs.values["x.reached"]); advanceTimeBy(2_000)
+        // (chosen while the other is still being tried)
+        f.m.choose(f.tokyo); advanceTimeBy(60_000); assertEquals(LinkNote.NoName, f.m.note); assertEquals("Tokyo", f.m.chosen?.server)
+        assertEquals("true", f.prefs.values["x.reached"]); assertEquals(0, f.fake.opened); f.fake.dead = false
+        // a profile that can't be read
+        f.secrets.values.remove("x/amneziawg/Tokyo/phone"); f.m.useType(f.tokyo, awg); advanceTimeBy(1_100); assertEquals(LinkNote.NotReadable, f.m.note); assertEquals(LinkState.NoAnswer, f.m.link)
+        assertEquals(0, f.fake.opened); f.m.useType(f.tokyo, wg); advanceTimeBy(1_100); assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note)
+        // from where it's connected it's as it always was
+        f.fake.fail += LinkFailed.Why.Other; f.m.useType(f.tokyo, LinkType.OpenVPN); advanceTimeBy(1_100); assertEquals(LinkState.Off, f.m.link)
     }
 
     @Test fun anEngineThatKeepsNothingShutIsNotToldOfIt() = test { f ->

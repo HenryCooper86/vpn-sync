@@ -79,11 +79,34 @@ internal class OneTunnel(private val io: CoroutineScope) {
         fun stop(): Int
         /** Tells the library what happens to the device, for as long as the tunnel is up. */
         suspend fun follow()
+
+        /** It was connected and isn't now, with a tun that lets nothing out ([OpenVpnLink.shut]). The rest is only for such a one. */
+        val shut: Boolean get() = false
+        /** [stop], but the tun stays. */
+        fun quit(): Int = stop()
+        /** What Android was told of the tun. */
+        val spec: TunSpec? get() = null
+        /** The tun, which is the caller's from now on. */
+        fun give(): OwnTun? = null
+    }
+
+    /** Nothing but a tun that nobody reads. */
+    private class Empty(private var tun: OwnTun?, override val spec: TunSpec) : Core {
+        override fun stats(into: LongArray) = Native.NONE
+        override fun stop(): Int { give()?.close(); return 0 }
+        override suspend fun follow() {}
+        override fun quit() = 0
+        override fun give(): OwnTun? = tun.also { tun = null }
     }
 
     /** A tunnel that is up. [at]: what [Place.ends] was when it was made. */
-    private class Up(val core: Core, val around: Around, val place: Place, val at: Int, val following: Job) {
+    private class Up(val core: Core, val around: Around, val place: Place, val at: Int, val following: Job?, closed: Boolean = false) {
         val over: Boolean get() = place.ends != at
+        /** There is no library in it (any more), only the tun, which stays until there's another in its place, or [down]. */
+        @Volatile var closed = closed
+        /** Why that is so: what went wrong last. */
+        @Volatile var failed: LinkFailed? = null
+        val shut: Boolean get() = !over && (closed || core.shut)
     }
 
     private val turn = Mutex()
@@ -94,23 +117,86 @@ internal class OneTunnel(private val io: CoroutineScope) {
      */
     private var stuck: (() -> Int)? = null
 
+    /** Whether one that was connected isn't now, and its tun is there all the same: nothing gets out, and nothing through. */
+    val shut: Boolean get() = running?.shut == true
+
+    /**
+     * To come before [up], and before the server's name is looked up for it. What is [shut] stays so, with nothing going on in it any more: from here
+     * on only a new tun takes the place of its own, or [down]. When there's nothing and [empty] is given, there was one that was connected
+     * before the system ended the app: then such a tun is put up. Says whether it's [shut] now: the name can't be asked for in the
+     * usual way then.
+     */
+    suspend fun shut(empty: TunSpec?, around: Around): Boolean = turn.withLock {
+        val up = running
+        when {
+            up != null -> up.shut.also { if (it) close(up) }
+            empty == null || stuck != null -> false
+            else -> {
+                if (!around.allowed()) throw LinkFailed(LinkFailed.Why.NotAllowed)
+                try {
+                    val place = around.come() ?: throw LinkFailed(LinkFailed.Why.Other)
+                    val at = place.ends
+                    val tun = place.tun(empty) ?: throw LinkFailed(LinkFailed.Why.NotAllowed)
+                    running = Up(Empty(tun, empty), around, place, at, null, closed = true)
+                } catch (e: Exception) { around.leave(); throw e }
+                true
+            }
+        }
+    }
+
+    /** Under [turn]: the library lets go of [up], and the tun stays. */
+    private fun close(up: Up) {
+        if (up.closed) return
+        up.failed = up.core.over()
+        up.closed = true
+        up.following?.cancel()
+        up.around.say("closed, and nothing gets out: ${up.core.quit()}")
+    }
+
+    /** What was to come in the place of one that is [shut] didn't, and why. */
+    fun failed(why: LinkFailed) { running?.takeIf { it.closed }?.failed = why }
+
+    /** Puts [ready] up in the place of what there is. One that is [shut] stays so until the new tun is there, and also when it then goes wrong. */
     suspend fun up(ready: Ready, around: Around, hold: Boolean): Unit = turn.withLock {
         if (!around.allowed()) throw LinkFailed(LinkFailed.Why.NotAllowed)
-        if (running != null) takeDown()
+        val before = running?.takeIf { it.shut }
+        if (before != null) close(before) else if (running != null) takeDown()
         stuck?.let {
             val code = it()
             if (code == OpenVpnNative.NOT_YET) { around.say("the last one is still stuck"); throw LinkFailed(LinkFailed.Why.Other) }
             stuck = null
         }
-        try { bringUp(ready, around, hold) } catch (e: Exception) { around.leave(); throw e }
+        if (before != null) instead(before, ready)
+        else try { bringUp(ready, around, hold) } catch (e: Exception) { around.leave(); throw e }
     }
 
     private suspend fun bringUp(ready: Ready, around: Around, hold: Boolean) {
         val place = around.come() ?: throw LinkFailed(LinkFailed.Why.Other)
         val at = place.ends
         val tun = place.tun(ready.tun) ?: throw LinkFailed(LinkFailed.Why.NotAllowed)
-        val core = if (ready.kind == Ready.OPENVPN) openVpn(ready, around, place, tun, hold) else goCore(ready, around, place, tun)
+        val core = if (ready.kind == Ready.OPENVPN) try { openVpn(ready, around, place, tun, ready.tun, hold) } catch (e: Throwable) { tun.close(); throw e }
+            else goCore(ready, around, place, tun)
         running = Up(core, around, place, at, io.launch { core.follow() })
+    }
+
+    /**
+     * The same in the place of [before], which is closed: on the same service, and there is a tun all along. OpenVPN's library begins
+     * with the one that is there, when that takes everything of all the apps that are to use the VPN: Android isn't asked for another
+     * then until the server's own, so there isn't even the moment that it takes to change over (a few milliseconds, and about 100
+     * when the apps are others). An app that is to be let out from now on is so once it's connected.
+     */
+    private fun instead(before: Up, ready: Ready) {
+        val around = before.around; val place = before.place
+        val same = ready.kind == Ready.OPENVPN && before.core.spec?.let { it.apps.covers(ready.tun.apps) && !it.besides } == true
+        val spec = if (same) before.core.spec!! else ready.tun
+        val tun = (if (same) before.core.give() else null) ?: place.tun(ready.tun) ?: throw LinkFailed(LinkFailed.Why.NotAllowed)
+        // (the one before is nothing any more, once there is another)
+        before.core.give()?.close()
+        running = Up(Empty(tun, spec), around, place, before.at, null, closed = true)
+        val core = if (ready.kind == Ready.OPENVPN) openVpn(ready, around, place, tun, spec, hold = true)
+            // (that library closes what it's given when it doesn't start)
+            else goCore(ready, around, place, tun.again()).also { tun.close() }
+        running = Up(core, around, place, before.at, io.launch { core.follow() })
     }
 
     private fun goCore(ready: Ready, around: Around, place: Place, tun: OwnTun): Core {
@@ -125,27 +211,32 @@ internal class OneTunnel(private val io: CoroutineScope) {
         }
     }
 
-    /** [tun]: the empty one that is there until the server has said what its own should be like. */
-    private fun openVpn(ready: Ready, around: Around, place: Place, tun: OwnTun, hold: Boolean): Core {
+    /**
+     * [tun], which Android was told [spec] of: an empty one that is there until the server has said what its own should be like. When this
+     * throws, it's still the caller's.
+     */
+    private fun openVpn(ready: Ready, around: Around, place: Place, tun: OwnTun, spec: TunSpec, hold: Boolean): Core {
         val library = around.openVpn
-        val link = OpenVpnLink(ready.tun.apps, ready.patience, tun, hold, keepOut = place::protect, make = place::tun, awake = around::awake)
-        val handle = try {
-            val code = library.start(ready.settings.encodeToByteArray(), link)
-            if (code < 0) { around.say("the tunnel didn't start: $code"); throw openVpnFailed(code) }
-            code
-        } catch (e: Throwable) { tun.close(); throw e }
+        val link = OpenVpnLink(ready.patience, tun, spec, ready.tun.apps, hold, keepOut = place::protect, make = place::tun, awake = around::awake)
+        val handle = library.start(ready.settings.encodeToByteArray(), link)
+        if (handle < 0) { around.say("the tunnel didn't start: $handle"); throw openVpnFailed(handle) }
         return object : Core {
             private var said = false
             override fun stats(into: LongArray) = link.stats(into) { library.stats(handle, it) }
             override fun why() = link.over?.let { around.say("it ended: $it"); openVpnFailed(it) }
             override fun over() = if (!link.holds) null else link.over?.let { if (!said) { said = true; around.say("it ended: $it; nothing gets out") }; openVpnOver(it) }
-            override fun stop() = link.stop { library.stop(handle) }.also { if (it == OpenVpnNative.NOT_YET) stuck = { library.stop(handle) } }
+            private fun ask() = library.stop(handle).also { if (it == OpenVpnNative.NOT_YET) stuck = { library.stop(handle) } }
+            override fun stop() = link.stop(::ask)
             override suspend fun follow() {
                 coroutineScope {
                     launch { around.networks(cuts = true) { library.reconnect(handle) } }
                     launch { around.sleeps(answered = { LongArray(3).also { library.stats(handle, it) }[2] }) { around.say("after sleep: ${library.reconnect(handle)}") } }
                 }
             }
+            override val shut get() = link.shut
+            override fun quit() = link.quit(::ask)
+            override val spec get() = link.spec
+            override fun give() = link.give()
         }
     }
 
@@ -153,6 +244,8 @@ internal class OneTunnel(private val io: CoroutineScope) {
 
     suspend fun stats(): LinkStats? {
         val up = running?.takeIf { !it.over } ?: return null
+        // (nothing is asked for any more: there are no figures)
+        if (up.closed) return LinkStats(0, 0, 0, keptOn = up.place.keptOn, blocks = up.place.blocks, over = up.failed ?: LinkFailed(LinkFailed.Why.Other))
         val figures = LongArray(3)
         val code = up.core.stats(figures)
         if (code == Native.ENDED) {
@@ -171,7 +264,7 @@ internal class OneTunnel(private val io: CoroutineScope) {
     /** Under [turn]: down, and the service gone with it. */
     private suspend fun takeDown() {
         val up = running ?: return
-        up.following.cancel()
+        up.following?.cancel()
         // (it waits for a word of another network that is under way)
         val code = up.core.stop()
         running = null

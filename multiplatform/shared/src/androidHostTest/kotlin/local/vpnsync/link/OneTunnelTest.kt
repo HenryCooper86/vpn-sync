@@ -35,16 +35,21 @@ class OneTunnelTest {
         private val numbers = mutableListOf<Int>()
         private var last = 0
         var may = true
+        /** Android has no second number to give. */
+        var full = false
         /** Runs while Android makes a tun. */
         var making: () -> Unit = {}
         val apps = mutableSetOf("me", "org.a", "org.b")
         val places = mutableListOf<Service>()
 
-        fun close(n: Int) { numbers -= n; if (now == n && n !in numbers) now = null }
+        /** How often it came to that. */
+        var opened = 0
+
+        fun close(n: Int) { numbers -= n; if (now == n && n !in numbers) { now = null; opened++ } }
 
         private inner class Own(val n: Int) : OwnTun {
             override fun detach() = n
-            override fun again(): OwnTun { numbers += n; return Own(n) }
+            override fun again(): OwnTun { if (full) throw java.io.IOException(); numbers += n; return Own(n) }
             override fun close() = this@System.close(n)
         }
 
@@ -226,16 +231,107 @@ class OneTunnelTest {
             val st = t.stats()!!
             assertEquals(openVpnFailed(-10).sentence, st.over!!.sentence); assertEquals(0L, st.answered); assertNotNull(s.now)
         }
-        // connecting again: a new first try, which takes the empty one's place
-        t.up(ovpn(), s, true); assertNull(t.stats()!!.over); assertNotNull(s.now); assertEquals(1, s.open.size)
+        // connecting again: a new first try, with the very same one until the server's is there
+        t.up(ovpn(), s, true); assertNull(t.stats()!!.over); assertEquals(before, s.now); assertEquals(1, s.open.size)
         s.openVpn.end(-11); assertEquals(openVpnFailed(-11).sentence, t.stats()!!.over!!.sentence); assertNotNull(s.now)
         t.down(); assertNull(s.now); assertTrue(s.open.isEmpty()); assertNull(t.stats())
     }
 
+    /** One that was up and is over, as it is when the person presses Connect. */
+    private suspend fun over(s: System, t: OneTunnel, apps: LinkProfile.Apps = everyone) {
+        t.up(ovpn(apps), s, false); s.openVpn.connect(); s.openVpn.end(-10); assertTrue(t.shut); s.log.clear(); s.opened = 0
+    }
+
+    @Test fun fromThereTheNextOneIsPutUpWithoutAGap() = test { s, t ->
+        over(s, t); val before = s.now
+        // the name is looked up, with nothing going on any more
+        assertTrue(t.shut(null, s)); assertEquals(listOf("ovpn stop"), s.log); assertEquals(before, s.now)
+        assertEquals(openVpnFailed(-10).sentence, t.stats()!!.over!!.sentence)
+        // the same apps: Android isn't asked for anything until the server's own tun
+        t.up(ovpn(), s, false); assertEquals(before, s.now); assertEquals(listOf("ovpn stop", "ovpn start"), s.log); assertTrue(t.shut)
+        s.openVpn.connect(); assertFalse(t.shut); assertEquals(setOf(s.now), s.open); assertTrue(s.now != before)
+        // (it counts as one that was up, also before the server answers: only [down] opens it)
+        s.openVpn.end(-10); t.up(ovpn(), s, false); s.openVpn.end(-12); assertEquals(openVpnFailed(-12).sentence, t.stats()!!.over!!.sentence)
+        // an app is to be let out: that comes with the server's own tun, and until then the old one stays, which takes it too
+        val without = LinkProfile.Apps(emptyList(), listOf("org.a")); val held = s.now; val made = s.log.count { it.startsWith("tun") }
+        t.up(ovpn(without), s, false); assertEquals(held, s.now); s.openVpn.end(-10); assertTrue(t.shut); assertEquals(held, s.now); assertEquals(made, s.log.count { it.startsWith("tun") })
+        t.up(ovpn(without), s, false); s.openVpn.connect(); assertEquals(setOf(s.now), s.open); assertTrue(s.log.last { it.startsWith("tun") }.endsWith("-org.a"))
+        // one more is to use the VPN: it does at once, and the new tun is there before the old one goes
+        s.openVpn.end(-10); val less = s.now; t.up(ovpn(), s, false); assertTrue(s.now != less); assertEquals(setOf(s.now), s.open); assertFalse(s.log.last { it.startsWith("tun") }.endsWith("-org.a"))
+        // and another type
+        s.openVpn.end(-10); assertNull(s.goLibrary.running); t.up(wg(), s, false); assertEquals(setOf(s.now), s.open); assertEquals(s.goLibrary.running, s.now); assertFalse(t.shut)
+        assertEquals(0, s.opened); assertFalse("leave" in s.log); assertFalse("come" in s.log)
+        t.down(); assertEquals(1, s.opened); assertTrue(s.open.isEmpty())
+    }
+
+    @Test fun whatGoesWrongFromThereOpensNothing() = test { s, t ->
+        suspend fun fails(next: Ready, why: LinkFailed.Why? = null) {
+            val e = runCatching { t.up(next, s, false) }.exceptionOrNull()!!
+            if (why != null) assertEquals(why, (e as LinkFailed).why)
+            t.failed(e as? LinkFailed ?: LinkFailed(LinkFailed.Why.Other))
+            assertTrue(t.shut); assertNotNull(s.now); assertEquals(setOf(s.now), s.open); assertEquals(why ?: LinkFailed.Why.Other, t.stats()!!.over!!.why)
+        }
+        over(s, t)
+        // the name isn't found
+        assertTrue(t.shut(null, s)); t.failed(LinkFailed(LinkFailed.Why.NoName)); assertEquals(LinkFailed.Why.NoName, t.stats()!!.over!!.why); assertTrue(t.shut)
+        s.openVpn.answer = -2; fails(ovpn(), LinkFailed.Why.Profile); s.openVpn.answer = 0
+        s.goLibrary.answer = -3; fails(wg(), LinkFailed.Why.NoName); s.goLibrary.answer = 1
+        // Android has no number, no tun, or doesn't take the apps
+        s.full = true; fails(wg()); s.full = false
+        s.making = { throw SecurityException() }; fails(wg()); s.making = {}
+        fails(wg(LinkProfile.Apps(listOf("org.gone"), emptyList())))
+        assertEquals(0, s.opened); assertFalse("leave" in s.log)
+        // and then it works
+        t.up(wg(), s, false); assertNull(t.stats()!!.over); assertEquals(0, s.opened)
+    }
+
+    @Test fun afterTheAppWasEndedItIsShutBeforeTheNameIsLookedUp() = test { s, t ->
+        val empty = TunSpec.meanwhile(everyone)
+        assertFalse(t.shut(null, s)); assertTrue(s.log.isEmpty())
+        assertTrue(t.shut(empty, s)); assertEquals(listOf("come", "tun 1"), s.log); assertTrue(t.shut)
+        t.failed(LinkFailed(LinkFailed.Why.NoName)); assertEquals(LinkFailed.Why.NoName, t.stats()!!.over!!.why)
+        assertTrue(t.shut(empty, s)); assertEquals(2, s.log.size)
+        t.up(ovpn(), s, true); assertEquals(1, s.now); s.openVpn.connect(); assertEquals(0, s.opened); assertEquals(setOf(s.now), s.open)
+        // what is connected isn't touched by it
+        assertFalse(t.shut(empty, s)); assertNotNull(s.openVpn.calls)
+        t.down(); assertTrue(s.open.isEmpty())
+        // Android doesn't let it: nothing is left
+        s.may = false; assertEquals(LinkFailed.Why.NotAllowed, assertFailsWith<LinkFailed> { t.shut(empty, s) }.why); assertFalse(t.shut)
+    }
+
+    @Test fun aFirstOneIsNotShut() = test { s, t ->
+        t.up(ovpn(), s, false); assertFalse(t.shut); assertFalse(t.shut(null, s)); assertNotNull(s.openVpn.calls)
+        // (as before: down, and then the next one)
+        s.log.clear(); t.up(wg(), s, false); assertEquals(listOf("ovpn stop", "leave", "come"), s.log.take(3))
+    }
+
+    @Test fun whileItIsBeingMadeAnewItIsShutToo() = test { s, t ->
+        t.up(ovpn(), s, false); s.openVpn.connect(); assertFalse(t.shut)
+        s.openVpn.calls!!.event(OpenVpnNative.RECONNECTING); assertTrue(t.shut)
+        s.openVpn.calls!!.event(OpenVpnNative.CONNECTED); assertFalse(t.shut)
+        s.openVpn.calls!!.event(OpenVpnNative.RECONNECTING); s.opened = 0
+        assertTrue(t.shut(null, s)); assertNotNull(t.stats()!!.over); t.up(wg(), s, false); assertEquals(0, s.opened); assertEquals(setOf(s.goLibrary.running), s.open)
+    }
+
+    @Test fun aTunThatComesLateToOneThatIsShutIsTheOneThatStays() = test { s, t ->
+        t.up(ovpn(), s, false); s.openVpn.connect(); s.openVpn.calls!!.event(OpenVpnNative.RECONNECTING); s.opened = 0
+        val inside = CountDownLatch(1); val lets = CountDownLatch(1)
+        s.making = { inside.countDown(); assertTrue(lets.await(20, TimeUnit.SECONDS)) }
+        val library = thread { s.openVpn.establish() }
+        assertTrue(inside.await(20, TimeUnit.SECONDS)); s.openVpn.stopping = OpenVpnNative.NOT_YET
+        assertTrue(t.shut(null, s)); assertFailsWith<LinkFailed> { t.up(wg(), s, false) }; assertTrue(t.shut)
+        // Android puts it in the place of the one before, and the library, which was told to stop, closes its own number
+        lets.countDown(); library.join(20_000); s.openVpn.stopping = 0; s.making = {}
+        assertNotNull(s.now); assertEquals(0, s.opened); assertTrue(t.shut)
+        t.up(wg(), s, false); assertEquals(0, s.opened); assertEquals(setOf(s.goLibrary.running), s.open)
+    }
+
     @Test fun anotherVpnAppCanStillTakeItsPlace() = test { s, t ->
         t.up(ovpn(), s, false); s.openVpn.connect(); s.openVpn.end(-14); assertNotNull(t.stats()!!.over)
-        s.places.last().ends++; assertNull(t.stats())
+        s.places.last().ends++; assertNull(t.stats()); assertFalse(t.shut)
         t.over(); runCurrent(); assertTrue(s.open.isEmpty()); assertEquals("leave", s.log.last())
+        over(s, t); assertTrue(t.shut(null, s)); s.places.last().ends++; assertNull(t.stats()); assertFalse(t.shut)
+        t.up(wg(), s, false); assertEquals(setOf(s.goLibrary.running), s.open); assertNotNull(t.stats())
     }
 
     @Test fun aCallThatIsStuckHoldsUpEveryType() = test { s, t ->

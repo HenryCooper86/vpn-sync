@@ -162,6 +162,9 @@ class TvAppTest {
         onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("No Answer")
         onNodeWithTag("tv-sentence", useUnmergedTree = true).assertTextEquals(tunnel.over!!.sentence + " Until you disconnect, this TV has no internet.")
         onNodeWithTag("tv-press").assertIsDisplayed(); keep("tv-over")
+        // (in the usual words where there are no others: another profile sent meanwhile whose server's name isn't found, say)
+        tunnel.over = LinkFailed(LinkFailed.Why.NoName); waitUntil(timeoutMillis = 5_000) { m.detail == null }; waitForIdle()
+        onNodeWithTag("tv-sentence", useUnmergedTree = true).assertTextEquals("The server's name wasn't found. Is the TV online? Until you disconnect, this TV has no internet.")
         press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Off && tunnel.up == null }
     }
 
