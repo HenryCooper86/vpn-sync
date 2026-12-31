@@ -346,6 +346,13 @@ private fun DataSection(m: DeviceSheetModel) {
     }
 }
 
+/** Whether [f] is one that a TV can be sent: WireGuard's, AmneziaWG's or a link. A server may have only the last two. */
+private fun forTv(f: ProfileFile): Boolean = when (f.url.extension) {
+    "conf" -> f.addon == null || f.addon == "amneziawg"
+    "txt" -> f.addon == null || f.addon == "hysteria2" || f.addon == "shadowsocks"
+    else -> false
+}
+
 @Composable
 private fun ProfilesSection(m: DeviceSheetModel) {
     val store = m.store
@@ -385,7 +392,7 @@ private fun ProfilesSection(m: DeviceSheetModel) {
                 else IconAction("square.and.arrow.down", tr("Save %@", f.name)) { store.shareFile(f) }
             }
         }
-        if (!store.platform.tv && m.files.any { it.url.extension == "conf" && it.addon == null }) row {
+        if (!store.platform.tv && m.files.any(::forTv)) row {
             ActionRow(tr("Send to TV…"), "tv") { openSendToTv(sheets, store, m.server, m.device) }
         }
     }

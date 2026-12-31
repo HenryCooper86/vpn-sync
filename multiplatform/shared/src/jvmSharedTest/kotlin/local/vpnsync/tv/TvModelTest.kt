@@ -22,6 +22,9 @@ import local.vpnsync.link.awgProfile
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
 import local.vpnsync.link.LinkState
+import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.realityLink
+import local.vpnsync.link.shadowsocksLink
 
 /** What the TV app says and does about its connection, on a made-up tunnel and clock. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,6 +50,47 @@ class TvModelTest {
     class BothTunnel(val inner: FakeTunnel) : LinkEngine by inner {
         override val types = setOf(LinkType.WireGuard, LinkType.AmneziaWG)
         override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text)
+    }
+
+    /** A tunnel that takes all a TV can. */
+    class AllTunnel(val inner: FakeTunnel) : LinkEngine by inner {
+        override val types = LinkType.entries.toSet() - LinkType.OpenVPN
+        override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text)
+    }
+
+    private class All(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {
+        val tunnel = FakeTunnel { scope.testScheduler.currentTime + 1_800_000_000_000L }
+        val m = TvModel(prefs, secrets, AllTunnel(tunnel), scope.backgroundScope, { null }, tunnel.now)
+    }
+
+    @Test fun linksAreKeptAndTheTvKeepsItsChoice() = runTest {
+        val f = All(this)
+        fun sent(text: String) = TvProfile("Tokyo", "tv", text)
+        assertTrue(f.m.keep(sent(shadowsocksLink()))); val e = f.m.profiles.single()
+        assertEquals(LinkType.Shadowsocks, f.m.use(e)); assertNull(f.secrets.values["tv.Tokyo/tv"])
+        f.m.connect(); runCurrent(); assertEquals(shadowsocksLink(), f.tunnel.up); assertEquals("203.0.113.7:8388", f.m.endpoint)
+        f.tunnel.log.clear()
+        // every other type is kept beside it, and none takes over
+        for (text in listOf(CONF, awgProfile(), realityLink(), hysteriaLink())) assertTrue(f.m.keep(sent(text)))
+        runCurrent()
+        assertEquals(LinkType.entries.toSet() - LinkType.OpenVPN, f.m.has(e)); assertEquals(LinkType.Shadowsocks, f.m.use(e))
+        assertEquals(shadowsocksLink(), f.tunnel.up); assertTrue(f.tunnel.log.isEmpty(), "nothing to reconnect for")
+        assertEquals(hysteriaLink(), f.secrets.values["tv/hysteria2/Tokyo/tv"]); assertTrue(f.prefs.values.none { "://" in it.value })
+        // the link in use, sent again, takes its place and is put up
+        val again = shadowsocksLink(host = "203.0.113.8")
+        assertTrue(f.m.keep(sent(again))); runCurrent()
+        assertEquals(again, f.tunnel.up); assertEquals("203.0.113.8:8388", f.m.endpoint); assertEquals(again, f.secrets.values["tv/shadowsocks/Tokyo/tv"])
+        for ((type, text) in listOf(LinkType.Reality to realityLink(), LinkType.Hysteria2 to hysteriaLink())) {
+            f.m.useType(e, type); runCurrent(); assertEquals(text, f.tunnel.up)
+        }
+    }
+
+    @Test fun newKeysSentAsWireGuardDropTheLinksToo() = runTest {
+        val f = All(this)
+        f.m.keep(TvProfile("Tokyo", "tv", CONF)); f.m.keep(TvProfile("Tokyo", "tv", realityLink())); val e = f.m.profiles.single()
+        f.m.useType(e, LinkType.Reality); f.m.connect(); runCurrent()
+        assertTrue(f.m.keep(TvProfile("Tokyo", "tv", rekeyed))); runCurrent()
+        assertEquals(setOf(LinkType.WireGuard), f.m.has(e)); assertNull(f.secrets.values["tv/reality/Tokyo/tv"]); assertEquals(TvNote.TypeGone, f.m.note); assertNull(f.tunnel.up)
     }
 
     private class Both(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {

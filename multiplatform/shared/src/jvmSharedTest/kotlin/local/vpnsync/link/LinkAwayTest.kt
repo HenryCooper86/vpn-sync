@@ -150,6 +150,19 @@ class LinkAwayTest {
         d.disconnect(); runCurrent()
     }
 
+    @Test fun theNoticeNamesALinksType() = runTest {
+        Strings.language = Strings.Language.English
+        val prefs = MemoryPrefs(); val secrets = MemorySecrets()
+        prefs.setString("this.profiles", "[\"Lab/phone\"]")
+        prefs.setString("this.types", """{"Lab/phone":{"use":"reality","has":["reality"]}}""")
+        secrets.set("this/reality/Lab", realityLink())
+        val now = { testScheduler.currentTime + 1_800_000_000_000L }
+        val d = ThisDevice(prefs, secrets, TypedEngine(FakeEngine(now)), backgroundScope, now)
+        d.connect(); runCurrent()
+        assertEquals("Received 1 byte\nSent 2 bytes\nThis phone is phone\nWith Reality\nConnected since at 0", d.phoneNotice(clock = clock)!!.more)
+        d.disconnect(); runCurrent()
+    }
+
     @Test fun noFiguresWhenNotConnected() = runTest {
         val a = Fx(this)
         a.engine.answers = false; a.d.connect(); runCurrent()

@@ -45,6 +45,10 @@ import local.vpnsync.tv.TvModelTest
 import local.vpnsync.tv.TvProfile
 import local.vpnsync.tv.TvSender
 import local.vpnsync.tv.TvUpdate
+import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.realityLink
+import local.vpnsync.link.shadowsocksLink
+import androidx.compose.ui.test.assertIsDisplayed
 
 /** The TV app with nothing but a remote: arrows, OK and (on Android) Back. */
 @OptIn(ExperimentalTestApi::class)
@@ -246,5 +250,37 @@ class TvAppTest {
         press(Key.DirectionCenter); focus("tv-remove-no"); press(Key.DirectionCenter); assertEquals(1, m.profiles.size)
         focus("tv-press"); press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionRight, Key.DirectionCenter); focus("tv-remove-no")
         press(Key.DirectionRight); focus("tv-remove-yes"); press(Key.DirectionCenter); assertTrue(m.profiles.isEmpty()); focus("tv-add")
+    }
+
+    /** Five types are a longer list than the screen: it scrolls with the focus, and Cancel stays. */
+    @Test fun fiveTypesAreAllReachedAndSeenWithTheArrows() = runDesktopComposeUiTest(960, 540) {
+        val m = TvModel(MemoryPrefs(), MemorySecrets(), TvModelTest.AllTunnel(tunnel), scope, { InetAddress.getByName("127.0.0.1") })
+        for (text in listOf(CONF, awgProfile(), realityLink(), hysteriaLink(), shadowsocksLink())) m.keep(TvProfile("Tokyo", "tv", text))
+        setContent { Remote { TvApp(m) } }
+        focus("tv-press"); onNodeWithText("as tv", useUnmergedTree = true).assertExists()
+        press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown); focus("tv-type")
+        press(Key.DirectionCenter); focus("tv-type-wireguard")
+        // the whole of what has the focus is on the screen: not cut off at the list's edge, nor squeezed to fit (each has
+        // a name and one line about it, so they are all as tall as the first)
+        var tall = 0
+        fun whole(tag: String) {
+            focus(tag)
+            if (tall == 0) tall = onNodeWithTag(tag).fetchSemanticsNode().size.height
+            waitUntil(timeoutMillis = 5_000) { onNodeWithTag(tag).fetchSemanticsNode().let { it.size.height == tall && it.boundsInRoot.height >= tall - 0.5f } }
+            onNodeWithTag("tv-type-cancel").assertIsDisplayed()
+        }
+        val ids = listOf("wireguard", "amneziawg", "reality", "hysteria2", "shadowsocks")
+        whole("tv-type-wireguard")
+        for (id in ids.drop(1)) { press(Key.DirectionDown); whole("tv-type-$id") }
+        keep("tv-types-five")
+        press(Key.DirectionDown); focus("tv-type-cancel"); press(Key.DirectionUp); whole("tv-type-shadowsocks")
+        press(Key.DirectionCenter); focus("tv-press")
+        assertEquals(LinkType.Shadowsocks, m.use(m.profiles[0])); onNodeWithText("as tv, with Shadowsocks", useUnmergedTree = true).assertExists()
+        keep("tv-types-five-home")
+        // opened again the focus is on the one in use, at the list's end, and the way up is all there
+        press(Key.DirectionRight, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter); whole("tv-type-shadowsocks")
+        for (id in ids.dropLast(1).reversed()) { press(Key.DirectionUp); whole("tv-type-$id") }
+        press(Key.DirectionCenter); focus("tv-press")
+        assertEquals(LinkType.WireGuard, m.use(m.profiles[0]))
     }
 }

@@ -599,4 +599,39 @@ class ThisDeviceTest : StoreTest() {
         assertFailsWith<StoreError.Failed> { t.setUp(s, "Tokyo", "tv") }
         check("the old one as it was", listOf(kept("Tokyo"), disguised("Tokyo"), t.entry("Tokyo")?.device), listOf(tokyo.profile("pixel"), tokyo.amneziaProfile("pixel"), "pixel"))
     }
+
+    /** [engine] as Android's, with every type it has a core for. */
+    private class Every(private val inner: FakeEngine) : LinkEngine by inner {
+        override val types = LinkType.entries.toSet() - LinkType.OpenVPN
+        override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text, options)
+    }
+
+    @Test fun aDeviceWithOnlyLinksIsSetUpWithTheFirst() = storeTest {
+        val now = { start.toEpochMilli() + testScheduler.currentTime }
+        engine = FakeEngine(now)
+        servers()
+        val t = ThisDevice(platform.prefs, platform.secrets, Every(engine), backgroundScope, now)
+        val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO), exported("Paris", PARIS)))
+        val real = connector.respondOn
+        fun gives(vararg files: Pair<String, String>) { connector.respondOn = { c, x -> if ("--device" in x) ok(tars(files.toList())) else real(c, x) } }
+        gives("Links/shadowsocks/pixel.txt" to shadowsocksLink(), "Reality/pixel.txt" to realityLink(), "Links/hysteria2/pixel.txt" to hysteriaLink())
+        t.setUp(s, "Tokyo", "pixel")
+        val tokyo = LinkEntry("Tokyo", "pixel")
+        check("the three, Reality first", t.has(tokyo).toList() to t.use(tokyo), listOf(LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks) to LinkType.Reality)
+        check("no WireGuard", kept("Tokyo"), null)
+        t.connect(); advanceTimeBy(3_000); check("connects", t.link to engine.up, LinkState.Connected to realityLink())
+        t.disconnect(); advanceTimeBy(3_000)
+
+        // a Hysteria2 link from before links named the certificate: left out beside another, and said alone
+        gives("Links/hysteria2/pixel.txt" to hysteriaLink(pin = ""), "Links/shadowsocks/pixel.txt" to shadowsocksLink())
+        t.setUp(s, "Paris", "pixel")
+        val paris = LinkEntry("Paris", "pixel")
+        check("Shadowsocks alone", t.has(paris) to t.use(paris), setOf(LinkType.Shadowsocks) to LinkType.Shadowsocks)
+        t.forget("Paris")
+        gives("Links/hysteria2/pixel.txt" to hysteriaLink(pin = ""))
+        val e = assertFailsWith<StoreError.Failed> { t.setUp(s, "Paris", "pixel") }
+        check("what to do", e.message, "This Hysteria2 link has no certificate pin, so VPN Sync can't tell your server from another. " +
+            "Choose Set Up This Server… in the server's menu, then remove pixel and add it again.")
+    }
 }
