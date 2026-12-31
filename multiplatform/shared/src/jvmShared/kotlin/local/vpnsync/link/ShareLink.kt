@@ -206,10 +206,15 @@ sealed class ShareLink {
             val first = b[0].toInt() and 0xff
             val second = b[1].toInt() and 0xff
             if (b.size == 4) {
-                // this network and this device, private, link-local, multicast and above
+                // this network and this device, private, link-local, multicast and above; a provider's shared addresses,
+                // the ones for protocol work and for tests between networks
                 return !(first == 0 || first == 10 || first == 127 || first >= 224 || first == 169 && second == 254 ||
-                    first == 172 && second in 16..31 || first == 192 && second == 168)
+                    first == 172 && second in 16..31 || first == 192 && second == 168 || first == 100 && second in 64..127 ||
+                    first == 192 && second == 0 && b[2].toInt() == 0 || first == 198 && second in 18..19)
             }
+            // an IPv4 address carried inside an IPv6 one (64:ff9b::/96, 2002::/16) is as public as that one is
+            if (first == 0 && second == 0x64 && b[2] == 0xff.toByte() && b[3] == 0x9b.toByte() && b.slice(4..11).all { it == 0.toByte() }) return isPublic(b.copyOfRange(12, 16))
+            if (first == 0x20 && second == 0x02) return isPublic(b.copyOfRange(2, 6))
             // unspecified, loopback and IPv4 written as IPv6; unique local, link- and site-local, multicast
             return !(b.take(12).all { it == 0.toByte() } || first and 0xfe == 0xfc || first == 0xfe && second and 0x80 != 0 || first == 0xff)
         }

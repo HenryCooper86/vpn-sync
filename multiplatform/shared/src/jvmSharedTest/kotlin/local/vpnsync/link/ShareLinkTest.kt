@@ -171,9 +171,11 @@ class ShareLinkTest {
     }
 
     @Test fun whatIsOutOnTheInternet() {
-        for (h in listOf("203.0.113.7", "8.8.8.8", "172.32.0.1", "home.example.org", "2001:db8::7")) assertTrue(ShareLink.isPublic(h), h)
+        for (h in listOf("203.0.113.7", "8.8.8.8", "172.32.0.1", "100.63.0.1", "100.128.0.1", "192.0.1.1", "198.20.0.1", "home.example.org",
+            "2001:db8::7", "64:ff9b::808:808", "2002:808:808::1")) assertTrue(ShareLink.isPublic(h), h)
         for (h in listOf("0.0.0.0", "10.0.0.1", "127.0.0.1", "169.254.1.1", "172.16.0.1", "172.31.255.255", "192.168.1.1", "224.0.0.1",
             "255.255.255.255", "::", "::1", "fe80::1", "fc00::1", "fd12::1", "ff02::1", "::ffff:192.168.1.1", "::ffff:127.0.0.1",
-            "a.localhost", "localhost.localdomain", "localhost", "127.1")) assertTrue(!ShareLink.isPublic(h), h)
+            "100.64.0.1", "100.127.255.255", "192.0.0.8", "198.18.0.1", "198.19.255.255", "64:ff9b::a00:1", "64:ff9b::c0a8:101", "2002:a00:1::1",
+            "2002:7f00:1::", "a.localhost", "localhost.localdomain", "localhost", "127.1")) assertTrue(!ShareLink.isPublic(h), h)
     }
 }
