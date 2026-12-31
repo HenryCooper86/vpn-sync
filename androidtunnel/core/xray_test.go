@@ -31,6 +31,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1086,6 +1087,29 @@ func TestXrayCloseIsFinal(t *testing.T) {
 				t.Errorf("a late one: %v", err)
 			}
 		})
+	}
+}
+
+// Xray never closes what it opened to a stranger's site: with a server that has new keys the device's apps would open one
+// after the other for as long as the tunnel is up.
+func TestAStrangersSiteIsNotKeptOpen(t *testing.T) {
+	impatient(t, time.Minute, 200*time.Millisecond, 10*time.Millisecond)
+	was := lookAround
+	lookAround = 300 * time.Millisecond
+	t.Cleanup(func() { lookAround = was })
+	at, seen := cover(t)
+	_, port, _ := net.SplitHostPort(at)
+	site, _ := strconv.Atoi(port)
+	_, public := realityKey(t)
+	x, _, _ := up(t, realityTo(site, public), yes)
+	until(t, "the site is looked at more than once", 10*time.Second, func() bool { return seen.Load() > 2 })
+	until(t, "none is open for a moment", 20*time.Second, func() bool {
+		outside.keep.Lock()
+		defer outside.keep.Unlock()
+		return !slices.ContainsFunc(outside.kept, func(c net.Conn) bool { return !isClosed(c) })
+	})
+	if answered(t, x) != 0 {
+		t.Error("a stranger answered")
 	}
 }
 

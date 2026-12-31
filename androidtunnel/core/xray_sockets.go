@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/xtls/xray-core/app/dns/types"
 	xlog "github.com/xtls/xray-core/common/log"
@@ -13,6 +14,7 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 	hysteriaconn "github.com/xtls/xray-core/transport/internet/hysteria"
 	"github.com/xtls/xray-core/transport/internet/raw"
+	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
 // sockets is every socket that Xray opens. Xray has one place for all of them in a process, not one for each tunnel, and
@@ -39,7 +41,7 @@ func (s *sockets) take(t *xrayTunnel, ask guard) error {
 	s.once.Do(func() {
 		xlog.RegisterHandler(silence{})
 		internet.Transports["raw"] = internet.Transport{
-			NewConfig: func() any { return new(raw.Config) }, NewDialer: internet.DialerFromFunc(raw.Dial)}
+			NewConfig: func() any { return new(raw.Config) }, NewDialer: internet.DialerFromFunc(dialRaw)}
 		internet.Transports["hysteria"] = internet.Transport{NewConfig: hysteriaconn.NewConfig, NewDialer: hysteriaconn.NewDialer}
 		internet.InitSystemDialer(noNames{}, nil)
 		_ = internet.RegisterDialerController(s.control)
@@ -95,8 +97,25 @@ func (s *sockets) control(_, _ string, c syscall.RawConn) error {
 	return nil
 }
 
-// Dial is Xray's own way to open one, and remembers it. Xray leaves some open when a tunnel is closed: with a stranger's
-// certificate in place of Reality's it reads the stranger's page, as a browser would, and never closes that connection.
+// lookAround is how long Xray may look at a stranger's page: see dialRaw.
+var lookAround = 20 * time.Second
+
+type openedKey struct{}
+
+// dialRaw is raw.Dial, and closes what didn't become a connection. With a stranger's certificate in place of Reality's
+// (the server has new keys, or isn't the server) Xray reads the stranger's page, as a browser would, and never closes that
+// connection. The device's apps go on trying meanwhile, so there would be more and more of them.
+func dialRaw(ctx context.Context, to xnet.Destination, s *internet.MemoryStreamConfig) (stat.Connection, error) {
+	var opened xnet.Conn // (by Dial, before raw.Dial returns)
+	c, err := raw.Dial(context.WithValue(ctx, openedKey{}, &opened), to, s)
+	if err != nil && opened != nil {
+		time.AfterFunc(lookAround, func() { opened.Close() })
+	}
+	return c, err
+}
+
+// Dial is Xray's own way to open one, and remembers it: a tunnel that is closed must leave none open, also not those that
+// dialRaw still waits for.
 func (s *sockets) Dial(ctx context.Context, from xnet.Address, to xnet.Destination, o *internet.SocketConfig) (xnet.Conn, error) {
 	c, err := s.DefaultSystemDialer.Dial(ctx, from, to, o)
 	if err != nil {
@@ -111,6 +130,9 @@ func (s *sockets) Dial(ctx context.Context, from xnet.Address, to xnet.Destinati
 	s.keep.Lock()
 	defer s.keep.Unlock()
 	s.kept = append(slices.DeleteFunc(s.kept, isClosed), c)
+	if opened, ok := ctx.Value(openedKey{}).(*xnet.Conn); ok {
+		*opened = c
+	}
 	return c, nil
 }
 
