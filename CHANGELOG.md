@@ -42,7 +42,7 @@
 - **The Android apps run their VPN with libraries and a service of their own** now, for every type. Always-on VPN,
   Block connections without VPN, the choice of apps, the tile and the notification work as before. One library holds
   WireGuard's code, AmneziaWG's and the parts of Xray that Reality, Hysteria2 and Shadowsocks need; a second, about
-  5.6 MB of each app, has OpenVPN's own client (openvpn3 with OpenSSL). The phone's app and the TV's are now about
+  5.7 MB of each app, has OpenVPN's own client (openvpn3 with OpenSSL). The phone's app and the TV's are now about
   48 MB each, up from about 32 MB. 32-bit x86 Android devices are no longer supported; arm64, 32-bit ARM and x86_64
   are.
 - **The other types go to a TV too**, from the Android, Windows and Linux app, which let you choose when the device has
