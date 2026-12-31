@@ -3,14 +3,7 @@ package local.vpnsync.link
 /** A profile as WireGuard's Android library takes it, with what a person chose about the tunnel in it. */
 object LinkProfile {
     /** Which apps use the VPN, as Android is to be told: only those, or all but those. One of the two is empty; both: all. */
-    data class Apps(val only: List<String>, val except: List<String>) {
-        /** Whether every app that [other] has use the VPN does so here too. */
-        fun covers(other: Apps): Boolean = when {
-            only.isNotEmpty() -> other.only.isNotEmpty() && only.containsAll(other.only)
-            other.only.isNotEmpty() -> except.none { it in other.only }
-            else -> other.except.containsAll(except)
-        }
-    }
+    data class Apps(val only: List<String>, val except: List<String>)
 
     /**
      * The apps of [options], for whichever core; null without a choice. An app that isn't there any more ([installed]) is left

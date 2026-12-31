@@ -55,15 +55,6 @@ class LinkProfileTest {
         assertEquals(emptyList(), mine(LinkOptions(except = setOf(me))))
     }
 
-    @Test fun oneChoiceCoversAnotherWhenItTakesAllOfItsApps() {
-        fun only(vararg a: String) = LinkProfile.Apps(a.toList(), emptyList())
-        fun but(vararg a: String) = LinkProfile.Apps(emptyList(), a.toList())
-        for ((held, next) in listOf(but() to but(), but() to but("a"), but() to only("a"), but("a") to but("b", "a"), but("a") to only("b"), only("a", "b") to only("b")))
-            assertTrue(held.covers(next), "$held $next")
-        for ((held, next) in listOf(but("a") to but(), but("a") to but("b"), but("a") to only("b", "a"), only("a") to but(), only("a") to but("b"), only("a") to only("a", "b")))
-            assertFalse(held.covers(next), "$held $next")
-    }
-
     @Test fun aNameThatIsntOneStaysOut() {
         val bad = with(LinkOptions(only = setOf("org.a\nPostUp = rm", "org.b, org.c", "")))
         assertEquals(conf, bad); assertFalse("PostUp" in bad)

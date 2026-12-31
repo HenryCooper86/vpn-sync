@@ -8,12 +8,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
 
@@ -41,6 +43,13 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     var holdsBlock = false; var downRefused = false
     private var blocking = false
     override fun blocked() = blocking
+    /** How often what was on its way up in the place of such a one was given up. */
+    var stopped = 0
+    override suspend fun stopTrying() { stopped++ }
+    /** How long the server's name is looked up, before anything else is touched: a name server that says nothing. [callOff] ends it. */
+    var lookup = 0L
+    private var going: Job? = null
+    override fun callOff() { going?.cancel() }
     /** The network and the server are gone: nothing resolves, nothing answers. */
     var dead = false
     val fail = ArrayDeque<LinkFailed.Why>()
@@ -59,6 +68,11 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     override suspend fun up(profile: String, options: LinkOptions) = alone {
         // (it was connected before the app was ended: nothing gets out until it is again)
         if (keepsShut && options.hold && up == null) { up = profile; over = LinkFailed(LinkFailed.Why.Other); log += "shut" }
+        if (lookup > 0) {
+            val mine = Job(); going = mine
+            withTimeoutOrNull(lookup) { mine.join() }
+            if (mine.isCancelled) throw LinkFailed(LinkFailed.Why.Dismissed)
+        }
         val before = up
         if (before != null && !shut()) { up = null; log += "down ${host(before)}" }
         delay(slow)
@@ -340,6 +354,44 @@ class LinkTypesTest {
         val h = Fx(this, f.prefs, f.secrets, keepsShut = true); h.fake.dead = true
         h.m.connectAgain(started = false); advanceTimeBy(60_000); h.fake.dead = false; advanceTimeBy(32_000)
         assertEquals(LinkState.Connected, h.m.link); assertNull(h.m.note); assertNull(h.m.stats?.over); assertEquals(0, h.fake.opened)
+    }
+
+    @Test fun disconnectWaitsForNoName() = test { f ->
+        f.openVpn(wg to f.plain); f.fake.lookup = 90_000
+        // from where nothing gets out, and as a first one, of either type
+        for ((held, type) in listOf(true to LinkType.OpenVPN, false to LinkType.OpenVPN, false to wg)) {
+            f.m.useType(f.tokyo, type)
+            if (held) { f.fake.lookup = 0; over(f); f.fake.lookup = 90_000; f.m.tryAgain() } else f.m.connect()
+            advanceTimeBy(1_000); assertEquals(LinkState.Connecting, f.m.link); assertEquals(held, f.fake.up != null); f.fake.log.clear()
+            f.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, f.m.link); assertNull(f.fake.up); assertTrue(f.m.atRest)
+            advanceTimeBy(200_000); assertEquals(if (held) 1 else 0, f.fake.log.size); assertTrue(f.fake.log.all { it.startsWith("down") }); assertEquals(LinkState.Off, f.m.link); assertNull(f.m.note)
+        }
+    }
+
+    @Test fun disconnectAndConnectAtOnceIsAFirstConnection() = test { f ->
+        f.openVpn(); over(f); f.fake.lookup = 5_000
+        f.m.tryAgain(); advanceTimeBy(1_000); f.m.disconnect(); f.m.connect(); runCurrent()
+        // (it said Off, so it is, though it's to be connected again)
+        assertEquals(1, f.fake.opened); assertNull(f.fake.up); assertEquals(LinkState.Connecting, f.m.link)
+        advanceTimeBy(6_100); assertEquals(LinkState.Connected, f.m.link); assertFalse(f.fake.options!!.hold); assertNull(f.m.note)
+        // the same when the engine is past the name by then and fails after all: it's still shut, and that isn't what the next one begins with
+        f.fake.over = broken; advanceTimeBy(1_100); f.fake.lookup = 0; f.fake.slow = 2_000; f.fake.fail += LinkFailed.Why.Other; f.fake.opened = 0
+        f.m.tryAgain(); advanceTimeBy(1_000); f.m.disconnect(); f.m.connect(); advanceTimeBy(10_000)
+        assertEquals(1, f.fake.opened); assertEquals(LinkState.Connected, f.m.link); assertFalse(f.fake.options!!.hold); assertNull(f.m.note); f.fake.slow = 0; f.fake.lookup = 5_000
+        // and when that one fails for good before it was connected, it's off
+        f.fake.over = broken; advanceTimeBy(1_100); f.fake.answers = false
+        f.m.tryAgain(); advanceTimeBy(1_000); f.m.disconnect(); f.m.connect(); advanceTimeBy(5_100); assertFalse(f.fake.options!!.hold); assertNull(f.prefs.values["x.reached"])
+        f.engine.ended = broken; advanceTimeBy(1_100); assertEquals(LinkState.Off, f.m.link); assertEquals("Broken off.", f.m.detail); assertNull(f.fake.up)
+        // the same from Off: the press that came last counts
+        f.fake.answers = true; f.m.connect(); advanceTimeBy(1_000); f.m.disconnect(); f.m.connect(); advanceTimeBy(6_100); assertEquals(LinkState.Connected, f.m.link)
+        // another choice of apps while the name is looked up begins anew too
+        f.m.optionsChanged(); advanceTimeBy(1_000); f.m.optionsChanged(); advanceTimeBy(6_100); assertEquals(LinkState.Connected, f.m.link); assertNull(f.m.note)
+    }
+
+    @Test fun whatDoesNotGetUpThereIsGivenUpInTheEngineToo() = test { f ->
+        f.openVpn(wg to f.plain); f.m.useType(f.tokyo, LinkType.OpenVPN); over(f); assertEquals(0, f.fake.stopped)
+        f.secrets.values.remove("x.Tokyo/phone"); f.m.useType(f.tokyo, wg); advanceTimeBy(1_100)
+        assertEquals(1, f.fake.stopped); assertEquals(LinkNote.NotReadable, f.m.note); assertEquals(0, f.fake.opened)
     }
 
     @Test fun oneThatWasOverBeforeTheFirstLookWasUpAllTheSame() = test { f ->

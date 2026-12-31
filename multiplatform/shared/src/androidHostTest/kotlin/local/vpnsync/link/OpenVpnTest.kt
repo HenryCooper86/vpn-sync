@@ -1,8 +1,11 @@
 package local.vpnsync.link
 
+import android.net.NetworkCapabilities
 import java.lang.reflect.Modifier
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -115,7 +118,7 @@ class OpenVpnTest {
             if (still()) return t
             t.close(); return null
         }
-        val link = OpenVpnLink(patience, own(1), TunSpec.meanwhile(LinkProfile.Apps(emptyList(), emptyList())), LinkProfile.Apps(listOf("me"), emptyList()), hold, keepOut = { it != 13 }, make = ::make, awake = { awake })
+        val link = OpenVpnLink(patience, own(1), Takes(TunSpec.meanwhile(null)) { 1 }, LinkProfile.Apps(listOf("me"), emptyList()), hold, keepOut = { it != 13 }, make = ::make, awake = { awake }, number = { 1 })
         /** What the library's stats gives. */
         var code = 0
         var figures = longArrayOf(0, 0, 0)
@@ -306,7 +309,7 @@ class OpenVpnTest {
     @Test fun whileNothingGetsOutTheNameIsAskedForPastTheTun() {
         val there = mutableMapOf(home to "198.51.100.9"); val asked = mutableListOf<String>()
         fun look(how: String): (String) -> Array<InetAddress> = { asked += "$how $it"; names(*there.toList().toTypedArray())(it) }
-        val n = Names(look("usual"), look("under"))
+        val n = Names(ask = look("usual"), under = { listOf(look("under")) })
         val text = ovpnProfile("remote $home 1194\nremote $home 443 tcp\nserver-poll-timeout 10\n")
         fun ready(shut: Boolean, type: LinkType = LinkType.OpenVPN, text: String) =
             ready(TypedProfile(type, text), LinkOptions(), "me", shut = shut, lookUp = if (shut) n::outside else n::usual) { true }.settings
@@ -328,6 +331,50 @@ class OpenVpnTest {
             assertTrue("endpoint=203.0.113.4:443" in ready(true, type, conf.replace("wg.example.org", "203.0.113.4")))
             assertEquals(LinkFailed.Why.NoName, assertFailsWith<LinkFailed> { ready(true, type, conf.replace("wg.", "no.")) }.why)
         }
+    }
+
+    @Test fun onlyAnAddressThatCanBeUsedIsRemembered() {
+        val there = mutableMapOf<String, String>()
+        fun Names.outside() = addressOf(home, fromOutside = false) { outside(it) }
+        val n = Names(ask = { names(*there.toList().toTypedArray())(it) }, under = { listOf { host -> names(*there.toList().toTypedArray())(host) } })
+        there[home] = "198.51.100.9"; n.usual(home); there[home] = "0.0.0.0"; n.usual(home)
+        assertEquals("198.51.100.9", n.outside()); there.clear(); assertEquals("198.51.100.9", n.outside())
+        // from someone else's profile, one of the home network isn't one either
+        val tv = Names(fromOutside = true, ask = { names(*there.toList().toTypedArray())(it) }, under = { listOf { host -> names(*there.toList().toTypedArray())(host) } })
+        there[home] = "198.51.100.9"; tv.usual(home); there[home] = "192.168.1.1"; assertEquals("198.51.100.9", addressOf(home, fromOutside = true) { tv.outside(it) })
+        n.usual(home); there.clear(); assertEquals("192.168.1.1", n.outside())
+        // never found, or never one that can be used
+        assertFailsWith<UnknownHostException> { Names(under = { emptyList() }).outside(home) }
+        there[home] = "0.0.0.0"; assertNull(Names(under = { listOf { host -> names(*there.toList().toTypedArray())(host) } }).outside())
+    }
+
+    /** Android's question for a name has no end of its own that could be waited for. */
+    @Test fun aNameServerThatSaysNothingIsLeftForTheNextOne() {
+        val lets = CountDownLatch(1); val late = CountDownLatch(1); val second = mutableMapOf<String, String>()
+        val silent: (String) -> Array<InetAddress> = { lets.await(20, TimeUnit.SECONDS); arrayOf(InetAddress.getByName("198.51.100.7")).also { late.countDown() } }
+        val n = Names(wait = 100, under = { listOf(silent, { host -> names(*second.toList().toTypedArray())(host) }) })
+        val began = System.nanoTime()
+        assertFailsWith<UnknownHostException> { n.outside(home) }
+        second[home] = "198.51.100.9"; assertEquals("198.51.100.9", n.outside(home).single().hostAddress)
+        second.clear(); assertEquals("198.51.100.9", n.outside(home).single().hostAddress)
+        assertTrue(System.nanoTime() - began < 3_000_000_000)
+        // what the first one says in the end is no better than what is known
+        lets.countDown(); assertTrue(late.await(20, TimeUnit.SECONDS)); Thread.sleep(50)
+        val gone = Names(wait = 100, under = { listOf { throw UnknownHostException() } }); assertFailsWith<UnknownHostException> { gone.outside(home) }
+        // and is there for the next time when nothing is
+        val held = CountDownLatch(1); val said = CountDownLatch(1); var ask: (String) -> Array<InetAddress> = { held.await(20, TimeUnit.SECONDS); arrayOf(InetAddress.getByName("198.51.100.7")) }
+        val slow = Names(wait = 100, under = { listOf { host -> try { ask(host) } finally { said.countDown() } } })
+        assertFailsWith<UnknownHostException> { slow.outside(home) }; held.countDown(); assertTrue(said.await(20, TimeUnit.SECONDS)); Thread.sleep(50)
+        ask = { throw UnknownHostException() }; assertEquals("198.51.100.7", slow.outside(home).single().hostAddress)
+    }
+
+    @Test fun theNetworksUnderAVpnInOrder() {
+        fun net(name: String, vararg has: Int) = name to { c: Int -> c in has }
+        val internet = NetworkCapabilities.NET_CAPABILITY_INTERNET; val none = NetworkCapabilities.NET_CAPABILITY_NOT_VPN
+        val works = NetworkCapabilities.NET_CAPABILITY_VALIDATED; val free = NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+        assertEquals(listOf("wifi", "mobile", "hotel", "roaming"), underVpn(listOf(
+            net("vpn", internet, works, free), net("roaming", internet, none), net("hotel", internet, none, free), net("mobile", internet, none, works),
+            net("printer", none, works, free), net("wifi", internet, none, works, free))))
     }
 
     @Test fun fromOutsideANameDoesNotLeadIntoTheHomeNetwork() {

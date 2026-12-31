@@ -69,6 +69,11 @@ interface LinkEngine {
     fun shut(): Boolean = false
     /** What is on its way up in the place of such a one is given up, and its place stays [shut]. */
     suspend fun stopTrying() {}
+    /**
+     * What [up] is at isn't wanted any more: it needn't come to its end, and nothing is put up or started from here on. Called on
+     * the thread that it's called on, and waits for nothing. What it throws then says nothing.
+     */
+    fun callOff() {}
 
     // The rest is for an engine whose tunnel and block outlive the app (the Linux computer's).
 
@@ -381,8 +386,12 @@ open class LinkModel(
     private var reached: Boolean = engine.keepsShut && prefs.bool(kept + REACHED) == true
         set(yes) { if (field != yes) { field = yes; prefs.setString(kept + REACHED, if (yes) "true" else null) } }
 
+    /** Disconnect was pressed since the worker last looked: what lets nothing out goes, also when it's to be connected again by now. */
+    private var ended = false
+
     private fun want(p: LinkEntry?, pressed: Boolean = true) {
         wanted = p; this.pressed = pressed
+        if (p == null) ended = true
         // (also another profile that is asked for from where nothing gets out: only Disconnect opens that)
         if (p == null || pressed && !engine.shut()) reached = false
         if (p == null) { keptOn = false; blocks = false }
@@ -397,6 +406,8 @@ open class LinkModel(
         link = if (wanted == null) LinkState.Off else LinkState.Connecting
         since = null; stats = null; speed = null
         asked++
+        // (the worker may be waiting for a name server that says nothing)
+        engine.callOff()
         work.trySend(Unit)
     }
 
@@ -432,6 +443,7 @@ open class LinkModel(
     private suspend fun bring() {
         watching?.cancel(); watching = null
         val p = wanted
+        val opens = ended; ended = false
         if (p == null || holds > 0) {
             val failed = down()
             if (holds > 0 && p != null && failed?.why == LinkFailed.Why.Dismissed) refused = true
@@ -452,9 +464,10 @@ open class LinkModel(
         // (another type chosen from here on has the worker asked again: what is under way is then left where it is)
         val type = use(p)
         fun still() = due(p) && use(p) == type
-        // (asked once more from where nothing gets out: that begins anew right after this, and this one says nothing any more)
+        // (asked once more: that begins anew right after this, and this one was called off and says nothing any more)
         val n = asked
-        fun anew() = asked != n && engine.shut()
+        fun anew() = asked != n
+        if (opens && engine.shut()) down()
         val conf = conf(p)
         if (!still()) return
         if (conf == null) { gaveUp(p, if (type in has(p)) LinkNote.NotReadable else LinkNote.TypeGone); return }

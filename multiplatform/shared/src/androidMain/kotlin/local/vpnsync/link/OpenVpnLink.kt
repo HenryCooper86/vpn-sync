@@ -21,9 +21,9 @@ import local.vpnsync.tr
 internal class OpenVpnLink(
     /** How long it may take to be connected ([ProfileCheck.patience]): also anew, before that counts as no answer. */
     private val patience: Long,
-    /** The first one, which is there already, and what Android was told of it. */
+    /** The first one, which is there already, and what it takes. */
     first: OwnTun,
-    spec: TunSpec,
+    takes: Takes,
     /** Whose the library's are. The first one may take more apps than these ([OneTunnel.instead]), and does so until then. */
     private val apps: LinkProfile.Apps,
     private val hold: Boolean = false,
@@ -33,6 +33,8 @@ internal class OpenVpnLink(
     private val make: (TunSpec, still: () -> Boolean) -> OwnTun?,
     /** Milliseconds that the device was awake for. */
     private val awake: () -> Long,
+    /** [Around.number]. */
+    private val number: (String) -> Int?,
 ) : OpenVpnNative.Calls {
     /** Why it ended by itself: the library's code, or null while it hasn't. */
     @Volatile var over: Int? = null; private set
@@ -47,8 +49,8 @@ internal class OpenVpnLink(
     /** This app's own number of the tun that is there: the empty one, then the library's. */
     private val lock = Any()
     private var held: OwnTun? = first
-    /** What Android was told of it. */
-    var spec: TunSpec = spec; private set
+    /** What that one takes. */
+    var takes: Takes = takes; private set
     /** It has ended for good, and its tun lets nothing out all the same. */
     val holds: Boolean get() = over != null && shut
     /** It was connected (or [hold]) and isn't now: its tun lets nothing out, and nothing gets through it either. */
@@ -61,13 +63,14 @@ internal class OpenVpnLink(
     override fun establish(tun: OpenVpnNative.Tun): Int {
         if (stopped) return -1
         val told = TunSpec.of(tun, apps)
+        val takes = Takes(told, number)
         val made = make(told) { !stopped || kept } ?: return -1
         val mine = try { made.again() } catch (_: Exception) { null }
         // (from here on this is the one that Android has, and the one before is nothing any more: so it's this one that has to stay,
         // also when there is no second number of it, and the library can't have it. The change itself takes Android a few milliseconds,
         // in which something can get outside: only its own block prevents that)
         val (stays, old) = synchronized(lock) {
-            if (stopped && !kept) false to null else (true to held).also { held = mine ?: made; spec = told }
+            if (stopped && !kept) false to null else (true to held).also { held = mine ?: made; this.takes = takes }
         }
         old?.close()
         if (!stays) { mine?.close(); made.close(); return -1 }

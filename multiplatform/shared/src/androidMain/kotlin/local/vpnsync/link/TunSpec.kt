@@ -1,6 +1,7 @@
 package local.vpnsync.link
 
 import android.content.pm.PackageManager
+import android.net.NetworkCapabilities
 import com.wireguard.config.BadConfigException
 import com.wireguard.config.Config
 import java.net.Inet4Address
@@ -8,6 +9,11 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 /** What Android is to be told of the tun, whichever core reads from it. */
 internal data class TunSpec(
@@ -73,14 +79,49 @@ internal data class TunSpec(
     }
 }
 
+/**
+ * What a tun takes that Android is told [spec] of now. Android goes by the number that an app has ([number]; null: it isn't there), and an app
+ * that is installed again gets another: a tun from before then neither takes it nor leaves it out by name.
+ */
+internal class Takes(spec: TunSpec, private val number: (String) -> Int?) {
+    private val besides = spec.besides
+    private val some = spec.apps.only.isNotEmpty()
+    private val only = numbers(spec.apps.only)
+    private val except = numbers(spec.apps.except)
+    private fun numbers(apps: List<String>): Map<String, Int> = apps.mapNotNull { app -> number(app)?.let { app to it } }.toMap()
+
+    /** Whether every app that would use the VPN with a tun of [spec] made now does so with this one, and nothing goes past it. */
+    fun covers(spec: TunSpec): Boolean {
+        val next = Takes(spec, number)
+        // (an app that is gone goes nowhere)
+        val out = except.filter { (app, it) -> number(app) == it }.values
+        return !besides && when {
+            some -> next.some && only.values.containsAll(next.only.values)
+            next.some -> out.none { it in next.only.values }
+            else -> next.except.values.containsAll(out)
+        }
+    }
+}
+
 /** Android's VpnService.Builder, as far as [makeTun] needs it. */
 internal interface TunBuilder {
     /** This app goes past the VPN. Throws a NameNotFoundException when it isn't installed. */
     fun leaveOut(app: String)
     /** Only this one uses it, and the others that this is said of. Throws the same. */
     fun letIn(app: String)
-    /** All of it but the apps. */
-    fun tell(spec: TunSpec)
+    fun address(it: TunSpec.Net)
+    fun route(it: TunSpec.Net)
+    fun dns(it: InetAddress)
+    fun search(it: String)
+    /** What it has nothing of, of IPv4 and IPv6, goes on outside. */
+    fun bothBesides()
+    fun mtu(it: Int)
+    /** It's charged for no more than the network under it is. */
+    fun unmetered()
+    /** It goes over whichever network there is. */
+    fun overAnyNetwork()
+    /** Reading from it waits, as both libraries expect. */
+    fun blocking()
     /** Puts the tun in the place of the one there is; null when this app isn't let. */
     fun establish(): OwnTun?
 }
@@ -95,7 +136,12 @@ internal fun makeTun(spec: TunSpec, still: () -> Boolean, b: TunBuilder): OwnTun
     fun there(tell: () -> Unit): Boolean = try { tell(); true } catch (_: PackageManager.NameNotFoundException) { false }
     spec.apps.except.forEach { app -> there { b.leaveOut(app) } }
     if (spec.apps.only.isNotEmpty()) check(spec.apps.only.count { app -> there { b.letIn(app) } } > 0) { "none of the apps is there" }
-    b.tell(spec)
+    spec.addresses.forEach(b::address)
+    spec.dns.forEach(b::dns)
+    spec.search.forEach(b::search)
+    spec.routes.forEach(b::route)
+    if (spec.besides) b.bothBesides()
+    b.mtu(spec.mtu); b.unmetered(); b.overAnyNetwork(); b.blocking()
     // (Android can keep one waiting for long. One that isn't wanted any more by then doesn't stay)
     if (!still()) return null
     val made = b.establish() ?: return null
@@ -145,13 +191,17 @@ internal fun ready(
 
 /**
  * Where names lead, for [ready]. What was found last is remembered while the app runs: with one that was connected and is over, the
- * network under the VPN may not find it, and the server is mostly where it was. [under] asks on that network.
+ * network under the VPN may not find it, and the server is mostly where it was. Only what a server can be at is ([isServers]): a name
+ * that is blocked leads to 0.0.0.0. [under] has for each network under the VPN how to ask on it, the best one first.
  */
 internal class Names(
-    private val ask: (String) -> Array<InetAddress> = InetAddress::getAllByName, private val under: (String) -> Array<InetAddress>,
+    private val fromOutside: Boolean = false, private val ask: (String) -> Array<InetAddress> = InetAddress::getAllByName,
+    /** How long each of those gets: Android itself waits up to half a minute for a name server that says nothing, and can't be told to stop. */
+    private val wait: Long = 5_000L, private val under: () -> List<(String) -> Array<InetAddress>>,
 ) {
     private val last = ConcurrentHashMap<String, Array<InetAddress>>()
-    private fun found(host: String, there: Array<InetAddress>) = there.also { if (it.isNotEmpty()) last[host] = it }
+    private fun Array<InetAddress>.good() = any { isServers(it, fromOutside) }
+    private fun found(host: String, there: Array<InetAddress>) = there.also { if (it.good()) last[host] = it }
 
     /** As every app asks. */
     fun usual(host: String): Array<InetAddress> = found(host, ask(host))
@@ -160,9 +210,27 @@ internal class Names(
     fun outside(host: String): Array<InetAddress> {
         // (asked as a name without a network, an address would lead nowhere)
         if (ShareLink.isAddress(host)) return arrayOf(InetAddress.getByName(host))
-        return try { found(host, under(host)) } catch (e: UnknownHostException) { last[host] ?: throw e }
+        val there = under().asSequence().mapNotNull { network -> inTime { network(host).also { if (it.good()) last.putIfAbsent(host, it) } } }.firstOrNull { it.good() }
+        return if (there != null) found(host, there) else last[host] ?: throw UnknownHostException()
+    }
+
+    /** What [asked] finds; null when that is nothing, or takes too long. (What comes later is there for the next time, when nothing better is.) */
+    private fun <T> inTime(asked: () -> T): T? {
+        val answer = FutureTask(asked)
+        thread(isDaemon = true, name = "name") { answer.run() }
+        return try { answer.get(wait, TimeUnit.MILLISECONDS) } catch (_: TimeoutException) { null }
+            catch (e: ExecutionException) { if (e.cause is UnknownHostException) null else throw e.cause ?: e }
     }
 }
+
+/**
+ * Of [all] networks, each with what Android says it has, those under a VPN that a name can be asked for on: first those that lead to the internet as far
+ * as Android knows, and of these the ones that cost nothing.
+ */
+internal fun <N> underVpn(all: List<Pair<N, (Int) -> Boolean>>): List<N> =
+    all.filter { (_, has) -> has(NetworkCapabilities.NET_CAPABILITY_INTERNET) && has(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) }
+        .sortedByDescending { (_, has) -> (if (has(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 0) + if (has(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) 1 else 0 }
+        .map { it.first }
 
 /** [conf] with the address in place of each server's name. */
 private fun withAddresses(conf: String, lookUp: (String) -> Array<InetAddress>): String = conf.lines().joinToString("\n") { line ->
@@ -204,13 +272,13 @@ private fun readyOpenVpn(
  * a page to sign in on leads every name to itself until then.
  */
 internal fun addressOf(host: String, fromOutside: Boolean, lookUp: (String) -> Array<InetAddress>): String? {
-    val there = try { lookUp(host).toList() } catch (_: UnknownHostException) { emptyList() }.filter {
-        // (one on the link itself is nothing without its interface, which the library doesn't take)
-        !it.isAnyLocalAddress && !it.isMulticastAddress && !(it is Inet6Address && it.isLinkLocalAddress) &&
-            (!fromOutside || ShareLink.isPublic(it.hostAddress.orEmpty()))
-    }
+    val there = try { lookUp(host).toList() } catch (_: UnknownHostException) { emptyList() }.filter { isServers(it, fromOutside) }
     return (there.firstOrNull { it is Inet4Address } ?: there.firstOrNull())?.hostAddress
 }
+
+/** Whether a server can be there. (One on the link itself is nothing without its interface, which the library doesn't take.) */
+private fun isServers(it: InetAddress, fromOutside: Boolean): Boolean =
+    !it.isAnyLocalAddress && !it.isMulticastAddress && !(it is Inet6Address && it.isLinkLocalAddress) && (!fromOutside || ShareLink.isPublic(it.hostAddress.orEmpty()))
 
 /** The disguise's lines come right after the key: they have to be there before the first peer. */
 private fun disguised(settings: String, disguise: List<String>): String =

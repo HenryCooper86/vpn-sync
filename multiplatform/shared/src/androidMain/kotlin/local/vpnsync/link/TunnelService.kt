@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
+import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -69,21 +70,19 @@ internal class TunnelService : VpnService(), Place {
 
     /** What [makeTun] says, to Android. */
     private inner class Android : TunBuilder {
-        private val it = Builder().setSession("vpnsync")
-        override fun leaveOut(app: String) { it.addDisallowedApplication(app) }
-        override fun letIn(app: String) { it.addAllowedApplication(app) }
-        override fun tell(spec: TunSpec) {
-            spec.addresses.forEach { n -> it.addAddress(n.address, n.prefix) }
-            spec.dns.forEach { n -> it.addDnsServer(n) }
-            spec.search.forEach { n -> it.addSearchDomain(n) }
-            spec.routes.forEach { n -> it.addRoute(n.address, n.prefix) }
-            if (spec.besides) { it.allowFamily(OsConstants.AF_INET); it.allowFamily(OsConstants.AF_INET6) }
-            it.setMtu(spec.mtu)
-            if (Build.VERSION.SDK_INT >= 29) it.setMetered(false)
-            it.setUnderlyingNetworks(null)
-            it.setBlocking(true)
-        }
-        override fun establish(): OwnTun? = it.establish()?.let(::Mine)
+        private val b = Builder().setSession("vpnsync")
+        override fun leaveOut(app: String) { b.addDisallowedApplication(app) }
+        override fun letIn(app: String) { b.addAllowedApplication(app) }
+        override fun address(it: TunSpec.Net) { b.addAddress(it.address, it.prefix) }
+        override fun route(it: TunSpec.Net) { b.addRoute(it.address, it.prefix) }
+        override fun dns(it: InetAddress) { b.addDnsServer(it) }
+        override fun search(it: String) { b.addSearchDomain(it) }
+        override fun bothBesides() { b.allowFamily(OsConstants.AF_INET); b.allowFamily(OsConstants.AF_INET6) }
+        override fun mtu(it: Int) { b.setMtu(it) }
+        override fun unmetered() { if (Build.VERSION.SDK_INT >= 29) b.setMetered(false) }
+        override fun overAnyNetwork() { b.setUnderlyingNetworks(null) }
+        override fun blocking() { b.setBlocking(true) }
+        override fun establish(): OwnTun? = b.establish()?.let(::Mine)
     }
 
     private class Mine(private val it: ParcelFileDescriptor) : OwnTun {

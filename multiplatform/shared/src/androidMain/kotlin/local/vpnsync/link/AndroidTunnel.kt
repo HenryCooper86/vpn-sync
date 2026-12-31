@@ -13,8 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
-import java.net.UnknownHostException
-import kotlinx.coroutines.CancellationException
+import java.net.InetAddress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,46 +64,20 @@ class AndroidTunnel(
 
     override suspend fun up(profile: String, options: LinkOptions): Unit = up(TypedProfile(LinkType.WireGuard, profile), options)
 
-    override suspend fun up(profile: TypedProfile, options: LinkOptions): Unit = withContext(Dispatchers.IO) {
-        try {
-            // (what let nothing out until now goes on so, whatever comes of this. So does one that was connected before Android ended the app)
-            val empty = if (options.hold && profile.type == LinkType.OpenVPN) TunSpec.meanwhile(LinkProfile.chosenApps(options, app.packageName, ::installed)) else null
-            val shut = one.shut(empty, around)
-            // (the name first: it's asked for through what is up, and that stays when it isn't found. The library too: a
-            // tun that nobody reads would take everything and lead nowhere)
-            val ready = ready(profile, options, app.packageName, fromOutside, shut, lookUp = if (shut) names::outside else names::usual, installed = ::installed)
-            if (ready.kind == Ready.OPENVPN) OpenVpnNative.load() else Native.load()
-            one.up(ready, around, options.hold)
-            Log.i(TunnelService.TAG, "up: ${profile.type.id}")
-        } catch (e: CancellationException) { throw e
-        } catch (e: LinkFailed) { Log.w(TunnelService.TAG, "not up: ${profile.type.id}, ${e.why}"); one.failed(e); throw e
-        } catch (e: Exception) { throw other(e).also(one::failed) } catch (e: LinkageError) { throw other(e).also(one::failed) }
-    }
+    override suspend fun up(profile: TypedProfile, options: LinkOptions): Unit = one.connect(profile, options, around)
 
     override fun shut(): Boolean = one.shut
+    override fun callOff() = one.callOff()
     override suspend fun stopTrying() { withContext(Dispatchers.IO) { one.shut(null, around) } }
 
-    // MARK: the server's name
-
-    private val names = Names { host -> under().asSequence().mapNotNull { try { it.getAllByName(host) } catch (_: UnknownHostException) { null } }.firstOrNull() ?: throw UnknownHostException() }
-
     /**
-     * The networks under the VPN, those that lead to the internet first. The app that is the VPN may ask on them for itself, past its own
-     * tun; no other app's questions go there for it.
+     * How a name is asked for on each network under the VPN. The app that is the VPN may do that for itself, past its own tun; no other app's
+     * questions go there for it.
      */
     @Suppress("DEPRECATION")
-    private fun under(): List<Network> {
+    private fun under(): List<(String) -> Array<InetAddress>> {
         val cm = app.getSystemService(ConnectivityManager::class.java)
-        return cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }
-            .filter { (_, c) -> c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) }
-            .sortedByDescending { (_, c) -> (if (c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 0) + if (c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) 1 else 0 }
-            .map { it.first }
-    }
-
-    /** (the kind of thing it was, and not its words: what they quote may be of the profile) */
-    private fun other(e: Throwable): LinkFailed {
-        Log.w(TunnelService.TAG, "not up: ${e.javaClass.simpleName}")
-        return LinkFailed(LinkFailed.Why.Other, e)
+        return underVpn(cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it::hasCapability } }).map { it::getAllByName }
     }
 
     /**
@@ -114,8 +87,6 @@ class AndroidTunnel(
     override suspend fun down(): Unit = withContext(Dispatchers.IO) { one.down() }
 
     override suspend fun stats(): LinkStats? = withContext(Dispatchers.IO) { one.stats() }
-
-    private fun installed(name: String): Boolean = try { app.packageManager.getApplicationInfo(name, 0); true } catch (_: PackageManager.NameNotFoundException) { false }
 
     // MARK: another network
 
@@ -185,6 +156,11 @@ class AndroidTunnel(
             override fun reconnect(handle: Int) = OpenVpnNative.reconnect(handle)
             override fun stop(handle: Int) = OpenVpnNative.stop(handle)
         }
+        override fun load(kind: Int) { if (kind == Ready.OPENVPN) OpenVpnNative.load() else Native.load() }
+        override val own: String get() = app.packageName
+        override fun number(app: String): Int? = try { this@AndroidTunnel.app.packageManager.getApplicationInfo(app, 0).uid } catch (_: PackageManager.NameNotFoundException) { null }
+        override val fromOutside get() = this@AndroidTunnel.fromOutside
+        override val names = Names(fromOutside, under = ::under)
         override fun awake() = SystemClock.uptimeMillis()
         override suspend fun networks(cuts: Boolean, changed: () -> Int) = tellOfNetworks(cuts, changed)
         override suspend fun sleeps(answered: () -> Long, reconnect: () -> Unit) =

@@ -1,5 +1,8 @@
 package local.vpnsync.link
 
+import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -10,8 +13,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -40,6 +49,27 @@ class OneTunnelTest {
         /** Runs while Android makes a tun. */
         var making: () -> Unit = {}
         val apps = mutableSetOf("me", "org.a", "org.b")
+        /** Android gives an app that is installed again another number. */
+        private val numbersOfApps = mutableMapOf<String, Int>()
+        fun installAgain(app: String) { apps += app; numbersOfApps -= app }
+        private var lastApp = 10_000
+        override fun number(app: String): Int? = if (app in apps) numbersOfApps.getOrPut(app) { ++lastApp } else null
+        override val own = "me"
+        override val fromOutside = false
+        val loaded = mutableListOf<Int>()
+        /** Runs between the name and the tun. */
+        var loading: () -> Unit = {}
+        override fun load(kind: Int) { loaded += kind; loading() }
+        /** Where the names lead, and how each was asked for. */
+        val leads = mutableMapOf<String, String>()
+        val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        /** Runs while a name is asked for. */
+        var asking: () -> Unit = {}
+        private fun look(how: String): (String) -> Array<InetAddress> = { host ->
+            asked += "$how $host"; log += "name"; asking()
+            if (ShareLink.isAddress(host)) arrayOf(InetAddress.getByName(host)) else leads[host]?.let { arrayOf(InetAddress.getByName(it)) } ?: throw UnknownHostException()
+        }
+        override val names = Names(ask = look("usual"), wait = 300, under = { listOf(look("under")) })
         val places = mutableListOf<Service>()
 
         /** How often it came to that. */
@@ -67,7 +97,15 @@ class OneTunnelTest {
             private fun app(name: String, how: String) { if (name !in apps) throw notInstalled(); told += how + name }
             override fun leaveOut(app: String) = app(app, "-")
             override fun letIn(app: String) = app(app, "+")
-            override fun tell(spec: TunSpec) {}
+            override fun address(it: TunSpec.Net) {}
+            override fun route(it: TunSpec.Net) {}
+            override fun dns(it: InetAddress) {}
+            override fun search(it: String) {}
+            override fun bothBesides() {}
+            override fun mtu(it: Int) {}
+            override fun unmetered() {}
+            override fun overAnyNetwork() {}
+            override fun blocking() {}
             override fun establish(): OwnTun? {
                 if (!may) return null
                 making()
@@ -146,15 +184,52 @@ class OneTunnelTest {
 
     /** What Android is told of a tun, but for its own two numbers. */
     @Test fun allOfTheTunIsToldBeforeItIsMade() {
-        val said = mutableListOf<String>()
-        val spec = TunSpec.meanwhile(LinkProfile.Apps(emptyList(), listOf("org.a", "org.gone", "org.b")))
-        makeTun(spec, { true }, object : TunBuilder {
-            override fun leaveOut(app: String) { if (app == "org.gone") throw notInstalled(); said += "-$app" }
-            override fun letIn(app: String) { said += "+$app" }
-            override fun tell(spec: TunSpec) { said += spec.routes.joinToString { "${it.address.hostAddress}/${it.prefix}" } }
-            override fun establish(): OwnTun? { said += "made"; return null }
-        })
-        assertEquals(listOf("-org.a", "-org.b", "0.0.0.0/0", "made"), said)
+        fun said(spec: TunSpec): List<String> {
+            val said = mutableListOf<String>()
+            makeTun(spec, { true }, object : TunBuilder {
+                private fun TunSpec.Net.said() = "${address.hostAddress}/$prefix"
+                override fun leaveOut(app: String) { if (app == "org.gone") throw notInstalled(); said += "-$app" }
+                override fun letIn(app: String) { said += "+$app" }
+                override fun address(it: TunSpec.Net) { said += "at ${it.said()}" }
+                override fun route(it: TunSpec.Net) { said += "to ${it.said()}" }
+                override fun dns(it: InetAddress) { said += "dns ${it.hostAddress}" }
+                override fun search(it: String) { said += "search $it" }
+                override fun bothBesides() { said += "both besides" }
+                override fun mtu(it: Int) { said += "mtu $it" }
+                override fun unmetered() { said += "unmetered" }
+                override fun overAnyNetwork() { said += "over any" }
+                override fun blocking() { said += "blocking" }
+                override fun establish(): OwnTun? { said += "made"; return null }
+            })
+            return said
+        }
+        val rest = listOf("unmetered", "over any", "blocking", "made")
+        assertEquals(listOf("-org.a", "-org.b", "at 172.19.0.1/30", "dns 1.1.1.1", "to 0.0.0.0/0", "mtu 1500") + rest, said(TunSpec.meanwhile(LinkProfile.Apps(emptyList(), listOf("org.a", "org.gone", "org.b")))))
+        fun net(s: String) = TunSpec.Net(InetAddress.getByName(s.substringBefore('/')), s.substringAfter('/').toInt())
+        val some = TunSpec(listOf(net("10.8.0.2/24"), net("fd00:8::2/64")), listOf(net("192.168.77.0/24"), net("192.168.78.0/24")), listOf("9.9.9.9", "1.1.1.1").map { InetAddress.getByName(it) },
+            listOf("home.example", "lan"), 1420, LinkProfile.Apps(listOf("me", "org.a"), emptyList()), besides = true)
+        assertEquals(listOf("+me", "+org.a", "at 10.8.0.2/24", "at fd00:8:0:0:0:0:0:2/64", "dns 9.9.9.9", "dns 1.1.1.1", "search home.example", "search lan", "to 192.168.77.0/24", "to 192.168.78.0/24", "both besides", "mtu 1420") + rest, said(some))
+    }
+
+    /** What a tun that is there takes, against what a new one would. */
+    @Test fun oneTunCoversAnotherWhenItTakesAllOfItsApps() {
+        fun only(vararg a: String) = LinkProfile.Apps(a.toList(), emptyList())
+        fun but(vararg a: String) = LinkProfile.Apps(emptyList(), a.toList())
+        val there = mutableMapOf("a" to 1, "b" to 2)
+        fun held(apps: LinkProfile.Apps, besides: Boolean = false) = Takes(TunSpec.meanwhile(apps).copy(besides = besides)) { there[it] }
+        fun Takes.covers(apps: LinkProfile.Apps) = covers(TunSpec.meanwhile(apps))
+        for ((held, next) in listOf(but() to but(), but() to but("a"), but() to only("a"), but("a") to but("b", "a"), but("a") to only("b"), only("a", "b") to only("b")))
+            assertTrue(held(held).covers(next), "$held $next")
+        for ((held, next) in listOf(but("a") to but(), but("a") to but("b"), but("a") to only("b", "a"), only("a") to but(), only("a") to but("b"), only("a") to only("a", "b")))
+            assertFalse(held(held).covers(next), "$held $next")
+        assertFalse(held(but(), besides = true).covers(but()))
+        // uninstalled since: nothing of it can go outside, whether the choice still names it or not
+        val without = held(but("a")); val with = held(only("a", "b")); there -= "a"
+        assertTrue(without.covers(but("a"))); assertTrue(without.covers(but())); assertTrue(with.covers(only("a", "b")))
+        // installed when the tun is there already, or once more, which is another app to Android
+        val missing = held(only("a", "b")); there["a"] = 3
+        for (it in listOf(with, missing)) { assertFalse(it.covers(only("a", "b"))); assertTrue(it.covers(only("b"))) }
+        assertTrue(without.covers(but())); assertTrue(without.covers(but("a"))); assertTrue(held(but("a")).covers(but("a"))); assertFalse(held(but("a")).covers(but()))
     }
 
     private val everyone = LinkProfile.Apps(emptyList(), emptyList())
@@ -262,6 +337,107 @@ class OneTunnelTest {
         s.openVpn.end(-10); assertNull(s.goLibrary.running); t.up(wg(), s, false); assertEquals(setOf(s.now), s.open); assertEquals(s.goLibrary.running, s.now); assertFalse(t.shut)
         assertEquals(0, s.opened); assertFalse("leave" in s.log); assertFalse("come" in s.log)
         t.down(); assertEquals(1, s.opened); assertTrue(s.open.isEmpty())
+    }
+
+    /** The choice of apps is the same as before, and an app isn't. */
+    @Test fun anAppThatComesOrGoesWhileItIsShut() = test { s, t ->
+        fun tuns() = s.log.count { it.startsWith("tun") }
+        // gone: Android isn't asked for another tun, which would let something out
+        val but = LinkProfile.Apps(emptyList(), listOf("org.a", "org.b"))
+        over(s, t, but); val held = s.now; s.apps -= "org.a"
+        t.up(ovpn(LinkProfile.Apps(emptyList(), listOf("org.b"))), s, false); assertEquals(held, s.now); assertEquals(0, tuns()); s.openVpn.end(-10)
+        t.down(); s.apps += "org.a"
+        // there again, and to use the VPN: it does at once
+        val only = LinkProfile.Apps(listOf("me", "org.a", "org.b"), emptyList())
+        over(s, t, only); s.installAgain("org.a"); t.up(ovpn(only), s, false); assertEquals(1, tuns()); assertTrue(s.log.last { it.startsWith("tun") }.endsWith("+me+org.a+org.b")); assertEquals(setOf(s.now), s.open)
+        // (the tun that is there now has it: not once more)
+        s.openVpn.end(-10); t.up(ovpn(only), s, false); assertEquals(1, tuns()); assertEquals(0, s.opened)
+        // the same for the server's own tun
+        s.openVpn.connect(); s.openVpn.end(-10); val made = tuns(); t.up(ovpn(only), s, false); assertEquals(made, tuns())
+        s.openVpn.connect(); s.openVpn.end(-10); s.installAgain("org.b"); val before = tuns(); t.up(ovpn(only), s, false); assertEquals(before + 1, tuns())
+        // a tun that takes everything goes on doing so, whichever choices come one after another
+        t.down(); over(s, t); for (it in listOf(only, but, LinkProfile.Apps(emptyList(), emptyList()))) { t.up(ovpn(it), s, false); s.openVpn.end(-10) }; assertEquals(0, tuns())
+    }
+
+    // ---- from a profile
+
+    private val name = "home.example.org"
+    private val openVpn = TypedProfile(LinkType.OpenVPN, ovpnProfile("remote $name 1194\n"))
+    private val wireGuard = TypedProfile(LinkType.WireGuard, profile(name))
+    private val link = TypedProfile(LinkType.Reality, realityLink(name))
+    private val hold = LinkOptions(hold = true)
+    private suspend fun OneTunnel.fails(profile: TypedProfile, options: LinkOptions, s: System) = assertFailsWith<LinkFailed> { connect(profile, options, s) }.why
+
+    @Test fun whereTheNameIsAskedForGoesByWhetherAnythingGetsThrough() = test { s, t ->
+        s.leads[name] = "198.51.100.9"
+        t.connect(openVpn, LinkOptions(), s); assertEquals(listOf("usual $name"), s.asked); assertEquals(listOf(Ready.OPENVPN), s.loaded)
+        s.openVpn.connect(); s.asked.clear(); t.connect(openVpn, hold, s); assertEquals(listOf("usual $name"), s.asked)
+        s.openVpn.connect(); s.openVpn.end(-10); s.asked.clear(); s.opened = 0
+        for (it in listOf(openVpn, link)) { t.connect(it, hold, s); assertEquals(listOf("under $name"), s.asked, it.type.id); s.asked.clear(); if (it == openVpn) s.openVpn.end(-10) }
+        assertEquals(0, s.opened); assertEquals(Native.XRAY, s.loaded.last())
+    }
+
+    @Test fun afterTheAppWasEndedEveryTypeIsShutBeforeAnythingElse() = runTest {
+        for (it in listOf(openVpn, wireGuard, link)) {
+            val s = System(); val t = OneTunnel(backgroundScope)
+            // the name isn't found, and that is what is said
+            assertEquals(LinkFailed.Why.NoName, t.fails(it, hold, s)); assertEquals(listOf("come", "tun 1", "name"), s.log, it.type.id); assertEquals(listOf("under $name"), s.asked)
+            assertTrue(t.shut); assertNotNull(s.now); assertEquals(LinkFailed.Why.NoName, t.stats()!!.over!!.why)
+            // nor is it opened by what can't be used, or by the next one
+            assertEquals(LinkFailed.Why.Other, t.fails(TypedProfile(it.type, "?"), hold, s)); assertTrue(t.shut); assertEquals(LinkFailed.Why.Other, t.stats()!!.over!!.why)
+            // nor by a library that can't be loaded, which is said too
+            s.leads[name] = "198.51.100.9"; assertEquals(LinkFailed.Why.NoName, t.fails(TypedProfile(it.type, it.text.replace(name, "gone.example.org")), hold, s))
+            s.loading = { throw UnsatisfiedLinkError() }; assertEquals(LinkFailed.Why.Other, t.fails(it, hold, s)); assertEquals(LinkFailed.Why.Other, t.stats()!!.over!!.why); s.loading = {}
+            t.connect(it, hold, s); assertEquals(0, s.opened); if (it == openVpn) s.openVpn.connect(); assertFalse(t.shut); assertNull(t.stats()!!.over)
+            t.down(); assertTrue(s.open.isEmpty())
+            // a first one that isn't found puts nothing up (WireGuard's library asks for that by itself)
+            if (it == wireGuard) continue
+            s.leads.clear(); s.log.clear(); assertEquals(LinkFailed.Why.NoName, t.fails(it, LinkOptions(), s)); assertEquals(listOf("name"), s.log); assertFalse(t.shut)
+        }
+    }
+
+    @Test fun itCanBeShutBeforeThereIsAProfile() = test { s, t ->
+        t.shutAgain(LinkOptions(except = setOf("org.a", "org.gone"), hold = true), s); assertTrue(t.shut); assertEquals(listOf("come", "tun 1 -org.a"), s.log)
+        t.shutAgain(LinkOptions(), s); assertEquals(2, s.log.size); t.down(); assertNull(s.now)
+        // what is connected isn't touched
+        s.leads[name] = "198.51.100.9"; t.connect(link, LinkOptions(), s); val now = s.now; t.shutAgain(hold, s); assertEquals(now, s.now); assertFalse(t.shut); t.down()
+        s.may = false; assertEquals(LinkFailed.Why.NotAllowed, assertFailsWith<LinkFailed> { t.shutAgain(hold, s) }.why); assertFalse(t.shut)
+    }
+
+    /** With real threads: a name server that says nothing, and Disconnect. */
+    @Test fun whatIsCalledOffStartsNothing() = runBlocking {
+        // (as a first one WireGuard's library looks the name up by itself, in the same place, where it can't be kept waiting here)
+        for ((it, held) in listOf(openVpn to false, link to false, openVpn to true, wireGuard to true, link to true)) {
+            val s = System(); val t = OneTunnel(CoroutineScope(SupervisorJob() + Dispatchers.IO)); s.leads[name] = "198.51.100.9"
+            if (held) t.shutAgain(hold, s)
+            val inside = CountDownLatch(1); val lets = CountDownLatch(1); val back = CountDownLatch(1)
+            s.asking = { inside.countDown(); lets.await(20, TimeUnit.SECONDS); back.countDown() }
+            val up = async(Dispatchers.Default) { runCatching { t.connect(it, if (held) hold else LinkOptions(), s) }.exceptionOrNull() }
+            assertTrue(inside.await(20, TimeUnit.SECONDS)); val began = java.lang.System.nanoTime()
+            t.callOff(); val why = up.await(); t.down()
+            assertTrue(java.lang.System.nanoTime() - began < 1_000_000_000, "${it.type} waited"); assertEquals(LinkFailed.Why.Dismissed, (why as LinkFailed).why)
+            assertNull(s.now); assertTrue(s.open.isEmpty())
+            // the answer comes after all
+            s.log.clear(); lets.countDown(); assertTrue(back.await(20, TimeUnit.SECONDS)); delay(50)
+            assertTrue(s.log.isEmpty(), "${s.log}"); assertNull(s.now); assertNull(s.goLibrary.running); assertNull(s.openVpn.calls)
+            // and the next one isn't called off by that
+            s.asking = {}; t.connect(link, LinkOptions(), s); assertNotNull(s.now); t.down()
+        }
+    }
+
+    @Test fun calledOffWhileAndroidMakesTheTunItIsGoneAgain() = test { s, t ->
+        s.leads[name] = "198.51.100.9"; s.making = { t.callOff() }
+        for (it in listOf(openVpn, wireGuard.copy(text = profile("198.51.100.9")), link)) {
+            s.log.clear(); assertEquals(LinkFailed.Why.Dismissed, t.fails(it, LinkOptions(), s)); assertNull(s.now); assertTrue(s.open.isEmpty())
+            assertFalse(s.log.any { l -> l.endsWith("start") }, "${s.log}"); assertEquals("leave", s.log.last())
+        }
+        s.log.clear(); assertEquals(LinkFailed.Why.Dismissed, assertFailsWith<LinkFailed> { t.shutAgain(hold, s) }.why); assertFalse(t.shut); assertNull(s.now)
+        // where nothing gets out it's another connection that is wanted, or [down] comes next: it's not this that opens it
+        s.making = {}; t.shutAgain(hold, s); s.opened = 0
+        fun nothing(it: TypedProfile) { assertTrue(t.shut); assertEquals(0, s.opened); assertNull(s.goLibrary.running, it.type.id); assertNull(s.openVpn.calls, it.type.id) }
+        s.asking = { t.callOff() }; for (it in listOf(openVpn, link)) { assertEquals(LinkFailed.Why.Dismissed, t.fails(it, hold, s)); nothing(it) }
+        // nor does anything start when the name was there already
+        s.asking = {}; s.loading = { t.callOff() }; for (it in listOf(openVpn, link)) { assertEquals(LinkFailed.Why.Dismissed, t.fails(it, hold, s)); nothing(it) }
     }
 
     @Test fun whatGoesWrongFromThereOpensNothing() = test { s, t ->
