@@ -146,18 +146,18 @@ val serverTools = tasks.register<Tar>("serverTools") {
     archiveFileName.set(serverToolsFile.name)
 }
 
-// The licences of what is built into the Android apps' VPN library (androidtunnel/LICENSES.txt), as files/licences.txt
-// among the app's resources, for Settings → Licences (made at build time, not kept in git).
-val licencesSource = rootProject.file("../androidtunnel/LICENSES.txt")
+// The licences of what is built into the Android apps' two VPN libraries (LICENSES.txt in androidtunnel/ and in androidopenvpn/),
+// one after the other, as files/licences.txt among the app's resources, for Settings → Licences (made at build time, not kept in git).
+val licencesSources = listOf("androidtunnel", "androidopenvpn").map { rootProject.file("../$it/LICENSES.txt") }
 val licencesFile = file("src/commonMain/composeResources/files/licences.txt")
 val licencesText = tasks.register("licencesText") {
-    val src = licencesSource
+    val src = licencesSources
     val out = licencesFile
-    inputs.file(src)
+    inputs.files(src)
     outputs.file(out)
     doLast {
         out.parentFile.mkdirs()
-        src.copyTo(out, overwrite = true)
+        out.writeText(src.joinToString("\n") { it.readText() })
     }
 }
 

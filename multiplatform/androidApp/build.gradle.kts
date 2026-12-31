@@ -18,8 +18,8 @@ val releaseKey = System.getenv("VPNSYNC_ANDROID_KEYSTORE")?.takeIf { it.isNotEmp
 val ownIcon = rootProject.file("local.properties").takeIf { it.exists() }
     ?.let { f -> Properties().apply { f.inputStream().use { load(it) } }.getProperty("vpnsync.icon") } == "mine"
 
-// The VPN itself, built by androidtunnel/build.sh and not kept in git
-val tunnelLibs = rootProject.file("../androidtunnel/out/jniLibs")
+// The VPN itself, built by androidtunnel/build.sh and, for OpenVPN, androidopenvpn/build.sh, and not kept in git
+val tunnelLibs = listOf("androidtunnel", "androidopenvpn").map { rootProject.file("../$it/out/jniLibs") }
 val tunnelAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
 android {
@@ -33,7 +33,7 @@ android {
         targetSdk = 36
         versionName = vpnSyncVersion
         versionCode = major * 10_000 + minor * 100 + patch
-        // (what androidtunnel/build.sh builds for)
+        // (what those two build for)
         ndk { abiFilters += tunnelAbis }
     }
     signingConfigs {
@@ -46,14 +46,14 @@ android {
     }
     buildTypes {
         release {
-            // (no shrinking: sshj and BouncyCastle find classes by name)
+            // (no shrinking: sshj and BouncyCastle find classes by name, and so do our VPN libraries, androidopenvpn/ in particular)
             isMinifyEnabled = false
             if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     // (in the build types' resources, which replace the main ones)
     if (ownIcon) for (type in listOf("debug", "release")) sourceSets.getByName(type).res.directories.add("local-icon/res")
-    sourceSets.getByName("main").jniLibs.directories.add(tunnelLibs.path)
+    sourceSets.getByName("main").jniLibs.directories.addAll(tunnelLibs.map { it.path })
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -69,7 +69,7 @@ android {
     }
 }
 
-// no APK without that library, or with one that was made from other sources
+// no APK without those libraries, or with one that was made from other sources
 extra["tunnelAbis"] = tunnelAbis
 apply(from = "../tunnel-built.gradle.kts")
 
