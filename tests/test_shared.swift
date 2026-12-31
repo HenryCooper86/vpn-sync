@@ -2404,6 +2404,7 @@ func mixed(_ what: String, _ a: [Any?], _ b: [Any?]) {
 
         // dynamic DNS
         check("DuckDNS names", ["mytokyo", "mytokyo.duckdns.org", "my-tokyo", "a.b.c", "x'y", "", "a b", "$(id)"].map { DynamicDNS.validName($0, .duckdns) }, [true, true, true, false, false, false, false, false])
+        check("DuckDNS names that only look like one", ["mytokyo\n", ".duckdns.org", "a.duckdns.org.duckdns.org", "my.duckdns.org.example.com", "mytokyo.DUCKDNS.org", "tokyo٣", " mytokyo "].map { DynamicDNS.validName($0, .duckdns) }, [false, false, false, false, false, false, true])
         check("Cloudflare names", ["vpn.example.com", "vpn", "1.2.3.4", "a.b-c.d", "a..b", "a.b;ls", "vpn.example.com "].map { DynamicDNS.validName($0, .cloudflare) }, [true, false, false, true, false, false, true])
         check("the token as one line", [String(decoding: DynamicDNS.tokenInput(" ab cd\n ef\t")!, as: UTF8.self), DynamicDNS.tokenInput(" \n") == nil ? "none" : "some"], ["abcdef\n", "none"])
         check("the arguments", [DynamicDNS.setArguments(.duckdns, " mytokyo "), DynamicDNS.setArguments(.cloudflare, "vpn.example.com")], ["duckdns 'mytokyo'", "cloudflare 'vpn.example.com'"])
