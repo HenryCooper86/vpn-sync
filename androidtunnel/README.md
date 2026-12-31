@@ -93,6 +93,10 @@ internal object Native {
 ```
 
 - **`kind`**: 1 WireGuard, 2 AmneziaWG, 3 Xray: Reality, Hysteria2 or Shadowsocks, whichever the settings say.
+- **IPv6**: WireGuard and AmneziaWG carry it when the profile has it. Kind 3 carries none and refuses it itself: an IPv6 packet
+  from the tun is dropped before Xray sees it, and is answered with ICMPv6's "no route to destination", so that the device's apps
+  go on with IPv4 at once (no answer for an ICMPv6 error, or to what comes from or goes to many). It isn't counted as sent. The app
+  still routes `::/0` into the tun, without an IPv6 address there, so that none can go past the VPN.
 - **`fd`**: the tun's, from `ParcelFileDescriptor.detachFd()`. It's the library's from the call on, whatever comes back: it closes it
   once, and the app never does. Its MTU is read from it, so the `Builder` has to have set it.
 - **`protector`**: the `VpnService`, or any object with a public `boolean protect(int)`. Asked for each socket (IPv4's and IPv6's)

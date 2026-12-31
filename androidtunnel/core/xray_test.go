@@ -147,6 +147,7 @@ type world struct {
 	asked atomic.Int64 // questions
 	mute  atomic.Bool  // takes them, and says nothing
 	wrong atomic.Bool  // answers another question
+	six   atomic.Int64 // what came from the phone's IPv6: it says "six"
 }
 
 func newWorld(t *testing.T) *world {
@@ -167,6 +168,9 @@ func newWorld(t *testing.T) *world {
 			n, a, err := u.ReadFrom(b)
 			if err != nil {
 				return
+			}
+			if bytes.HasPrefix(b[:n], []byte("six")) {
+				w.six.Add(1)
 			}
 			u.WriteTo(b[:n], a)
 		}
@@ -192,6 +196,9 @@ func (w *world) talk(c net.Conn) {
 	}
 	n := int(binary.BigEndian.Uint16(first))
 	if n < 12 || n > 100 { // (not a question)
+		if string(first) == "si" {
+			w.six.Add(1)
+		}
 		io.Copy(c, r)
 		return
 	}
@@ -399,7 +406,7 @@ func newPhone(t *testing.T) (fd int, p phone) {
 	roomy(t, fd, int(e.file.Fd()))
 	unix.SetNonblock(int(e.file.Fd()), true) // (Fd put it back)
 	s, err := xtun.NewStack(context.Background(), xtun.StackOptions{Tun: endTun{e.file}, MTU: 1420, IdleTimeout: time.Minute, Remote: true,
-		Addresses: []netip.Addr{netip.MustParseAddr("172.19.0.1")}}, nil)
+		Addresses: []netip.Addr{netip.MustParseAddr("172.19.0.1"), netip.MustParseAddr("fd00::1")}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

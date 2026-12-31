@@ -189,11 +189,17 @@ func (t *runTun) Start() error          { return nil }
 func (t *runTun) Name() (string, error) { return "tun", nil }
 func (t *runTun) Index() (int, error)   { return 0, ErrOther } // (only asked for what isn't used here)
 
+// ReadPacket gives Xray the next IPv4 packet. Nothing else gets to it: see refuse.
 func (t *runTun) ReadPacket(b []byte) ([]byte, error) {
 	n, err := t.file.Read(b)
 	off := t.off.Load()
-	if err == nil && !off {
-		return b[:n], nil
+	for err == nil && !off {
+		if n > 0 && b[0]>>4 == 4 {
+			return b[:n], nil
+		}
+		t.refuse(b[:n])
+		n, err = t.file.Read(b)
+		off = t.off.Load()
 	}
 	t.once.Do(func() { // (Xray's stack doesn't read again after an error)
 		close(t.done)
