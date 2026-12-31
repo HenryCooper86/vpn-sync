@@ -35200,6 +35200,46 @@
           }
         }
       }
+    },
+    "The VPN connection broke off for good. Connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VPN 连接彻底断开了。请重新连接。"
+          }
+        }
+      }
+    },
+    "Until it's connected again, or you disconnect, this phone has no internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在重新连接上或你断开连接之前，这台手机无法上网。"
+          }
+        }
+      }
+    },
+    "Until it's connected again, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在重新连接上之前，这台手机无法上网。要解除，请在 VPN 设置中关闭“始终开启的 VPN”。"
+          }
+        }
+      }
+    },
+    "Until you disconnect, this TV has no internet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在您断开连接之前，这台电视无法上网。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

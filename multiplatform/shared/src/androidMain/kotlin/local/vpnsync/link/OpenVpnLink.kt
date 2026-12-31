@@ -1,27 +1,35 @@
 package local.vpnsync.link
 
-import java.io.Closeable
 import kotlinx.coroutines.delay
 import local.vpnsync.tr
 
 /**
  * One OpenVPN connection, from its start until it's stopped: what its library asks for, and what it said last. The other
  * types' tun is there before they begin; here the server says what it should be like, so until then there is another one
- * ([meanwhile]), which nobody reads from: as with the others, nothing goes past the VPN from the moment it's put up, also
+ * ([first]), which nobody reads from: as with the others, nothing goes past the VPN from the moment it's put up, also
  * when the server never answers.
  *
- * The library calls on a thread of its own. Nothing here waits for a lock of [AndroidTunnel]'s: whoever stops the connection
+ * It's the same again when the connection was up and then ends for good, as it does when the server's certificate is another
+ * one: the library closes its tun, but there is a second number of it here ([held]), so it stays until the connection is stopped,
+ * and nobody reads from it. (Another empty one wouldn't do: Android takes about 2 ms to put one in the place of another.)
+ * So it isn't only a server that falls silent that lets nothing out, as with the other types. A first connection that fails for
+ * good is just over; [hold] says that this isn't one, as it was connected before the system ended the app.
+ *
+ * The library calls on a thread of its own. Nothing here waits for a lock of [OneTunnel]'s: whoever stops the connection
  * holds that one, and waits for a call that is under way.
  */
 internal class OpenVpnLink(
+    /** Which apps the library's tun is for: those of the first one. */
     private val apps: LinkProfile.Apps,
     /** How long it may take to be connected ([ProfileCheck.patience]): also anew, before that counts as no answer. */
     private val patience: Long,
-    private val meanwhile: Closeable,
+    /** The first one, which is there already. */
+    first: OwnTun,
+    private val hold: Boolean = false,
     /** Keeps a socket out of the VPN; false: Android doesn't let this app. */
     private val keepOut: (Int) -> Boolean,
-    /** Makes a tun in place of the one there is, and gives its number away; null: Android doesn't let this app. */
-    private val make: (TunSpec) -> Int?,
+    /** Makes a tun in place of the one there is ([Place.tun]). */
+    private val make: (TunSpec, still: () -> Boolean) -> OwnTun?,
     /** Milliseconds that the device was awake for. */
     private val awake: () -> Long,
 ) : OpenVpnNative.Calls {
@@ -33,16 +41,25 @@ internal class OpenVpnLink(
     /** It's being stopped: no tun is made any more, which would take the place of the next connection's. */
     @Volatile private var stopped = false
 
+    /** This app's own number of the tun that is there: the empty one, then the library's. */
+    private val lock = Any()
+    private var held: OwnTun? = first
+    private fun letGo() { synchronized(lock) { held.also { held = null } }?.close() }
+    /** It has ended for good, and its tun lets nothing out all the same. */
+    val holds: Boolean get() = over != null && synchronized(lock) { held != null } && (connected || hold)
+
     private val last = LongArray(3)
 
     override fun protect(socket: Int): Boolean = keepOut(socket)
 
     override fun establish(tun: OpenVpnNative.Tun): Int {
-        if (stopped) return -1
-        val number = make(TunSpec.of(tun, apps)) ?: return -1
-        // (the new one is there: nothing gets out in between)
-        meanwhile.close()
-        return number
+        val made = make(TunSpec.of(tun, apps)) { !stopped } ?: return -1
+        val mine = try { made.again() } catch (e: Exception) { made.close(); throw e }
+        // (the new one is there before the old one goes)
+        val (wanted, old) = synchronized(lock) { if (stopped) false to null else (true to held).also { held = mine } }
+        if (!wanted) { mine.close(); made.close(); return -1 }
+        old?.close()
+        return made.detach()
     }
 
     override fun event(what: Int) {
@@ -55,11 +72,15 @@ internal class OpenVpnLink(
 
     /**
      * The library's figures as [LinkStats] wants them, or a code. A connection that has ended by itself is [Native.ENDED] once
-     * it's known why ([over]), a moment after the library first says so. One that has been trying again for longer than a
-     * connection takes has no answer: the library goes on naming the last one from before.
+     * it's known why ([over]), a moment after the library first says so, unless its place is kept ([holds]). One that has been
+     * trying again for longer than a connection takes has no answer: the library goes on naming the last one from before.
      */
     @Synchronized fun stats(into: LongArray, ask: (LongArray) -> Int): Int {
-        if (over != null) return Native.ENDED
+        if (over != null) {
+            if (!holds) return Native.ENDED
+            last.copyInto(into); into[2] = 0
+            return 0
+        }
         val code = ask(last)
         if (code != 0 && code != Native.ENDED) return code
         last.copyInto(into)
@@ -67,13 +88,11 @@ internal class OpenVpnLink(
         return 0
     }
 
-    /** Stops it with [stop], the library's, and gives its last code back. */
+    /** Stops it with [stop], the library's, and gives its code back. After [OpenVpnNative.NOT_YET] a call to Android is stuck. */
     fun stop(stop: () -> Int): Int {
-        stopped = true
-        var code = stop()
-        // (a call to Android that takes this long is stuck; it's waited for once more, since the next connection can't begin before)
-        if (code == OpenVpnNative.NOT_YET) code = stop()
-        meanwhile.close()
+        synchronized(lock) { stopped = true }
+        val code = stop()
+        letGo()
         return code
     }
 }
@@ -93,6 +112,10 @@ internal fun openVpnFailed(code: Int): LinkFailed = when (code) {
     OpenVpnNative.SERVER_ENDED -> LinkFailed(LinkFailed.Why.Other, sentence = tr("The server ended the connection. Connect again."))
     else -> LinkFailed(LinkFailed.Why.Other)
 }
+
+/** The same of a connection that was up, and whose place is kept: never without a sentence, as the usual words are about one that didn't start. */
+internal fun openVpnOver(code: Int): LinkFailed =
+    openVpnFailed(code).let { if (it.sentence != null) it else LinkFailed(it.why, sentence = tr("The VPN connection broke off for good. Connect again.")) }
 
 /** For how long nothing may have come from the server after the device slept, before it's asked anew: from then on it may have forgotten the device. */
 internal const val SILENT_MS = 120_000L

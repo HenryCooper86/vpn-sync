@@ -2,6 +2,7 @@ package local.vpnsync.link
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -24,13 +25,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Copyright © 2017-2025 WireGuard LLC. All Rights Reserved. SPDX-License-Identifier: Apache-2.0 (the licence's text:
  * androidtunnel/LICENSES.txt).
  */
-class TunnelService : VpnService() {
+internal class TunnelService : VpnService(), Place {
     /**
      * How often the VPN was taken from this service, by another VPN app or in Android's settings, or the service ended. A
      * tunnel made at another number than now is over. (Counted, and not a yes or no: Android can start the same service again
      * after it.) Written on the main thread only.
      */
-    @Volatile var ends = 0; private set
+    @Volatile override var ends = 0; private set
 
     override fun onCreate() { super.onCreate(); here.value = Here(this, 0) }
 
@@ -60,11 +61,15 @@ class TunnelService : VpnService() {
     /** (on the main thread, so the taking down is left to others) */
     private fun over() { ends++; AndroidTunnel.over() }
 
-    /** The tun, or null when this app isn't let. */
-    internal fun tun(spec: TunSpec): ParcelFileDescriptor? = Builder().run {
+    override val keptOn: Boolean get() = says { isAlwaysOn }
+    override val blocks: Boolean get() = says { isLockdownEnabled }
+    /** (Before Android 10 there's nothing to ask: it throws, and that's a no.) */
+    private fun says(what: () -> Boolean): Boolean = try { what() } catch (_: Throwable) { false }
+
+    override fun tun(spec: TunSpec, still: () -> Boolean): OwnTun? = Builder().run {
         setSession("vpnsync")
-        spec.apps.except.forEach { addDisallowedApplication(it) }
-        spec.apps.only.forEach { addAllowedApplication(it) }
+        // (looked at anew for each tun: an app can be uninstalled while the VPN is up, and Android refuses the whole tun for it)
+        tellApps(spec.apps, leaveOut = { there { addDisallowedApplication(it) } }, letIn = { there { addAllowedApplication(it) } })
         spec.addresses.forEach { addAddress(it.address, it.prefix) }
         spec.dns.forEach { addDnsServer(it) }
         spec.search.forEach { addSearchDomain(it) }
@@ -74,8 +79,20 @@ class TunnelService : VpnService() {
         if (Build.VERSION.SDK_INT >= 29) setMetered(false)
         setUnderlyingNetworks(null)
         setBlocking(true)
-        establish()
+        // (Android can keep one waiting for long. One that isn't wanted any more by then doesn't stay)
+        if (!still()) null
+        else establish()?.let { made ->
+            if (still()) Mine(made) else { made.close(); null }
+        }
     }
+
+    private class Mine(private val it: ParcelFileDescriptor) : OwnTun {
+        override fun detach() = it.detachFd()
+        override fun again() = Mine(it.dup())
+        override fun close() = it.close()
+    }
+
+    private fun there(tell: () -> Unit): Boolean = try { tell(); true } catch (_: PackageManager.NameNotFoundException) { false }
 
     private class Here(val service: TunnelService, val number: Long)
 

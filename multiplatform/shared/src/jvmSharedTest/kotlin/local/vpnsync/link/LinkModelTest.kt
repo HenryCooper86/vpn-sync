@@ -30,6 +30,9 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
     var up: String? = null; var options: LinkOptions? = null
     var answers = true; var slow = 0L
     var keptOn = false; var blocks = false
+    /** It failed for good after it was up, and its place is kept (Android's, with OpenVPN). */
+    var over: LinkFailed? = null
+    override var keepsShut = false
     var received = 1L; var sent = 2L
     /** A Linux computer's block, which only [down] takes away, and whether the person closes the password window for that. */
     var holdsBlock = false; var downRefused = false
@@ -55,7 +58,7 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
         if (before != null) { up = null; log += "down ${host(before)}" }
         delay(slow)
         (if (dead) LinkFailed.Why.NoName else fail.removeFirstOrNull())?.let { up = before; log += "fail ${host(profile)}"; throw LinkFailed(it) }
-        up = profile; this.options = options; answered = 0; log += "up ${host(profile)}"
+        up = profile; this.options = options; answered = 0; over = null; log += "up ${host(profile)}"
         blocking = holdsBlock && options.block
     }
     override suspend fun down() = alone {
@@ -63,7 +66,7 @@ class FakeEngine(val now: () -> Long) : LinkEngine {
         if (downRefused) throw LinkFailed(LinkFailed.Why.Dismissed)
         up?.let { log += "down ${host(it)}" }; up = null; blocking = false
     }
-    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(received, sent, answered, keptOn, blocks) }
+    override suspend fun stats(): LinkStats? { if (up == null) return null; if (answers && !dead) answered = now(); return LinkStats(received, sent, if (over != null) 0 else answered, keptOn, blocks, over = over) }
 }
 
 /** What is wanted and what is, on a made-up tunnel and clock. The TV's own words for it are in TvModelTest. */
@@ -222,9 +225,9 @@ internal class TypedEngine(val inner: FakeEngine, override val types: Set<LinkTy
 class LinkTypesTest {
     private val wg = LinkType.WireGuard; private val awg = LinkType.AmneziaWG; private val reality = LinkType.Reality
 
-    private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets()) {
+    private class Fx(val scope: TestScope, val prefs: MemoryPrefs = MemoryPrefs(), val secrets: MemorySecrets = MemorySecrets(), keepsShut: Boolean = false) {
         val now = { scope.testScheduler.currentTime + 1_800_000_000_000L }
-        val fake = FakeEngine(now); val engine = TypedEngine(fake); val alive = mutableListOf<Boolean>()
+        val fake = FakeEngine(now).also { it.keepsShut = keepsShut }; val engine = TypedEngine(fake); val alive = mutableListOf<Boolean>()
         val m = LinkModelTest.Model(prefs, secrets, engine, scope, now, { alive += it }) { LinkOptions() }
         val tokyo = LinkEntry("Tokyo", "phone")
         val plain = profile(TOKYO, "plain"); val disguised = profile(TOKYO, "disguised"); val other = profile(TOKYO, "other")
@@ -269,6 +272,36 @@ class LinkTypesTest {
         // one that may go better another time does come back then
         f.engine.ended = LinkFailed(LinkFailed.Why.Other); advanceTimeBy(1_100)
         assertEquals(LinkNote.Failed, f.m.note); assertNull(f.m.detail); assertEquals("true", f.prefs.values["x.on"])
+    }
+
+    @Test fun oneThatWasUpAndIsOverStaysUntilDisconnect() = test { f ->
+        val why = LinkFailed(LinkFailed.Why.Profile, sentence = "Not any more.")
+        fun over(m: LinkModel) { assertEquals(LinkState.NoAnswer, m.link); assertEquals("Not any more.", m.detail); assertEquals(LinkNote.NotReadable, m.note); assertNull(m.since); assertNull(m.speed) }
+        f.fake.keepsShut = true
+        f.m.fetched("Tokyo", "phone", LinkType.OpenVPN to ovpnProfile("remote $TOKYO 1194\n"))
+        f.m.connect(); advanceTimeBy(2_100); assertEquals(LinkState.Connected, f.m.link); assertFalse(f.fake.options!!.hold); assertNull(f.m.detail)
+        f.fake.over = why; advanceTimeBy(1_100); over(f.m)
+        advanceTimeBy(600_000); over(f.m); assertNotNull(f.fake.up); assertEquals(1, f.engine.ups.size); assertTrue(f.m.on); assertEquals(listOf(true), f.alive)
+        // Connect from there: once more, and a failure still isn't the way out
+        f.m.tryAgain(); runCurrent(); assertTrue(f.fake.options!!.hold); assertNull(f.m.detail); assertEquals(LinkState.Connected, f.m.link)
+        f.fake.over = why; advanceTimeBy(1_100); over(f.m)
+        // the app is ended and comes back, and so does the device: neither is a first connection
+        for (started in listOf(false, true)) {
+            val g = Fx(this, f.prefs, f.secrets, keepsShut = true); g.m.connectAtStart(true); g.fake.answers = false
+            g.m.connectAgain(started); runCurrent(); assertTrue(g.fake.options!!.hold)
+            g.fake.over = why; advanceTimeBy(1_100); over(g.m); assertNotNull(g.fake.up)
+        }
+        // Disconnect ends it, and the next one is a first one
+        f.m.disconnect(); runCurrent(); assertEquals(LinkState.Off, f.m.link); assertNull(f.fake.up); assertNull(f.m.detail); assertNull(f.prefs.values["x.reached"])
+        f.m.connect(); runCurrent(); assertFalse(f.fake.options!!.hold)
+        // another VPN app can still take its place
+        f.fake.over = why; advanceTimeBy(1_100); over(f.m); f.fake.up = null; advanceTimeBy(1_100)
+        assertEquals(LinkState.Off, f.m.link); assertEquals(LinkNote.TakenOver, f.m.note); assertNull(f.m.detail)
+    }
+
+    @Test fun anEngineThatKeepsNothingShutIsNotToldOfIt() = test { f ->
+        f.all(); f.m.connect(); advanceTimeBy(1_100); f.m.optionsChanged(); runCurrent()
+        assertEquals(LinkOptions(), f.fake.options); assertFalse("x.reached" in f.prefs.values)          // (a Linux computer compares them)
     }
 
     @Test fun theTypesAreWrittenOnlyWhenThereIsMoreThanWireGuard() = test { f ->

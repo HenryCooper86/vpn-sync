@@ -153,6 +153,18 @@ class TvAppTest {
         send(CONF); onNodeWithText("It is still set to", substring = true).assertDoesNotExist()
     }
 
+    @Test fun oneThatIsOverSaysWhyAndHasDisconnect() = runDesktopComposeUiTest(960, 540) {
+        m.keep(TvProfile("Tokyo", "tv", CONF)); setContent { Remote { TvApp(m) } }
+        focus("tv-press"); press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Connected }
+        // (the longest of what can be said)
+        tunnel.over = LinkFailed(LinkFailed.Why.Profile, sentence = local.vpnsync.tr("What answered couldn't prove that it's your server, so VPN Sync didn't connect. If the server was set up anew, this device needs a new profile. A wrong date on this device can be the reason too."))
+        waitUntil(timeoutMillis = 5_000) { m.link == TvLink.NoAnswer }; waitForIdle()
+        onNodeWithTag("tv-state", useUnmergedTree = true).assertTextEquals("No Answer")
+        onNodeWithTag("tv-sentence", useUnmergedTree = true).assertTextEquals(tunnel.over!!.sentence + " Until you disconnect, this TV has no internet.")
+        onNodeWithTag("tv-press").assertIsDisplayed(); keep("tv-over")
+        press(Key.DirectionCenter); waitUntil(timeoutMillis = 5_000) { m.link == TvLink.Off && tunnel.up == null }
+    }
+
     @Test fun aGoneTypeIsSaidAndLeadsToTheChoice() = runDesktopComposeUiTest(960, 540) {
         val prefs = MemoryPrefs(); val secrets = MemorySecrets()
         both(prefs, secrets).keep(TvProfile("Tokyo", "tv", CONF))

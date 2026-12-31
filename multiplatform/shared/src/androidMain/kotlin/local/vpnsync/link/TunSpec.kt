@@ -72,6 +72,17 @@ internal data class TunSpec(
 }
 
 /**
+ * Tells Android which apps use the VPN, with [leaveOut] and [letIn], which say no to an app that isn't there (any more): that one is
+ * passed over. Android takes a tun that no app was let into for one for all of them, so when none is left of a list
+ * of "only these" this throws. (VPN Sync itself is on every such list that the person makes, [LinkProfile.chosenApps], so it
+ * takes a profile with a list of its own for that.)
+ */
+internal fun tellApps(apps: LinkProfile.Apps, leaveOut: (String) -> Boolean, letIn: (String) -> Boolean) {
+    apps.except.forEach { leaveOut(it) }
+    if (apps.only.isNotEmpty()) check(apps.only.count(letIn) > 0) { "none of the apps is there" }
+}
+
+/**
  * A profile as its core and Android take it: which core, its settings (the keys are in there), and the tun; for OpenVPN the
  * one until its own is known ([TunSpec.meanwhile]). [patience]: [ProfileCheck.patience].
  */

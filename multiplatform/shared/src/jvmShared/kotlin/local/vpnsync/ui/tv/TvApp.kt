@@ -293,7 +293,10 @@ private fun arrived(m: TvModel, a: TvModel.Adding.Got): String {
     return if (sent == null || use == null || use == sent) how else sentences(how, tr("It is still set to %@. To use %@, choose it under Connect with.", use.shown, sent.shown))
 }
 
-private fun sentence(m: TvModel, chosen: TvEntry): String = m.detail ?: when (m.note) {
+private fun sentence(m: TvModel, chosen: TvEntry): String = m.detail?.let {
+    // (over for good, with nothing getting out: there is only Disconnect here, so that comes first)
+    if (m.stats?.over == null) it else sentences(it, tr("Until you disconnect, this TV has no internet."))
+} ?: when (m.note) {
     TvNote.NotAllowed -> tr("Android didn't let VPN Sync connect. Press Connect and say yes to its question.")
     TvNote.NoName -> tr("The server's name wasn't found. Is the TV online?")
     TvNote.TakenOver -> tr("Another VPN app took over, or Android ended the connection.")

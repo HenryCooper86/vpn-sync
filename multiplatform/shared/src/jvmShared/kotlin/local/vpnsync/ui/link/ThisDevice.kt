@@ -43,6 +43,7 @@ import local.vpnsync.link.LinkNote
 import local.vpnsync.link.LinkState
 import local.vpnsync.link.LinkType
 import local.vpnsync.link.ThisDevice
+import local.vpnsync.link.overNotice
 import local.vpnsync.model.formatBytes
 import local.vpnsync.model.formatLasted
 import local.vpnsync.model.joinNames
@@ -159,8 +160,8 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
             // beside it would only do nothing)
             else if (t.on || t.note != LinkNote.TypeGone) SmallButton(if (t.on) tr("Disconnect") else tr("Connect"), prominent = !t.on) { t.press() }
             if (t.note == LinkNote.TypeGone) SmallButton(tr("Choose Type…"), prominent = true) { openTypes(sheets, store, t, chosen) }
-            // (no tunnel, after one that didn't come up: once more, with a block staying)
-            if (t.stats?.gone == true && t.note == LinkNote.Failed) SmallButton(tr("Connect"), prominent = true) { t.tryAgain() }
+            // (no tunnel, after one that didn't come up, or one that is over for good: once more, with a block staying)
+            if (t.stats?.gone == true && t.note == LinkNote.Failed || t.stats?.over != null) SmallButton(tr("Connect"), prominent = true) { t.tryAgain() }
             if (link == LinkState.NoAnswer || t.note == LinkNote.NotReadable) {
                 SmallButton(tr("Get Its Profile Again"), enabled = !fetching, prominent = true) {
                     fun get() { store.launchChange { t.getAgain(store, chosen.server) } }
@@ -179,6 +180,7 @@ internal fun ThisDeviceCard(store: Store, t: ThisDevice) {
 /** What else there is to say about how it is: why it's off though it was wanted, or what no answer means. */
 private fun sentence(store: Store, t: ThisDevice, server: String): String? {
     val own = t.detail
+    t.overNotice()?.let { return it }
     // (what was there stayed: said with what went wrong)
     if (own != null && t.on && t.blocks) return sentences(own, tr("Nothing leaves this computer outside the VPN until you disconnect."))
     return own ?: usual(store, t, server)

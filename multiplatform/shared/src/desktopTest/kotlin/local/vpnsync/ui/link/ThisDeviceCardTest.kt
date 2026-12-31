@@ -30,6 +30,7 @@ import local.vpnsync.link.FakeEngine
 import local.vpnsync.link.PhoneApp
 import local.vpnsync.link.PhoneApps
 import local.vpnsync.link.LinkEngine
+import local.vpnsync.link.LinkFailed
 import local.vpnsync.link.LinkState
 import local.vpnsync.link.LinkType
 import local.vpnsync.link.TypedEngine
@@ -175,6 +176,21 @@ class ThisDeviceCardTest {
         onNodeWithText("Get Its Profile Again").performClick(); later(x, 20_000)
         says("Connected")
         assertEquals(profile("203.0.113.7", "new keys"), x.engine.up)
+    }
+
+    /** (Only Android's engine says so, and only of OpenVPN: the words are a phone's.) */
+    @Test fun oneThatIsOverHasDisconnectAndConnect() = card { x ->
+        x.setUp("Tokyo"); x.engine.keepsShut = true
+        show(x)
+        onNodeWithText("Connect").performClick(); later(x); says("Connected")
+        x.engine.over = LinkFailed(LinkFailed.Why.Other, sentence = "The server ended the connection. Connect again."); later(x)
+        says("No Answer"); says("The server ended the connection. Connect again. Until it's connected again, or you disconnect, this phone has no internet.")
+        onNodeWithText("Disconnect").assertExists(); onNodeWithText("Get Its Profile Again").assertExists()
+        onNodeWithText("Connect").performClick(); later(x)
+        says("Connected"); onNodeWithText("Connect").assertDoesNotExist(); assertEquals(true, x.engine.options?.hold)
+        x.engine.over = LinkFailed(LinkFailed.Why.Other, sentence = "Over."); later(x)
+        onNodeWithText("Disconnect").performClick(); later(x)
+        says("Not connected"); assertNull(x.engine.up)
     }
 
     @Test fun theSheetChoosesAServerAndWhetherToStartConnected() = card { x ->

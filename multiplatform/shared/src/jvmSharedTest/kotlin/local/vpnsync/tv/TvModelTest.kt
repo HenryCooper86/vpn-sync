@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import local.vpnsync.link.LinkEngine
+import local.vpnsync.link.LinkFailed
 import local.vpnsync.link.LinkOptions
 import local.vpnsync.link.LinkType
 import local.vpnsync.link.PRIVATE
@@ -36,6 +37,7 @@ class TvModelTest {
         var answers = true; var up: String? = null; var slow = 0L
         val log = mutableListOf<String>(); val fail = ArrayDeque<TvTunnelFailed.Why>()
         private var answered = 0L
+        var over: LinkFailed? = null
         override fun allowed() = may
         override suspend fun ask(): Boolean { asked++; may = says; return says }
         override suspend fun up(conf: String) {
@@ -44,7 +46,7 @@ class TvModelTest {
             up = conf; answered = 0; log += "up"
         }
         override suspend fun down() { up = null; log += "down" }
-        override suspend fun stats(): TvStats? { if (up == null) return null; if (answers) answered = now(); return TvStats(1, 2, answered) }
+        override suspend fun stats(): TvStats? { if (up == null) return null; if (answers) answered = now(); return TvStats(1, 2, if (over != null) 0 else answered, over = over) }
     }
 
     /** A tunnel that can AmneziaWG too. */

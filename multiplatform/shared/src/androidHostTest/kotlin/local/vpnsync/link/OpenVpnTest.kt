@@ -1,6 +1,5 @@
 package local.vpnsync.link
 
-import java.io.Closeable
 import java.lang.reflect.Modifier
 import java.net.InetAddress
 import java.net.UnknownHostException
@@ -84,12 +83,34 @@ class OpenVpnTest {
 
     // ---- what the library asks and says
 
-    private class Fx(patience: Long = 27_000) {
+    private class Fx(patience: Long = 27_000, hold: Boolean = false) {
         var awake = 1_000L
-        var closed = 0
+        /** The tuns that this app has a number of: the first one, then its second number of the server's. */
+        val open = mutableListOf<Int>()
+        /** What Android was asked for, and in what order that and the closing came. */
         val made = mutableListOf<TunSpec>()
+        val log = mutableListOf<String>()
         var number: Int? = 70
-        val link = OpenVpnLink(LinkProfile.Apps(listOf("me"), emptyList()), patience, Closeable { closed++ }, keepOut = { it != 13 }, make = { made += it; number }, awake = { awake })
+        /** Runs while Android makes a tun. */
+        var meanwhile: () -> Unit = {}
+        /** Android has no second number to give. */
+        var full = false
+        private fun own(n: Int): OwnTun = object : OwnTun {
+            init { open += n }
+            override fun detach(): Int { open -= n; return n }
+            override fun again(): OwnTun { if (full) throw java.io.IOException(); return own(n) }
+            override fun close() { if (open.remove(n)) log += "closed $n" }
+        }
+        // (as TunnelService does it)
+        private fun make(spec: TunSpec, still: () -> Boolean): OwnTun? {
+            if (!still()) return null
+            made += spec; log += "tun"
+            meanwhile()
+            val t = number?.let(::own) ?: return null
+            if (still()) return t
+            t.close(); return null
+        }
+        val link = OpenVpnLink(LinkProfile.Apps(listOf("me"), emptyList()), patience, own(1), hold, keepOut = { it != 13 }, make = ::make, awake = { awake })
         /** What the library's stats gives. */
         var code = 0
         var figures = longArrayOf(0, 0, 0)
@@ -97,30 +118,96 @@ class OpenVpnTest {
             val into = longArrayOf(-1, -1, -1)
             return link.stats(into) { if (code == 0) figures.copyInto(it); code } to into.toList()
         }
+        fun connected() { assertEquals(70, link.establish(tun)); link.event(OpenVpnNative.CONNECTED); log.clear(); made.clear() }
+        private val tun = OpenVpnNative.Tun(arrayOf("10.8.0.2/24"), arrayOf("0.0.0.0/0"), arrayOf("1.1.1.1"), emptyArray(), 1500, false, false)
     }
 
     @Test fun theFirstTunGoesOnlyOnceTheServersIsThere() {
         val f = Fx()
         assertTrue(f.link.protect(5)); assertFalse(f.link.protect(13))
         f.number = null
-        assertEquals(-1, f.link.establish(tun())); assertEquals(0, f.closed)          // (Android didn't let it: nothing gets out all the same)
-        f.number = 70
-        assertEquals(70, f.link.establish(tun())); assertEquals(1, f.closed)
+        assertEquals(-1, f.link.establish(tun())); assertEquals(listOf(1), f.open)          // (Android didn't let it: nothing gets out all the same)
+        f.number = 70; f.log.clear()
+        assertEquals(70, f.link.establish(tun())); assertEquals(listOf("tun", "closed 1"), f.log); assertEquals(listOf(70), f.open)
         assertEquals(listOf("me"), f.made.last().apps.only)
+    }
+
+    @Test fun theServerCanSayOtherwiseLater() {
+        val f = Fx(); f.connected()
+        f.link.event(OpenVpnNative.RECONNECTING)
+        f.number = 71
+        assertEquals(71, f.link.establish(tun(listOf("10.9.0.2/24"), dns = listOf("9.9.9.9"))))
+        assertEquals(listOf(net("10.9.0.2/24")), f.made.single().addresses); assertEquals(listOf("9.9.9.9"), f.made.single().names)
+        assertEquals(listOf("tun", "closed 70"), f.log); assertEquals(listOf(71), f.open)          // (the new one is there first)
+        f.link.event(OpenVpnNative.CONNECTED); assertNull(f.link.over); assertFalse(f.link.holds)
     }
 
     @Test fun onceItIsStoppedNoTunIsMade() {
         val f = Fx()
         assertEquals(0, f.link.stop { assertEquals(-1, f.link.establish(tun())); 0 })
-        assertTrue(f.made.isEmpty()); assertEquals(1, f.closed)
+        assertTrue(f.made.isEmpty()); assertTrue(f.open.isEmpty())
         assertEquals(-1, f.link.establish(tun())); assertTrue(f.made.isEmpty())
     }
 
-    @Test fun aStopThatIsStillWaitedForIsAskedForOnceMore() {
-        for ((answers, code) in listOf(listOf(-15, 0) to 0, listOf(-15, -15) to -15, listOf(0) to 0, listOf(-7) to -7)) {
-            val left = ArrayDeque(answers)
-            assertEquals(code, Fx().link.stop { left.removeFirst() }); assertTrue(left.isEmpty())
+    @Test fun aTunThatComesAfterTheStopIsGoneAtOnce() {
+        val f = Fx()
+        f.meanwhile = { assertEquals(-15, f.link.stop { -15 }) }          // (Android keeps it waiting, and the person presses Disconnect)
+        assertEquals(-1, f.link.establish(tun())); assertTrue(f.open.isEmpty()); assertTrue("closed 70" in f.log)
+        // the same while the connection has one already
+        val g = Fx(); g.connected()
+        g.number = 71; g.meanwhile = { g.link.stop { -15 } }
+        assertEquals(-1, g.link.establish(tun())); assertTrue(g.open.isEmpty())
+    }
+
+    // ---- it ends for good
+
+    @Test fun afterItWasUpNothingGetsOutWhenItEndsForGood() {
+        for (code in listOf(-1, -4, -10, -11, -12, -13, -14)) {
+            val f = Fx(); f.figures = longArrayOf(7, 8, 9); f.connected(); f.stats()
+            // (another way there first, as over TCP)
+            f.link.event(OpenVpnNative.RECONNECTING); f.link.event(code)
+            // (Android is asked for nothing: another tun in its place would let something out while they change over)
+            assertTrue(f.log.isEmpty()); assertEquals(listOf(70), f.open)
+            assertTrue(f.link.holds); assertEquals(code, f.link.over)
+            assertEquals(0 to listOf(7L, 8L, 0L), f.stats())                                     // (there still, and no answer)
+            f.code = Native.NONE; assertEquals(0, f.stats().first)
+            assertEquals(0, f.link.stop { assertEquals(listOf(70), f.open); 0 }); assertTrue(f.open.isEmpty()); assertFalse(f.link.holds)
         }
+    }
+
+    @Test fun aFirstConnectionThatFailsForGoodIsJustOver() {
+        val f = Fx(); f.link.event(OpenVpnNative.RECONNECTING); f.link.event(-10)
+        assertTrue(f.made.isEmpty()); assertFalse(f.link.holds); assertEquals(Native.ENDED, f.stats().first)
+        assertEquals(listOf(1), f.open)                                                          // (until it's taken down)
+    }
+
+    @Test fun oneThatWasUpBeforeTheAppWasEndedIsNoFirstOne() {
+        val f = Fx(hold = true); f.link.event(-11)
+        assertTrue(f.made.isEmpty()); assertEquals(listOf(1), f.open)                            // (the first one stays)
+        assertTrue(f.link.holds); assertEquals(0, f.stats().first)
+        // with the server's own tun there already
+        val g = Fx(hold = true); g.link.establish(tun()); g.log.clear(); g.link.event(-14)
+        assertTrue(g.log.isEmpty()); assertEquals(listOf(70), g.open); assertTrue(g.link.holds)
+    }
+
+    @Test fun whereAndroidMakesNoTunTheOneBeforeStays() {
+        // (the server says otherwise, Android doesn't let it, and the library gives up)
+        val f = Fx(); f.connected(); f.number = null
+        assertEquals(-1, f.link.establish(tun())); assertEquals(listOf(70), f.open)
+        f.link.event(-4); assertTrue(f.link.holds); assertEquals(listOf(70), f.open)
+        val g = Fx(); g.connected(); g.meanwhile = { throw SecurityException() }
+        assertFailsWith<SecurityException> { g.link.establish(tun()) }                          // (the library drops it)
+        g.link.event(-4); assertTrue(g.link.holds); assertEquals(listOf(70), g.open)
+        // no second number of the new one: nothing of it is left
+        val h = Fx(); h.connected(); h.number = 71; h.full = true
+        assertFailsWith<java.io.IOException> { h.link.establish(tun()) }; assertEquals(listOf(70), h.open)
+    }
+
+    @Test fun oneThatIsOverAlwaysSaysWhy() {
+        Strings.language = Strings.Language.English
+        for (code in -15..-1) assertTrue(openVpnOver(code).sentence!!.isNotEmpty())
+        assertEquals(openVpnFailed(-10).sentence, openVpnOver(-10).sentence); assertEquals(LinkFailed.Why.Profile, openVpnOver(-11).why)
+        assertEquals("The VPN connection broke off for good. Connect again.", openVpnOver(-4).sentence)
     }
 
     @Test fun theFiguresAreTheLibrarys() {

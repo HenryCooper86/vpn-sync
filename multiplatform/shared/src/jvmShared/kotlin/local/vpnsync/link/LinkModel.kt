@@ -56,9 +56,12 @@ interface LinkEngine {
     suspend fun down()
     /**
      * null when no tunnel is up (another VPN app took over, or the system ended it) and nothing blocks or holds it in its place.
-     * Throws [LinkFailed] when it's gone because connecting failed for good after [up] had returned.
+     * Throws [LinkFailed] when it's gone because connecting failed for good after [up] had returned. (One that [keepsShut] says
+     * [LinkStats.over] instead, for a connection that was up.)
      */
     suspend fun stats(): LinkStats?
+    /** Whether it keeps the place of a connection that was up and failed for good. Only such a one is told of [LinkOptions.hold]. */
+    val keepsShut: Boolean get() = false
 
     // The rest is for an engine whose tunnel and block outlive the app (the Linux computer's).
 
@@ -86,6 +89,11 @@ data class LinkOptions(
     val block: Boolean = false,
     /** The system itself brings it up when the computer starts. */
     val atStart: Boolean = false,
+    /**
+     * Not chosen, but known: it was connected already since the person asked for it, and is put up again without them. Should
+     * it then fail for good, nothing may get out past it all the same ([LinkStats.over]).
+     */
+    val hold: Boolean = false,
 )
 
 /** Bytes since the tunnel is up, and when the server last answered (ms since 1970, 0: not yet). */
@@ -97,6 +105,11 @@ data class LinkStats(
     val blocks: Boolean = false,
     /** The tunnel isn't there just now, though the engine still holds the connection (a Linux computer's, after networking was off). */
     val gone: Boolean = false,
+    /**
+     * The connection was up and has failed for good since: why. The engine keeps its place, where nothing gets out, until it's
+     * told to put it up again or to take it down.
+     */
+    val over: LinkFailed? = null,
 )
 
 open class LinkFailed(
@@ -297,7 +310,10 @@ open class LinkModel(
     /** What [options] says is another now: a tunnel that is up is put up again with it. */
     fun optionsChanged() { if (on && wanted != null && holds == 0) begin() }
 
-    /** Connect, on the card of a connection that is wanted but has no tunnel: up again, with a block staying meanwhile. */
+    /**
+     * Connect, on the card of a connection that is wanted but has no tunnel: up again, with a block staying meanwhile. One that was
+     * over ([LinkStats.over]) still lets nothing out when it fails again: only Disconnect does.
+     */
     fun tryAgain() { if (on) { quiet(); pressed = true; optionsChanged() } }
 
     fun connectAtStart(yes: Boolean) {
@@ -347,12 +363,20 @@ open class LinkModel(
         watching?.cancel(); watching = null
         wanted = null; running = null; pressed = false
         link = LinkState.Off; since = null; stats = null; speed = null; endpoint = null; note = null; detail = null; keptOn = false; blocks = false
-        prefs.setBool(kept + WAS_ON, false)
+        prefs.setBool(kept + WAS_ON, false); reached = false
         keepAlive(false)
     }
 
+    /**
+     * Whether it was connected since the person last asked for it ([LinkOptions.hold]). Kept, for when the system ends the app and
+     * starts it again, or the device itself starts anew.
+     */
+    private var reached: Boolean = engine.keepsShut && prefs.bool(kept + REACHED) == true
+        set(yes) { if (field != yes) { field = yes; prefs.setString(kept + REACHED, if (yes) "true" else null) } }
+
     private fun want(p: LinkEntry?, pressed: Boolean = true) {
         wanted = p; this.pressed = pressed
+        if (p == null || pressed) reached = false
         if (p == null) { keptOn = false; blocks = false }
         prefs.setBool(kept + WAS_ON, p != null)
         keepAlive(p != null)
@@ -487,7 +511,7 @@ open class LinkModel(
         val began = now()
         // (with another type chosen, this profile isn't tried again)
         fun still() = due(p) && use(p) == conf.type
-        while (still()) try { engine.up(conf, options()); isUp = true; running = p; turns++; return } catch (e: LinkFailed) {
+        while (still()) try { engine.up(conf, options().let { if (reached) it.copy(hold = true) else it }); isUp = true; running = p; turns++; return } catch (e: LinkFailed) {
             // (nor by itself where the engine left what was up as it was: a switch of a choice isn't tried over and over)
             val alone = !pressed && !(e.kept && engine.isUp())
             val again = when (e.why) {
@@ -521,7 +545,7 @@ open class LinkModel(
         else if (why == null) gone() else down()
         if (!due(p) || use(p) != type) return
         // (what may work the next time is tried again when the device starts the next time)
-        wanted = null; prefs.setBool(kept + WAS_ON, why == LinkNote.NoName || why == LinkNote.Failed)
+        wanted = null; prefs.setBool(kept + WAS_ON, why == LinkNote.NoName || why == LinkNote.Failed); reached = false
         link = LinkState.Off; since = null; stats = null; speed = null; endpoint = null; note = why; detail = said; keptOn = false; blocks = false
         keepAlive(false)
     }
@@ -536,6 +560,12 @@ open class LinkModel(
             val at = now()
             speed = last?.let { linkSpeed(it.first, s, at - it.second) }; last = s to at
             stats = s; keptOn = s.keptOn; blocks = s.blocks
+            val over = s.over
+            if (over != null) {
+                // (watched all the same: another VPN app can still take its place)
+                link = LinkState.NoAnswer; note = over.note; detail = over.sentence; since = null; speed = null
+                delay(LOOK_MS); continue
+            }
             // (an answer from before this tunnel isn't one; a second's room: the library rounds)
             val fresh = s.answered >= began - 1_000 && now() - s.answered < STALE_MS
             link = when {
@@ -544,6 +574,7 @@ open class LinkModel(
                 else -> link
             }
             since = if (fresh) since ?: now() else null
+            if (fresh && engine.keepsShut) reached = true
             if (fresh && s.answered - (prefs.string(kept + CLOCK)?.toLongOrNull() ?: 0) !in 0..60_000) prefs.setString(kept + CLOCK, s.answered.toString())
             delay(LOOK_MS)
         }
@@ -699,6 +730,7 @@ open class LinkModel(
         /** When the server last answered: the clock was right then. */
         private const val CLOCK = "clock"
         private const val AT_START = "atStart"
+        private const val REACHED = "reached"
         private const val CHOSEN = "chosen"
         private const val PROFILES = "profiles"
         private const val KINDS = "types"

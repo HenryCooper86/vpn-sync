@@ -109,6 +109,16 @@ class LinkAwayTest {
         a.d.disconnect(); assertNull(a.d.phoneNotice())
     }
 
+    @Test fun oneThatIsOverSaysWhyAndWhatThatMeans() = runTest {
+        val a = Fx(this); a.d.connect(); advanceTimeBy(1_100)
+        a.engine.over = LinkFailed(LinkFailed.Why.Other, sentence = "The server ended the connection. Connect again."); advanceTimeBy(1_100)
+        assertEquals(LinkNotice("No Answer", "The server ended the connection. Connect again. Until it's connected again, or you disconnect, this phone has no internet."), a.d.phoneNotice())
+        assertEquals("No Answer", a.d.tileLine()); assertEquals(TilePress.Disconnect, a.press())
+        a.engine.keptOn = true; advanceTimeBy(1_100)
+        assertTrue(a.d.phoneNotice()!!.text!!.endsWith("To get out, turn off Always-on VPN in VPN settings.")); assertEquals(TilePress.Open, a.press())
+        a.d.disconnect(); runCurrent(); assertNull(a.d.phoneNotice()); assertNull(a.d.overNotice())
+    }
+
     private val clock = { at: Long -> "at ${(at - 1_800_000_000_000L) / 1000}" }
 
     @Test fun theFigures() = runTest {
