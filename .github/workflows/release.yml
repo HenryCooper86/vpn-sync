@@ -179,6 +179,20 @@ jobs:
             || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
           (cd androidtunnel && go vet ./... && go test ./...)
           androidtunnel/build.sh
+      # OpenVPN's (androidopenvpn/) the same way: its sources fetched (each checked against its SHA-256) and built here.
+      - name: The OpenVPN library, built and then checked
+        if: hashFiles('androidopenvpn/build.sh') != ''
+        run: |
+          ndk=$(sed -n 's/^NDK=//p' androidopenvpn/build.sh)
+          cmake=$(sed -n 's/^CMAKE=//p' androidopenvpn/build.sh)
+          grep -qsx "Pkg.Revision = $ndk" "$ANDROID_HOME/ndk/$ndk/source.properties" \
+            || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+          [ -x "$ANDROID_HOME/cmake/$cmake/bin/cmake" ] \
+            || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;$cmake" > /dev/null
+          androidopenvpn/build.sh
+          androidopenvpn/check/library.sh
+          androidopenvpn/check/notices.py
+          androidopenvpn/check/tun.sh
       - name: The release key
         env:
           KEY: ${{ secrets.VPNSYNC_ANDROID_KEYSTORE_BASE64 }}

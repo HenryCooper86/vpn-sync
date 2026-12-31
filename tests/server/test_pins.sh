@@ -7,7 +7,8 @@
 #                                          said, not failed: read it, run test_upkeep.sh --real with it, then
 #                                          change the address and the checksum together. The same for the driver
 #                                          the Windows app connects with (wintunnel/fetch-dll.sh), and for the VPN
-#                                          code in the Android apps (androidtunnel/go.mod; needs Go's module proxy)
+#                                          code in the Android apps (androidtunnel/go.mod; needs Go's module proxy),
+#                                          and the sources of their OpenVPN library (androidopenvpn/fetch.sh)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 pin() { sed -n "s/^$1=//p" server/install.sh; }
@@ -47,6 +48,21 @@ if [[ "${1:-}" == --upstream ]]; then
 	if curl -fsSL -m 60 -o /dev/null https://proxy.golang.org/github.com/amnezia-vpn/amneziawg-go/v4/@latest 2> /dev/null; then
 		echo "::warning file=androidtunnel/go.mod::there is a github.com/amnezia-vpn/amneziawg-go/v4 by now"
 	fi
+	# the sources of the Android apps' OpenVPN library: fetch.sh itself downloads them, checks each and puts the patches
+	# on. (CI keeps the built library for as long as fetch.sh is the same, so this is where a changed download shows.)
+	# Then whether openvpn3, or OpenSSL of the same x.y, has a newer release; Asio follows what openvpn3 names
+	t=$(mktemp -d)
+	if androidopenvpn/fetch.sh "$t"; then echo "ok   the OpenVPN library's sources have the pinned checksums, and the patches go on"; else echo "FAIL androidopenvpn/fetch.sh"; rc=1; fi
+	rm -rf "$t"
+	of() { sed -n "s/^$1=\([^ ]*\).*/\1/p" androidopenvpn/fetch.sh; }
+	ssl=$(of OPENSSL)
+	for p in "OpenVPN/openvpn3 release/ $(sed -n 's|^OPENVPN3=.*# release/||p' androidopenvpn/fetch.sh)" "openssl/openssl openssl- $ssl ${ssl%.*}."; do
+		read -r repo prefix have line <<< "$p"
+		now=$(git ls-remote --tags --refs "https://github.com/$repo" "refs/tags/$prefix${line:-}*" | sed "s|.*refs/tags/$prefix||" | grep -xE '[0-9.]+' | sort -V | tail -n 1 || true)
+		if [[ -z "$have" || -z "$now" ]]; then echo "FAIL $repo: pinned [$have], newest [$now]"; rc=1
+		elif [[ "$now" == "$have" ]]; then echo "ok   $repo $have is the newest${line:+ of ${line%.}}"
+		else echo "::warning file=androidopenvpn/fetch.sh::there is a newer $repo than the pinned $have: $now"; fi
+	done
 	exit $rc
 fi
 if [[ "${1:-}" != --inside ]]; then
