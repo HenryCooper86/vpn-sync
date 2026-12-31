@@ -1,0 +1,67 @@
+{
+    "log": {
+        "loglevel": "none",
+        "access": "none"
+    },
+    "stats": {},
+    "policy": {
+        "system": {
+            "statsInboundUplink": true,
+            "statsInboundDownlink": true
+        }
+    },
+    "inbounds": [
+        {
+            "tag": "tun",
+            "protocol": "tun",
+            "settings": {
+                "name": "tun0",
+                "mtu": 1500
+            }
+        }
+    ],
+    "outbounds": [
+        {
+            "tag": "proxy",
+            "protocol": "hysteria",
+            "settings": {
+                "address": "203.0.113.7",
+                "port": 8444,
+                "version": 2
+            },
+            "streamSettings": {
+                "network": "hysteria",
+                "security": "tls",
+                "tlsSettings": {
+                    "serverName": "www.bing.com",
+                    "alpn": [
+                        "h3"
+                    ],
+                    "pinnedPeerCertSha256": "e989e9f5220c9bc04e229945ee751bba64f6680e1962cd5ad66efc3dcd67abf5"
+                },
+                "hysteriaSettings": {
+                    "version": 2,
+                    "auth": "eAlh9V1lZ18GBsIKIMZOyaVW"
+                },
+                "finalmask": {
+                    "udp": [
+                        {
+                            "type": "salamander",
+                            "settings": {
+                                "password": "662790f5d00608b097a3e43a"
+                            }
+                        },
+                        {
+                            "type": "udphop",
+                            "settings": {
+                                "mode": "intervalLocal,intervalRemote",
+                                "remotePorts": "20000-20199",
+                                "interval": "30"
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,35 @@
+{
+    "log": {
+        "loglevel": "none",
+        "access": "none"
+    },
+    "stats": {},
+    "policy": {
+        "system": {
+            "statsInboundUplink": true,
+            "statsInboundDownlink": true
+        }
+    },
+    "inbounds": [
+        {
+            "tag": "tun",
+            "protocol": "tun",
+            "settings": {
+                "name": "tun0",
+                "mtu": 1500
+            }
+        }
+    ],
+    "outbounds": [
+        {
+            "tag": "proxy",
+            "protocol": "shadowsocks",
+            "settings": {
+                "address": "203.0.113.7",
+                "port": 8388,
+                "method": "2022-blake3-aes-128-gcm",
+                "password": "Yi/63C8SkV/0DLLYDbZtzQ==:iOZ0fWzZYiM3Z+scf+YwnQ=="
+            }
+        }
+    ]
+}
