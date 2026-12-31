@@ -32,8 +32,9 @@ for abi in "$@"; do
 	is "names no folder" "$(LC_ALL=C grep -acE '/(Users|home|private|tmp|var|opt)/[A-Za-z0-9_.-]+/' "$so" || true)" 0
 	is "tables read-only once it's loaded" "$("$bin/llvm-readelf" -lW "$so" | grep -c '^  GNU_RELRO') $("$bin/llvm-readelf" -dW "$so" | grep -c 'BIND_NOW')" "1 1"
 	is "no stack that can be run" "$("$bin/llvm-readelf" -lW "$so" | awk '$1 == "GNU_STACK" { print $(NF - 1) }')" RW
-	is "guards its stack" "$("$bin/llvm-nm" -Du --format=just-symbols "$so" | grep -c '^__stack_chk_fail' || true)" 1
-	is "checks lengths" "$("$bin/llvm-nm" -Du --format=just-symbols "$so" | grep -qE '^__(memcpy|strlen|vsnprintf|strcpy|memset|read)_chk' && echo yes)" yes
+	"$bin/llvm-nm" -Du --format=just-symbols "$so" > "$t/so"
+	is "guards its stack" "$(grep -c '^__stack_chk_fail' "$t/so" || true)" 1
+	is "checks lengths" "$(grep -qE '^__(memcpy|strlen|vsnprintf|strcpy|memset|read)_chk' "$t/so" && echo yes)" yes
 	for a in crypto ssl; do
 		if [ ! -f "$work/ssl/$abi/lib/lib$a.a" ]; then echo "--   $abi: OpenSSL's lib$a.a isn't here ($work): not looked at"; continue; fi
 		"$bin/llvm-nm" -u --format=just-symbols "$work/ssl/$abi/lib/lib$a.a" > "$t/$a" 2>/dev/null
