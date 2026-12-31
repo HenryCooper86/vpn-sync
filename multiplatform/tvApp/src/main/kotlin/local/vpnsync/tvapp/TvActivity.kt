@@ -65,7 +65,7 @@ object Tv {
         val store = Store(demo = demo, platform = platform, appVersion = { "" })
         store.vpnOn = { made?.on == true }
         servers = TvServers(store, if (demo) TvPin(MemorySecrets()).apply { set("042042") } else TvPin(platform.secrets), { made?.takeIf { it.on }?.chosen })
-        TvModel(if (demo) MemoryPrefs() else platform.prefs, if (demo) MemorySecrets() else platform.secrets, AndroidTunnel(app, platform.bridge), scope, { homeAddress(app) },
+        TvModel(if (demo) MemoryPrefs() else platform.prefs, if (demo) MemorySecrets() else platform.secrets, AndroidTunnel(app, platform.bridge, fromOutside = true), scope, { homeAddress(app) },
             otherVpn = { otherVpn(app) }, takeServers = { servers.take(it) },
             keepAlive = { ConnectionService.keep(app, it) }).also { made = it }
     }
