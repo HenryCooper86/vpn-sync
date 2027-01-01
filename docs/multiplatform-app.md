@@ -391,11 +391,13 @@ The Android and TV apps need the two VPN libraries built first: `androidtunnel/b
 - A UI test on the desktop in demo mode that opens every screen.
 - The Android VPN library: `go test` in `androidtunnel/`; `tests/server/test_amneziawg.sh` connects its code to a
   real AmneziaWG server in containers, and `test_reality.sh` and `test_certs.sh` to Reality, Hysteria2 and Shadowsocks
-  from the server's own links. On an Android device all six types have only been tried by hand, on emulators.
+  from the server's own links. On an Android device all six types have only been tried by hand: step by
+  step on emulators, and before 1.25.0 on one real phone and one real 32-bit TV, where no list was kept of what was tried.
 - The OpenVPN library: `androidopenvpn/check/library.sh`, `notices.py` and `tun.sh` need no device;
   `check/emulator.sh` connects it to a real server from an emulator and is run by hand. The apps with it have been tried
-  only on emulators with Android 17 and 64-bit ARM. The 32-bit ARM and x86_64 builds were never run, and no real phone
-  or TV, real sleep, TV over UDP or stuck Disconnect (but in the tests, with a made-up library) has been tried.
+  step by step only on emulators with Android 17 and 64-bit ARM. The 32-bit ARM and x86_64 builds were never run there;
+  the 32-bit one is on that real TV. No real sleep, TV over UDP or stuck Disconnect (but in the tests, with a made-up
+  library) has been tried.
 - CI: `gradle check` on Linux in `tests.yml`; `release.yml` builds the APKs (this app's and the TV app's, [tv-app.md](tv-app.md)), the `.msi` and the Linux packages on
   their own runners and attaches them to the release.
 

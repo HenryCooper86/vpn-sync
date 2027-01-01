@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 1.25.0 (1 January 2027)
 
 - **A new key for a server whose key an iPhone can't use**, such as the RSA key Lightsail gives by default. The iPhone
   app can only use Ed25519 keys, and no other key can be turned into one, so such a server couldn't be exported. In
@@ -84,9 +84,11 @@
   **Disconnect** with it, under heavy sending. OpenSSL is there under the Apache License 2.0 and Asio under the Boost
   Software License 1.0. Nothing under the GPL or the LGPL is in the apps: an LGPL rate limiter that Xray's Reality code
   asks for is replaced by a small one of VPN Sync's own.
-- **Known:** all six types have been tried only on Android emulators against servers in containers (for the first five
-  a phone with API 37 and a TV with API 36, set up by the server tools). No real phone or TV, a server on the internet, a real
-  sleep, a 32-bit device, an Android below 16, or an update over the published app has been tried. On the TV
+- **Known:** all six types have been tried step by step only on Android emulators against servers in containers (for the
+  first five a phone with API 37 and a TV with API 36, set up by the server tools). Just before this release both apps
+  were installed over the published 1.24.0 on one real phone and one real 32-bit TV and used there with servers on the
+  internet. Nothing went wrong, but no list was kept of which types and steps were tried. A real sleep and an Android
+  below 14 haven't been tried. On the TV
   emulator Reality, Hysteria2 and Shadowsocks were tried with profiles put there for the trial, not sent from a
   phone. That IPv6 doesn't leak with these three has not been measured. With Reality and a server on a private
   address (one at home), the app itself can't reach the server while connected, because the server's Reality doesn't
@@ -94,8 +96,8 @@
   switching to and from WireGuard, a wrong key and a wrong certificate authority, a server stopped and started, Wi-Fi
   to mobile data and back, the app killed, Always-on VPN with and without the block across a restart, a server with IPv6,
   a server whose certificate became another one while connected, an app uninstalled while connected, and a TV that got the profile
-  from the phone and went over from a dead UDP address to TCP. Its builds for 32-bit ARM and x86_64 were built and
-  never run. OpenVPN over UDP on a TV hasn't been tried, nor a **Disconnect** that gets stuck. When Android ends the
+  from the phone and went over from a dead UDP address to TCP. Its builds for 32-bit ARM and x86_64 were never
+  run on an emulator; the 32-bit one is what that TV has. OpenVPN over UDP on a TV hasn't been tried, nor a **Disconnect** that gets stuck. When Android ends the
   app while it is connected, the VPN is gone until the app is back, between half a second and two seconds when tried, unless Android's
   own block is on.
 - **The notification on an Android phone says more.** While the phone is connected it counts the time and shows
