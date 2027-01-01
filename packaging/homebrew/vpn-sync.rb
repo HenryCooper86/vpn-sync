@@ -3,8 +3,8 @@
 class VpnSync < Formula
   desc "Manage OpenVPN, WireGuard and Reality VPN servers from macOS and Linux"
   homepage "https://github.com/HenryCooper86/vpn-sync"
-  url "https://github.com/HenryCooper86/vpn-sync/archive/refs/tags/v1.24.0.tar.gz"
-  sha256 "79b8ef98c96fb01b69890d91c0bf5e5e1532986c8e787d77248da03f303f0a6e"
+  url "https://github.com/HenryCooper86/vpn-sync/archive/refs/tags/v1.25.0.tar.gz"
+  sha256 "4c52c26656d6ffb23835b9edf7cd26dff70512dc6c3a861c2de6fdfa6eed3c13"
   license "MIT"
 
   def install
