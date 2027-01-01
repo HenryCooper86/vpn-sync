@@ -2,6 +2,22 @@
 package local.vpnsync.ui.link
 
 import androidx.compose.material3.Text
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
+import kotlin.test.assertTrue
+import local.vpnsync.ui.VPNSyncTheme
+import local.vpnsync.ui.backdrop
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -68,8 +84,8 @@ class ThisDeviceCardTest {
     }
 
     /** Two made-up servers with devices pixel and tv, a made-up tunnel and clock. */
-    private inner class Fx(types: Set<LinkType>? = null, before: (StoreFixture) -> Unit = {}) {
-        val f = StoreFixture()
+    private inner class Fx(types: Set<LinkType>? = null, os: String = "test", before: (StoreFixture) -> Unit = {}) {
+        val f = StoreFixture(os)
         val store = f.store
         val scope = TestScope()
         val now = { 1_800_000_000_000L + scope.testScheduler.currentTime }
@@ -93,7 +109,7 @@ class ThisDeviceCardTest {
     }
 
     private fun card(types: Set<LinkType>? = null, before: (StoreFixture) -> Unit = {}, body: ComposeUiTest.(Fx) -> Unit) = runComposeUiTest {
-        val x = Fx(types, before)
+        val x = Fx(types, before = before)
         try { body(x) } finally { x.f.close() }
     }
 
@@ -512,5 +528,41 @@ class ThisDeviceCardTest {
             onNodeWithText("Connect").performScrollTo().performClick(); later(x)
             assertEquals(hysteriaLink(), x.engine.up)
         } finally { x.f.close() }
+    }
+
+    /**
+     * The choice as the website shows it, on a phone: the sheet This Phone, and the list of types it opens, in English
+     * and Chinese (build/snapshots/this-phone*.png, 400x889 dp at 2x). All made up.
+     */
+    @Test fun picturesOfTheChoice() {
+        for (chinese in listOf(false, true)) runDesktopComposeUiTest(800, 1778) {
+            val x = Fx(every, os = "android")
+            try {
+                Strings.language = if (chinese) Strings.Language.Chinese else Strings.Language.English
+                x.givesEvery(); x.setUp("Tokyo")
+                setContent {
+                    VPNSyncTheme(false) {
+                        CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                            Surface(Modifier.fillMaxSize().backdrop(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
+                                SheetHost(x.sheets) { ServersList(x.store, null) {} }
+                            }
+                        }
+                    }
+                }
+                waitForIdle()
+                val sfx = if (chinese) "-zh" else ""
+                fun keep(name: String) {
+                    // (the pointer off the rows: the one under it would be drawn as pointed at)
+                    onRoot().performMouseInput { moveTo(Offset(width / 2f, height - 4f)) }; waitForIdle()
+                    val f = java.io.File("build/snapshots/$name$sfx.png").apply { parentFile.mkdirs() }
+                    javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", f)
+                    assertTrue(f.length() > 20_000, f.name)
+                }
+                openSheet(x); onNodeWithTag("this-type").assertExists(); keep("this-phone")
+                openTypes()
+                for (type in every) onNodeWithTag("this-type-${type.id}").assertIsDisplayed()
+                onNodeWithTag("this-type-wireguard").assertIsSelected(); keep("this-phone-types")
+            } finally { x.f.close() }
+        }
     }
 }
