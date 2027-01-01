@@ -46,7 +46,7 @@ jobs:
       - name: Server tools, in containers
         run: |
           rc=0
-          for t in tests/test_vpn_usage.sh tests/test_vpn_status.sh tests/server/test_tools.sh tests/server/test_upkeep.sh tests/server/test_invite.sh tests/server/test_usage.sh tests/server/test_ddns.sh tests/server/test_ipv6.sh tests/server/test_uninstall.sh tests/server/test_pins.sh tests/server/test_link.sh "tests/server/test_privacy.sh debian:12"; do
+          for t in tests/test_vpn_usage.sh tests/test_vpn_status.sh tests/server/test_tools.sh tests/server/test_upkeep.sh tests/server/test_invite.sh tests/server/test_usage.sh tests/server/test_ddns.sh tests/server/test_ipv6.sh tests/server/test_uninstall.sh tests/server/test_pins.sh tests/server/test_link.sh tests/server/test_newkey.sh "tests/server/test_privacy.sh debian:12"; do
             echo "== $t"
             if $t > out.txt 2>&1; then grep -vE '^ok' out.txt || true
             else grep -vE '^ok' out.txt || true; rc=1; fi

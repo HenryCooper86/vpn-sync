@@ -61,6 +61,29 @@ func setup(_ dir: String) throws {
     say("demo home ready: \(home.path)")
 }
 
+func newKey(_ s: String) throws {
+    let fm = FileManager.default
+    let cfg = URL(fileURLWithPath: ProcessInfo.processInfo.environment["VPNSYNC_HOME"] ?? NSTemporaryDirectory()).appendingPathComponent(".config/vpn-sync")
+    let conf = cfg.appendingPathComponent("\(s).conf"), key = cfg.appendingPathComponent("keys/\(s).pem")
+    var lines = try String(contentsOf: conf, encoding: .utf8).components(separatedBy: "\n")
+    guard let i = lines.firstIndex(where: { $0.hasPrefix("SSH_KEY=") }) else { throw CocoaError(.fileReadCorruptFile) }
+    let old = lines[i].dropFirst("SSH_KEY=".count).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+    try fm.createDirectory(at: key.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let made = key.appendingPathExtension("new")
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
+    p.arguments = ["-q", "-t", "ed25519", "-N", "", "-C", "vpnsync-\(s)", "-f", made.path]
+    try p.run(); p.waitUntilExit()
+    guard p.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+    let kept = try Data(contentsOf: URL(fileURLWithPath: old))
+    try kept.write(to: key.appendingPathExtension("old"))
+    try? fm.removeItem(at: key)
+    try fm.moveItem(at: made, to: key)
+    try? fm.removeItem(at: made.appendingPathExtension("pub"))
+    lines[i] = "SSH_KEY=\(key.path)"
+    try lines.joined(separator: "\n").write(to: conf, atomically: true, encoding: .utf8)
+    say("made a new Ed25519 key for \(s); it logs in, and this computer uses it from now on")
+}
+
 /// VPNSYNC_DEMO_DOWN=1: the first server runs but doesn't answer (for screenshots)
 let demoDown = ProcessInfo.processInfo.environment["VPNSYNC_DEMO_DOWN"] != nil
 
@@ -411,6 +434,10 @@ case "restore":
     say("restored \(s)")
 case "server":
     if server(after: 1) == "list" { for s in DemoData.servers { say("\(s.name)\t\(s.ip)") } }
+    // Make a New Key…: the demo server's key becomes a new Ed25519 one, the one before kept beside it
+    if server(after: 1) == "newkey", let s = server(after: 2), DemoData.server(s) != nil {
+        do { try newKey(s) } catch { say("vpn-sync: couldn't make a new key, so nothing was changed"); exit(1) }
+    }
     // (a new server's key, for the Add Server sheet's second step)
     if server(after: 1) == "hostkey" {
         say("HOSTKEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDemoDemoDemoDemoDemoDemoDemoDemoDemo")

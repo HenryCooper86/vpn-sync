@@ -539,6 +539,8 @@ Windows 应用可以用 WireGuard 让它所在的电脑连接 VPN，不需要其
 
 在 Mac 上通过**设置 → 其他设备 → 导出到其他设备…** 完成设置。要使用 Lightsail 功能，请勾选**包含 Lightsail 密钥**；服务器在 Hetzner（或 DigitalOcean、Vultr）上时，勾选**包含 Hetzner 令牌**。每一项都单独询问，并且只放进加密文件。同一个文件也可以设置 Android、Windows 和 Linux 应用：**复制到 Android 手机**会把它放进用数据线连接的手机的“下载”文件夹。这需要在手机的开发者选项中打开 USB 调试，并在 Mac 上安装 Google 的 `adb`（`brew install android-platform-tools`）；也可以用任何其他方式发送这个文件。更多内容见 [iPhone 和 iPad 说明（英文）](ios-app.md)。
 
+iPhone 应用只能使用 Ed25519 密钥。如果添加服务器时用的是别的密钥（例如 Lightsail 默认给出的 RSA 密钥），这台服务器就无法勾选，下面会有**生成新密钥…**。它会生成一把新密钥，添加到服务器的 `authorized_keys` 里，和现有密钥并存，确认能登录后，这台 Mac 就改用它。现有密钥仍然能登录服务器，并在 Mac 上保存为 `~/.config/vpn-sync/keys/NAME.pem.old`。以前分享过这台服务器的设备，要重新分享一次才能拿到新密钥。在终端里是 `vpn-sync server newkey <server>`。带密码的密钥和 PuTTY 的 `.ppk` 密钥没有这个按钮；请改用 ssh 能直接使用的密钥添加服务器。
+
 应用的图标是 VPN Sync 的图片 `app/logo.png`。如果想让自己构建的版本使用你自己的图片，请把它放在 `app/logo.local.png`（不进入 git）：Mac 应用会自动使用它。iPhone 上，请在 `ios/` 中运行 `swift make-local-icon.swift`，并在 `ios/Local.xcconfig` 中添加 `VPNSYNC_APP_ICON = AppIconLocal`；Android 上，请运行 `multiplatform/scripts/android-icon.sh --mine`，并在 `multiplatform/local.properties` 中添加 `vpnsync.icon=mine`。
 
 ## 设置
@@ -621,6 +623,7 @@ vpn-sync sub <server> notice [set TEXT [--days N] | clear]    每台设备页面
 vpn-sync sub <server> contact [ADDRESS | clear]    每台设备页面上的联系方式
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename    add and edit take --instance for Lightsail
+vpn-sync server newkey <server>            生成 iPhone 能用的 Ed25519 密钥；原来的密钥继续有效
 vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
 vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync off a server; its VPNs stay
 vpn-sync server install <server> --reality also install VLESS + Reality

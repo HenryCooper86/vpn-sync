@@ -473,6 +473,10 @@
 #                           [--jump SERVER|none] [--private-ip IP] [--region R|none] [--instance I|none]
 #                           [--provider hetzner|digitalocean|vultr|tencent|alibaba|huawei|none] [--provider-id ID]
 #                           [--alt-port N|none]   (SSH's second port; "ssh-port on" sets it)
+#   vpn-sync server newkey NAME           a new Ed25519 key for a server whose key the iPhone app can't use (an
+#                                         RSA one, say): adds it beside the present one in the login user's
+#                                         authorized_keys, and uses it once it has logged in. The key before still
+#                                         opens the server and is kept as keys/NAME.pem.old
 #   vpn-sync server remove NAME
 #   vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]
 #       takes VPN Sync off the server: its tools, timers, counters, limits and report data, the second SSH
@@ -635,7 +639,7 @@ ask_hidden() {
 	printf '%s' "$2" >&2; IFS= read -r "$1" || true
 	stty "$TTY_WAS"; TTY_WAS=""; echo >&2
 }
-cleanup() { [ -z "${ADDING:-}" ] || server_add_undo; [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || one_folder_off "${BACKUPS_LOCK:?}" || true; [ -z "${SYNC_LOCK:-}" ] || ! sync_mine || one_folder_off "${SYNC_LOCK:?}" || true; }
+cleanup() { [ -z "${ADDING:-}" ] || server_add_undo; [ -z "${NEWKEY_PENDING:-}" ] || newkey_undo; [ "${TUI_ON:-0}" = 0 ] || tui_leave; [ -z "${TUI_TTY:-}" ] || stty "$TUI_TTY" 2>/dev/null || true; [ -z "$TTY_WAS" ] || stty "$TTY_WAS" 2>/dev/null || true; local s; for s in ${STAGES[@]+"${STAGES[@]}"}; do rm -rf "$s"; done; [ "${BACKUPS_LOCKED:-0}" = 0 ] || one_folder_off "${BACKUPS_LOCK:?}" || true; [ -z "${SYNC_LOCK:-}" ] || ! sync_mine || one_folder_off "${SYNC_LOCK:?}" || true; }
 trap cleanup EXIT
 ensure_config_dir() {
 	mkdir -p "$CONFIG_DIR" "$KEYS_DIR"; chmod 700 "$CONFIG_DIR" "$KEYS_DIR"
@@ -670,6 +674,8 @@ read_server() { # sets S_* globals for server $1; its key file may be missing
 	S_STATE="$CONFIG_DIR/$1.last-ip"
 	S_MUX=$(md5_16 "$S_ALIAS")
 	S_LAST=""; [ -f "$S_STATE" ] && S_LAST=$(cat "$S_STATE")
+	# (it becomes part of a folder's name on the Desktop: what isn't an address is taken as none)
+	[[ "$S_LAST" =~ $IPV4_RE ]] || S_LAST=""
 	return 0
 }
 
@@ -743,6 +749,18 @@ base_ssh_opts() { # for the loaded server; prints nothing, sets SSH_OPTS array
 	# per server, not only per address: servers share tunnel addresses (10.7.0.1 on every one), and
 	# a shared connection to the wrong one would skip its host key check
 	[ -n "$MUX_DIR" ] && SSH_OPTS+=(-o ControlMaster=auto -o ControlPath="$MUX_DIR/$S_MUX-%C" -o ControlPersist=120)
+	# SSH_FRESH=1: without this computer's SSH settings, so that the key given here is the only one offered
+	[ "${SSH_FRESH:-0}" != 1 ] || SSH_OPTS+=(-F /dev/null -o PreferredAuthentications=publickey)
+	return 0
+}
+
+# mux_close DIR ALIAS: the shared connections to the server with that alias take nothing more (what runs over one goes on)
+mux_close() {
+	local s
+	[ -n "$1" ] || return 0
+	for s in "$1/$(md5_16 "$2")"-*; do
+		[ ! -S "$s" ] || ssh -o ControlPath="$s" -O stop vpnsync >/dev/null 2>&1 || true
+	done
 	return 0
 }
 
@@ -4021,6 +4039,84 @@ server_edit() {
 	if [ "$O_PROVIDER$O_PID" != "-" ] && [ -n "$W_PROVIDER" ]; then read_server "$name"; provider_found; fi
 }
 
+# ---------------------------------------------------------------- a new key for a server
+# The iPhone app's SSH can only use an Ed25519 key, and no other key can be turned into one. So a new one is made and
+# added beside the present one, and becomes this Mac's once it has logged in by itself.
+
+# on the server, run by sh as the user that logs in; the key's public line comes on stdin, never in the command
+NEWKEY_ADD='umask 077
+IFS= read -r line || exit 1
+d=$HOME/.ssh; f=$d/authorized_keys
+mkdir -p "$d" && chmod 700 "$d" || exit 1
+[ -e "$f" ] || : > "$f" || exit 1
+chmod 600 "$f" || exit 1
+grep -qxF -e "$line" "$f" && exit 0
+if [ -n "$(tail -c 1 "$f")" ]; then echo >> "$f" || exit 1; fi
+printf "%s\n" "$line" >> "$f" || exit 1
+grep -qxF -e "$line" "$f"'
+# that line out again, and nothing else: a copy without it takes the place of the file in one step
+NEWKEY_DROP='umask 077
+IFS= read -r line || exit 1
+f=$HOME/.ssh/authorized_keys
+grep -qxF -e "$line" "$f" 2>/dev/null || exit 0
+f=$(readlink -f "$f" 2>/dev/null || echo "$f")
+t=$(mktemp "$f.XXXXXX") || exit 1
+cp -p "$f" "$t" || { rm -f "$t"; exit 1; }
+grep -vxF -e "$line" "$f" > "$t"
+[ $? -le 1 ] || { rm -f "$t"; exit 1; }
+mv -f "$t" "$f" || { rm -f "$t"; exit 1; }'
+NEWKEY_LINE="" NEWKEY_PENDING=""
+
+# newkey_undo: takes the line that was added out again (also run by cleanup, when the command ends part way)
+newkey_undo() {
+	NEWKEY_PENDING=""
+	printf '%s\n' "$NEWKEY_LINE" | remote "sh -c $(rq "$NEWKEY_DROP")" >&2 \
+		|| info "  ! the new key's line may still be in $S_USER's ~/.ssh/authorized_keys on $S_NAME (it ends in vpnsync-$S_NAME); nothing has that key"
+}
+
+key_is_ed25519() { # key_is_ed25519 FILE: an Ed25519 key in OpenSSH's own format, without a passphrase
+	grep -q '^-----BEGIN OPENSSH PRIVATE KEY-----' "$1" 2>/dev/null \
+		&& [[ "$(ssh-keygen -y -P '' -f "$1" </dev/null 2>/dev/null || true)" == "ssh-ed25519 "* ]]
+}
+
+server_newkey() {
+	local name="$1" tmp keep dest previous shared
+	load_server "$name"
+	if key_is_ed25519 "$S_KEY"; then
+		info "$name's key is already an Ed25519 key, which an iPhone can use; nothing was changed"
+		return 0
+	fi
+	dest="$KEYS_DIR/$name.pem" previous="$KEYS_DIR/$name.pem.old"     # (no server's name has a dot, so this is no server's key)
+	shared=$(VPNSYNC_NO_MUX=0 mux_dir) || shared=""
+	# every login here is a new one: a shared connection would answer for a key that no longer works
+	local MUX_DIR=""
+	connect "" || die "couldn't log in to $name with the key it has, so nothing was changed"
+	tmp=$(mktemp -d "$KEYS_DIR/.new.XXXXXX"); STAGES+=("$tmp")
+	ssh-keygen -q -t ed25519 -N "" -C "vpnsync-$name" -f "$tmp/key" </dev/null >/dev/null || die "couldn't make a new key, so nothing was changed"
+	NEWKEY_LINE=$(cat "$tmp/key.pub") NEWKEY_PENDING=1
+	if ! printf '%s\n' "$NEWKEY_LINE" | remote "sh -c $(rq "$NEWKEY_ADD")"; then
+		newkey_undo
+		die "couldn't add the new key to $S_USER's ~/.ssh/authorized_keys on $name, so $name keeps the key it has"
+	fi
+	if ! ( S_KEY="$tmp/key" SSH_FRESH=1; remote true </dev/null >/dev/null 2>&1 ); then
+		newkey_undo
+		die "the new key didn't log in to $name, so it was taken off the server again and $name keeps the key it has"
+	fi
+	keep=$(mktemp "$KEYS_DIR/.key.XXXXXX"); STAGES+=("$keep")
+	cat "$S_KEY" > "$keep"
+	mv "$keep" "$previous"
+	# from here the line stays on the server whatever happens: taking it off after the next step would be done with
+	# the new key itself, and leave this computer with a key that opens nothing
+	NEWKEY_PENDING=""
+	mv "$tmp/key" "$dest"
+	rm -f "$dest.pub"                 # (ssh would take a .pub beside the key for the key's own)
+	if [ "$S_KEY" != "$dest" ]; then keep_server; W_KEY="$dest"; write_server "$name"; fi
+	mux_close "$shared" "$S_ALIAS"
+	info "made a new Ed25519 key for $name; it logs in, and this computer uses it from now on"
+	info "  the one before is kept as $previous and still opens the server, so devices that have it keep working"
+	info "  a device you shared $name with earlier gets the new key when you share it again"
+}
+
 # nobody_through NAME: dies when another server of this Mac connects through that one
 nobody_through() {
 	local f
@@ -4045,7 +4141,7 @@ server_remove() { # server_remove NAME [gone]: gone, after cloud delete, when th
 	read_server "$name"
 	alias_used "$S_ALIAS" "$name" || unpin_hostkey "$S_ALIAS"
 	home_mac_off "$name"
-	rm -f "$CONFIG_DIR/$name.conf" "$KEYS_DIR/$name.pem"
+	rm -f "$CONFIG_DIR/$name.conf" "$KEYS_DIR/$name.pem" "$KEYS_DIR/$name.pem.old"
 	for f in $SIDE_FILES; do rm -f "$CONFIG_DIR/$name.$f"; done
 	for f in json reach.tsv; do rm -f "$CONFIG_DIR/stats/$name.$f"; done
 	prefs_renamed "$name" ""
@@ -4076,6 +4172,7 @@ server_rename() { # server_rename OLD NEW: display name only; host key pin and L
 	if [ "$S_KEY" = "$KEYS_DIR/$old.pem" ] && [ -f "$S_KEY" ]; then   # our own copy of the key follows the name
 		mv "$KEYS_DIR/$old.pem" "$KEYS_DIR/$new.pem"; W_KEY="$KEYS_DIR/$new.pem"
 	fi
+	if [ -f "$KEYS_DIR/$old.pem.old" ]; then mv "$KEYS_DIR/$old.pem.old" "$KEYS_DIR/$new.pem.old"; fi     # (the key before newkey)
 	write_server "$new"
 	if [ $same -eq 1 ]; then mv "$CONFIG_DIR/$old.conf" "$CONFIG_DIR/$new.conf"; else rm -f "$CONFIG_DIR/$old.conf"; fi
 	for f in $SIDE_FILES; do
@@ -8632,9 +8729,9 @@ _vpn_sync_bash() {
 	history) COMPREPLY=( $(compgen -W "--all" -- "$cur") ) ;;
 	geo) [ "$COMP_CWORD" -eq 2 ] && COMPREPLY=( $(compgen -W "update lookup" -- "$cur") ) ;;
 	server)
-		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "list hostkey add edit remove rename probe install uninstall" -- "$cur") )
+		if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=( $(compgen -W "list hostkey add edit newkey remove rename probe install uninstall" -- "$cur") )
 		elif [ "$COMP_CWORD" -eq 3 ]; then
-			case "$a" in edit|remove|rename|probe|install|uninstall) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
+			case "$a" in edit|newkey|remove|rename|probe|install|uninstall) COMPREPLY=( $(compgen -W "$servers" -- "$cur") ) ;; esac
 		elif [ "$prev" = "--jump" ]; then COMPREPLY=( $(compgen -W "$servers" -- "$cur") )
 		elif [ "$prev" = "--provider" ]; then COMPREPLY=( $(compgen -W "hetzner digitalocean vultr tencent alibaba huawei none" -- "$cur") )
 		elif [ "$a" = add ] || [ "$a" = edit ]; then COMPREPLY=( $(compgen -W "--host --user --key --port --jump --private-ip --region --instance --provider --provider-id" -- "$cur") )
@@ -8770,8 +8867,8 @@ _vpn_sync() {
 	completion) (( CURRENT == 3 )) && compadd zsh bash install ;;
 	geo) (( CURRENT == 3 )) && compadd update lookup ;;
 	server)
-		if (( CURRENT == 3 )); then compadd list hostkey add edit remove rename probe install uninstall
-		elif (( CURRENT == 4 )) && [[ $a == (edit|remove|rename|probe|install|uninstall) ]]; then compadd -a servers
+		if (( CURRENT == 3 )); then compadd list hostkey add edit newkey remove rename probe install uninstall
+		elif (( CURRENT == 4 )) && [[ $a == (edit|newkey|remove|rename|probe|install|uninstall) ]]; then compadd -a servers
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --key ]]; then _files
 		elif [[ $a == (add|edit|hostkey) && $words[CURRENT-1] == --jump ]]; then compadd -a servers
 		elif [[ $a == (add|edit) && $words[CURRENT-1] == --provider ]]; then compadd hetzner digitalocean vultr tencent alibaba huawei none
@@ -11742,6 +11839,7 @@ menu_entry() {
 	E "Are they cleaned up?" "expired guest passes, and after how many days" 'guest-cleanup "$SRV" status'
 	E "What is installed" "as KEY=VALUE lines" 'server probe "$SRV"'
 	E "Edit…" "what is left empty stays as it is" 'server edit "$SRV"; opt --host HOST "Its address: an IP or a host name. Empty: as it is"; opt --user USER "The user to log in as. Empty: as it is"; optfile --key FILE "Its private key: type the path or drag the file here. Empty: as it is"; opt --port PORT "Its SSH port. Empty: as it is"; opt --alt-port PORT "The second SSH port to try, or none. Empty: as it is"; opt --jump SERVER "The server it is reached through, or none. Empty: as it is"; opt --private-ip IP "Its private IP. Empty: as it is"; opt --region REGION "Its Lightsail region, or none. Empty: as it is"; opt --instance INSTANCE "Its Lightsail instance name, or none. Empty: as it is"; optpick --provider "On which other cloud? none: on none of them" hetzner digitalocean vultr tencent alibaba huawei none; opt --provider-id ID "The provider'"'"'s id for it (vpn-sync cloud list shows them). Empty: as it is"'
+	E "Make a new key…" "one an iPhone can use; the key before keeps working" 'server newkey "$SRV"'
 	E "Rename…" "its Desktop folder too" 'server rename "$SRV"; arg NEW "Its new name: letters, digits, - and _"'
 	E "Install the VPNs and the server tools…" "what is installed already is kept; then syncs" 'server install "$SRV"; optpick --openvpn-proto "OpenVPN over:" tcp udp; opt --openvpn-port N "OpenVPN port. Empty: 443 for TCP, 1194 for UDP"; opt --wireguard-port N "WireGuard port. Empty: 443"; opt --dns 1-7 "DNS for the devices: 1 what the server uses, 2 Google, 3 1.1.1.1, 4 OpenDNS, 5 Quad9, 6 Gcore, 7 AdGuard. Empty: 3"; opt --client NAME "The first device. Empty: client"; opt --reality-port N "Reality port, when it is installed. Empty: 443, or 8443 when that is taken"; flags --reality "also VLESS + Reality" --no-openvpn "without OpenVPN" --no-wireguard "without WireGuard" --no-snapshot "no cloud snapshot first"'
 	E "Export it to other devices…" "this server in a file for the iPhone, Android, Windows or Linux app, sealed with a passphrase" 'iphone "$SRV"; flags --no-key "without the Lightsail key"; optfile --to FILE "Where to save it? Empty: VPN Sync servers.vpnsync on the Desktop"'
@@ -12336,6 +12434,8 @@ tui_zh() {
 	'as KEY=VALUE lines') REPLY='以 KEY=VALUE 的形式逐行列出' ;;
 	'Edit…') REPLY='编辑…' ;;
 	'what is left empty stays as it is') REPLY='留空的项保持不变' ;;
+	'Make a new key…') REPLY='生成新密钥…' ;;
+	'one an iPhone can use; the key before keeps working') REPLY='iPhone 能用的密钥；原来的密钥继续有效' ;;
 	'Rename…') REPLY='重命名…' ;;
 	'its Desktop folder too') REPLY='它在桌面上的文件夹也一起改' ;;
 	'Install the VPNs and the server tools…') REPLY='安装 VPN 和服务器工具…' ;;
@@ -12647,10 +12747,11 @@ if [ "${1:-}" = server ]; then
 		edit) [ $# -ge 1 ] || die "usage: vpn-sync server edit NAME [options]"; server_edit "$@" ;;
 		remove) [ $# -eq 1 ] || die "usage: vpn-sync server remove NAME"; server_remove "$1" ;;
 		uninstall) [ $# -ge 1 ] || die "usage: vpn-sync server uninstall NAME [--dry-run] [--with-addons] [--yes]"; server_uninstall "$@" ;;
+		newkey) [ $# -eq 1 ] || die "usage: vpn-sync server newkey NAME"; server_newkey "$1" ;;
 		rename) [ $# -eq 2 ] || die "usage: vpn-sync server rename OLD NEW"; server_rename "$1" "$2" ;;
 		probe) [ $# -eq 1 ] || die "usage: vpn-sync server probe NAME"; server_probe "$1" ;;
 		install) [ $# -ge 1 ] || die "usage: vpn-sync server install NAME [options]"; server_install "$@" ;;
-		*) die "unknown server command '$sub' (list, hostkey, add, edit, remove, rename, probe, install, uninstall)" ;;
+		*) die "unknown server command '$sub' (list, hostkey, add, edit, newkey, remove, rename, probe, install, uninstall)" ;;
 	esac
 	exit
 fi

@@ -331,6 +331,10 @@ struct PhoneSettings: View {
     @EnvironmentObject var m: Model
     @State private var chosen: Set<String> = []
     @State private var problems: [String: String] = [:]
+    /// The servers whose problem is a key that a new one would solve, and the one that is being asked about
+    @State private var keyProblems: Set<String> = []
+    @State private var newKeyFor: String?
+    @State private var makingKey = false
     @State private var passphrase: String?
     @State private var file: URL?
     @State private var error: String?
@@ -371,6 +375,12 @@ struct PhoneSettings: View {
                         else if let j = configValue("JUMP", server: s), !j.isEmpty { Text("through \(j)") }
                     }
                     .disabled(problems[s] != nil)
+                    if keyProblems.contains(s) {
+                        HStack {
+                            Spacer()
+                            Button("Make a New Key…") { newKeyFor = s }.glassButton().disabled(makingKey)
+                        }
+                    }
                 }
                 Toggle("Include the Lightsail key", isOn: $includeAWS)
                     .disabled(!hasAWS)
@@ -436,6 +446,11 @@ struct PhoneSettings: View {
         .frame(height: 460)
         .sheet(isPresented: $toTV) { SendToTVSheet(manage: true) }
         .onAppear { check() }
+        .confirmationDialog("Make a new key for \(newKeyFor ?? "")?", isPresented: Binding(get: { newKeyFor != nil }, set: { if !$0 { newKeyFor = nil } }), presenting: newKeyFor) { s in
+            Button("Make New Key") { Task { await makeKey(s) } }
+        } message: { _ in
+            Text("A new key is added to the server beside the present one, and this Mac uses it from now on. The present key keeps working.")
+        }
         .task {
             hasAWS = await PhoneSettings.lightsailKey() != nil
             for p in CloudProvider.withTokens where await m.hasCloudToken(p) { hasToken.insert(p) }
@@ -490,11 +505,25 @@ struct PhoneSettings: View {
 
     /// Which servers can be exported (an Ed25519 OpenSSH key and an Ed25519 pinned host key).
     private func check() {
-        problems = [:]
+        problems = [:]; keyProblems = []
         for s in m.servers {
-            do { _ = try exportedServer(s) } catch { problems[s] = error.localizedDescription }
+            do { _ = try exportedServer(s) } catch {
+                problems[s] = error.localizedDescription
+                if (error as? SSHKeyError)?.newKeyHelps == true { keyProblems.insert(s) }
+            }
         }
         chosen = Set(m.servers.filter { problems[$0] == nil })
+    }
+
+    /// vpn-sync server newkey, then the check again: the server can then be ticked (and is)
+    private func makeKey(_ s: String) async {
+        error = nil; makingKey = true
+        let (code, out) = await m.cli(["server", "newkey", s], label: String(localized: "Making a new key for \(s)…"))
+        makingKey = false
+        if code != 0 { error = lastLines(out, 1).replacingOccurrences(of: "vpn-sync: ", with: ""); return }
+        let before = chosen, able = Set(m.servers.filter { problems[$0] == nil })
+        check()
+        chosen = chosen.subtracting(able.subtracting(before))     // (what was unticked by hand stays so)
     }
 
     /// The file to the Downloads of the Android phone on the cable (vpn-sync has adb do it, and says what is missing)
@@ -789,7 +818,7 @@ func exportedServer(_ s: String) throws -> ExportedServer {
     var path = keyPath.replacingOccurrences(of: "$HOME", with: home.path)
     if path.hasPrefix("~/") { path = home.path + path.dropFirst() }
     guard let key = try? String(contentsOfFile: path, encoding: .utf8) else { throw ExportError(errorDescription: String(localized: "key file not found")) }
-    do { _ = try OpenSSHKey.ed25519(fromPEM: key) } catch { throw ExportError(errorDescription: error.localizedDescription) }
+    _ = try OpenSSHKey.ed25519(fromPEM: key)      // (thrown as it is: the export sheet offers a new key for some)
     let alias = v("HOST_ALIAS") ?? s.lowercased()
     let known = (try? String(contentsOf: configDir.appendingPathComponent("known_hosts"), encoding: .utf8)) ?? ""
     let pin = known.split(separator: "\n").compactMap { line -> String? in
