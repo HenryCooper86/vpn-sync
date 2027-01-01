@@ -56,7 +56,10 @@ extension DynamicDNS {
     static func validName(_ name: String, _ p: Provider) -> Bool {
         let n = name.trimmingCharacters(in: .whitespaces)
         switch p {
-        case .duckdns: return n.range(of: #"^[A-Za-z0-9-]+(\.duckdns\.org)?$"#, options: .regularExpression) != nil
+        case .duckdns:
+            // (letters, digits and "-" only, with or without DuckDNS's own ending; no pattern, so nothing can follow it either)
+            let ending = ".duckdns.org", own = n.hasSuffix(ending) ? String(n.dropLast(ending.count)) : n
+            return !own.isEmpty && own.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
         case .cloudflare, .own:
             return n.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
                 && n.range(of: #"^([0-9]{1,3}\.){3}[0-9]{1,3}$"#, options: .regularExpression) == nil

@@ -454,14 +454,17 @@ final class Model: ObservableObject {
         selection = selection.intersection(allDeviceNames)      // (devices only seen live can be selected too)
     }
 
+    /// The server's folder on the Desktop: the one named for its last address, else the newest one it has.
+    /// (The last address is read from a file, so it is never made part of a path: it has to be an address, and is
+    /// only compared with the names that are there.)
     nonisolated static func findFolder(server: String, lastIP: String?) -> URL? {
-        if let ip = lastIP {
-            let u = desktopDir.appendingPathComponent("\(server)-\(ip)")
-            if isDirectory(u) { return u }
-        }
         let prefix = "\(server)-"
         let items = (try? FileManager.default.contentsOfDirectory(
             at: desktopDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        if let ip = lastIP, isIPv4(ip),
+           let u = items.first(where: { $0.lastPathComponent.caseInsensitiveCompare(prefix + ip) == .orderedSame && isDirectory($0) }) {
+            return u
+        }
         return items
             .filter { $0.lastPathComponent.hasPrefix(prefix)
                 && isIPv4(String($0.lastPathComponent.dropFirst(prefix.count))) && isDirectory($0) }

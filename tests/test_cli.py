@@ -558,6 +558,15 @@ class Servers(CLI_):
         self.run_cli("server", "edit", "tokyo", "--host", "203.0.113.7")
         self.assertEqual(self.get(self.conf + "/tokyo.last-ip"), "203.0.113.7\n")
 
+    def test_a_last_address_that_is_no_address_is_taken_as_none(self):
+        # (the file's content becomes part of a folder's name on the Desktop)
+        self.server("tokyo"); os.makedirs(self.home + "/Desktop/elsewhere/Split")
+        for what in ("../elsewhere/x", "203.0.113.9/../../elsewhere", "tokyo.example.com", "203.0.113.9 x", "203.0.113.9\n../elsewhere", ""):
+            self.put(self.conf + "/tokyo.last-ip", what + "\n")
+            self.assertEqual(self.json_of("server", "list")["servers"][0]["last_ip"], None, what)
+        self.put(self.conf + "/tokyo.last-ip", "203.0.113.9\n")
+        self.assertEqual(self.json_of("server", "list")["servers"][0]["last_ip"], "203.0.113.9")
+
     def test_region_can_be_cleared_and_kept(self):
         self.server("tokyo", region="ap-northeast-1")
         self.run_cli("server", "edit", "tokyo", "--user", "ubuntu")
