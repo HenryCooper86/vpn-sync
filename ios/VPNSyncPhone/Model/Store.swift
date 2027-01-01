@@ -165,12 +165,19 @@ final class Store: ObservableObject {
 
     // MARK: import
 
+    /// The key as the phone's SSH takes it. One of another kind says what to do about it: a Mac can make one that fits.
+    private static func phoneKey(_ pem: String) throws -> Curve25519.Signing.PrivateKey {
+        do { return try OpenSSHKey.ed25519(fromPEM: pem) } catch let e as SSHKeyError where e.newKeyHelps {
+            throw StoreError.failed(e.localizedDescription + " " + String(localized: "To fix this, open VPN Sync on a Mac, go to Settings, then Other Devices, click Make a New Key… under the server and export it again."))
+        }
+    }
+
     /// Takes over an exported file's servers, all or none; returns how many were added or updated.
     @discardableResult
     func importBundle(_ payload: ServerBundle.Payload) throws -> Int {
         // the sample has its own made-up servers; a file would put real keys beside them
         guard !demo else { throw StoreError.failed(String(localized: "Not available with the made-up demo servers.")) }
-        for e in payload.servers { _ = try OpenSSHKey.ed25519(fromPEM: e.key) }     // refuse keys the phone can't use
+        for e in payload.servers { _ = try Self.phoneKey(e.key) }     // refuse keys the phone can't use
         let before = payload.servers.map { ($0.name, Keychain.key(for: $0.name)) }
         // only the providers' tokens this app knows, and no empty one
         let tokens = CloudProvider.withTokens.compactMap { p in payload.tokens?[p.rawValue].flatMap { $0.isEmpty ? nil : $0 }.map { (p, $0) } }
@@ -293,7 +300,7 @@ final class Store: ObservableObject {
     private func open(_ name: String) async throws -> SSHConnection {
         guard let s = server(name) else { throw StoreError.unknownServer(name) }
         guard let pem = Keychain.key(for: name) else { throw StoreError.noKey(name) }
-        let key = try OpenSSHKey.ed25519(fromPEM: pem)
+        let key = try Self.phoneKey(pem)
         var lastError: Error = SSHError.closed
         if let (j, ip) = ServerList.jump(for: name, in: servers) {
             jumping: for again in [false, true] {

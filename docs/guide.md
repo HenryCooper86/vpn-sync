@@ -1177,6 +1177,13 @@ there; each is asked for on its own, and goes only into the encrypted file. The 
 **Copy to Android Phone** puts it in the Downloads of a phone on the cable. That needs USB debugging on in the phone's
 developer options and Google's `adb` on the Mac (`brew install android-platform-tools`); or send the file any other way. More in [the iPhone and iPad notes](ios-app.md).
 
+The iPhone app can only use Ed25519 keys. A server that you added with another kind, such as the RSA key Lightsail
+gives by default, can't be ticked, and has **Make a New Key…** under it. That makes a new key, adds it to the server's
+`authorized_keys` beside the present one, checks that it logs in, and then uses it on this Mac. The present key still
+opens the server and is kept on the Mac as `~/.config/vpn-sync/keys/NAME.pem.old`. Devices you shared the server with
+earlier get the new key when you share it again. In a terminal: `vpn-sync server newkey <server>`. A key with a
+passphrase or a PuTTY `.ppk` key gets no such button; add the server with a key that ssh can use by itself.
+
 The apps' icon is VPN Sync's picture, `app/logo.png`. To give a copy you build yourself a picture of your own, put it
 at `app/logo.local.png` (kept out of git): the Mac app takes it by itself. For the iPhone, run `swift make-local-icon.swift`
 in `ios/` and add `VPNSYNC_APP_ICON = AppIconLocal` to `ios/Local.xcconfig`; for Android, run
@@ -1284,6 +1291,7 @@ vpn-sync sub <server> notice [set TEXT [--days N] | clear]    a message on every
 vpn-sync sub <server> contact [ADDRESS | clear]    where to ask you, on every device's page
 vpn-sync service <server> <openvpn|wireguard|reality|all> <start|stop|restart|status>
 vpn-sync server add | edit | install | list | remove | rename    add and edit take --instance for Lightsail
+vpn-sync server newkey <server>            a new Ed25519 key, which an iPhone can use; the one before still works
 vpn-sync server edit <server> --provider hetzner|digitalocean|vultr|none --provider-id <id>    where it is
 vpn-sync server uninstall <server> [--dry-run] [--with-addons]    take VPN Sync off a server; its VPNs stay
 vpn-sync server install <server> --reality also install VLESS + Reality

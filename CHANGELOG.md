@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A new key for a server whose key an iPhone can't use**, such as the RSA key Lightsail gives by default. The iPhone
+  app can only use Ed25519 keys, and no other key can be turned into one, so such a server couldn't be exported. In
+  **Settings → Other Devices**, the server now has **Make a New Key…**: VPN Sync adds a new key to the server beside
+  the present one, checks that it logs in, and uses it from then on. The present key keeps working, so nothing that has
+  it is shut out, and it is kept on the Mac beside the new one. Devices you shared the server with earlier get the new
+  key when you share it again. In a terminal it is `vpn-sync server newkey NAME`. The export also says what the key is
+  (RSA, ECDSA, PKCS#8, PuTTY or one with a passphrase) instead of only that it isn't in OpenSSH format.
 - **Choose what to connect with** on an Android phone or TV: **WireGuard**, as before and unless you choose another;
   **AmneziaWG**, which is WireGuard in disguise for networks that block it, with the standard or the stronger disguise;
   **Reality**, which looks like a visit to an ordinary website; **Hysteria2**, for poor connections; or

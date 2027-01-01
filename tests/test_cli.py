@@ -953,7 +953,7 @@ words=(vpn-sync "$@"); CURRENT=$#words; _vpn_sync'''
                                (("server", "list", ""), ["--json"]), (("version", ""), ["--json", "--latest"]), (("update", "tokyo", "status", ""), ["--json"]), (("online", ""), ["--json", "home", "tokyo"]), (("usage", "tokyo", ""), ["--json", "--raw", "home", "tokyo"]),
                                (("pause", "tokyo", ""), ["laptop", "phone", "tv"]), (("limit", "tokyo", "phone", ""), ["--action", "--clear", "--daily", "--monthly"]),
                                (("update", "tokyo", ""), ["apply", "check", "security", "status", "tools"]), (("update", "tokyo", "apply", ""), ["all", "pocketid", "sing-box", "xray"]),
-                               (("server", ""), ["add", "edit", "hostkey", "install", "list", "probe", "remove", "rename", "uninstall"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
+                               (("server", ""), ["add", "edit", "hostkey", "install", "list", "newkey", "probe", "remove", "rename", "uninstall"]), (("server", "newkey", ""), ["home", "tokyo"]), (("server", "remove", ""), ["home", "tokyo"]), (("server", "uninstall", ""), ["home", "tokyo"]),
                                (("server", "uninstall", "tokyo", ""), ["--dry-run", "--with-addons", "--yes"]),
                                (("server", "add", "x", "--key", ""), ["FILES"]), (("backup", "tokyo", ""), ["FILES"]), (("restore", ""), ["home", "tokyo"]),
                                (("ports", "set", "tokyo", ""), ["openvpn", "reality", "wireguard"]), (("ports", "set", "tokyo", "openvpn", ""), []), (("ports", "set", "tokyo", "openvpn", "443", ""), ["--yes", "tcp", "udp"]),
