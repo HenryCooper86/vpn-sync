@@ -317,6 +317,12 @@ Windows and Linux.
   <img src="docs/images/android-traffic.webp" alt="Traffic on Android" width="195">
 </p>
 
+<p align="center">
+  <img src="docs/images/android-connect.webp" alt="Connect with on Android: the six types to choose from" width="195">
+  <br>
+  <sub><b>Connect with</b>: the phone connects itself, no other app needed, with WireGuard, AmneziaWG, Reality, Hysteria2, Shadowsocks or OpenVPN</sub>
+</p>
+
 <table>
   <tr>
     <td width="50%"><img src="docs/images/desktop.webp" alt="The app on Windows and Linux"></td>

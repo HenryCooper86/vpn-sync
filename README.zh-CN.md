@@ -296,6 +296,12 @@ cd vpn-sync
   <img src="docs/images/zh/android-traffic.webp" alt="Android 上的流量" width="195">
 </p>
 
+<p align="center">
+  <img src="docs/images/zh/android-connect.webp" alt="Android 上的连接方式：六种可选" width="195">
+  <br>
+  <sub><b>连接方式</b>：手机自己连接，不需要其他应用，可以用 WireGuard、AmneziaWG、Reality、Hysteria2、Shadowsocks 或 OpenVPN</sub>
+</p>
+
 <table>
   <tr>
     <td width="50%"><img src="docs/images/zh/desktop.webp" alt="Windows 和 Linux 上的应用"></td>
