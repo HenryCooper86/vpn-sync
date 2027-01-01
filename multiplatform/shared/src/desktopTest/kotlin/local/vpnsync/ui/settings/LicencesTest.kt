@@ -17,7 +17,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,7 +25,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -100,7 +100,8 @@ class LicencesTest {
         onNodeWithText("Licences").performScrollTo().performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(firstLine, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("These are the open-source parts", substring = true).assertIsDisplayed()
-        onNode(hasScrollToNodeAction()).performScrollToNode(hasText(lastLine, substring = true))
+        // (straight to the last paragraph: going there screen by screen draws them all, which takes minutes on GitHub)
+        onNode(hasScrollToIndexAction()).performScrollToIndex(licenceParagraphs(source.readText()).size)        // (what it is comes before the first)
         onNodeWithText(lastLine, substring = true).assertIsDisplayed()
     }
 
@@ -137,16 +138,31 @@ class LicencesTest {
     private fun ComposeUiTest.press(k: Key) { onRoot().performKeyInput { pressKey(k) }; waitForIdle() }
     private fun ComposeUiTest.focus(tag: String) = waitUntil("$tag has the focus", timeoutMillis = 5_000) { runCatching { onNodeWithTag(tag).assertIsFocused() }.isSuccess }
 
-    /** Read with the arrows to the end and back, then Back leaves. */
+    /**
+     * Read with the arrows, then Back leaves. The arrows are pressed where it matters: away from the start, at the end and
+     * away from it, and at the start again. The long way between is the page's own scrolling at once. All the way with
+     * the arrows is 185 presses down and as many up, each drawn frame by frame: minutes for each test where there is
+     * no graphics chip, and more with every licence that is added.
+     */
     private fun ComposeUiTest.readAndLeave() {
+        fun shown(line: String) = runCatching { onNodeWithText(line, substring = true).assertIsDisplayed() }.isSuccess
+        fun until(key: Key, gone: String): Int { var n = 0; while (n < 20 && shown(gone)) { press(key); n++ }; return n }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(firstLine, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText(firstLine, substring = true).assertIsDisplayed()
         onNodeWithText(lastLine, substring = true).assertIsNotDisplayed()
         mainClock.advanceTimeBy(1_000); waitForIdle()
-        var n = 0
-        while (n < 300 && runCatching { onNodeWithText(lastLine, substring = true).assertIsDisplayed() }.isFailure) { press(Key.DirectionDown); n++ }
+        // down: a step at a time, and the start is out of sight
+        val down = until(Key.DirectionDown, gone = firstLine)
+        assertTrue(down in 1..19, "the first line went after $down presses")
+        // the end is the last line, the arrows stay there, and come away from it a step at a time
+        onNodeWithText(lastLine, substring = true).performScrollTo(); waitForIdle()
+        repeat(3) { press(Key.DirectionDown) }
         onNodeWithText(lastLine, substring = true).assertIsDisplayed()
-        repeat(n + 2) { press(Key.DirectionUp) }
+        val up = until(Key.DirectionUp, gone = lastLine)
+        assertTrue(up in 1..19, "the last line went after $up presses")
+        // and the start, where they stay as well
+        onNodeWithText(firstLine, substring = true).performScrollTo(); waitForIdle()
+        repeat(3) { press(Key.DirectionUp) }
         onNodeWithText(firstLine, substring = true).assertIsDisplayed()
         runOnIdle { back.backStarted(NavigationEvent()); back.backCompleted() }; waitForIdle()
     }
