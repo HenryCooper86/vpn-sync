@@ -465,10 +465,16 @@ object DemoData {
                 persist-key
                 persist-tun
                 remote-cert-tls server
-                cipher AES-256-GCM
-                # demo profile for $device: certificates and keys left out
+                auth SHA512
+                ignore-unknown-option block-outside-dns
+                verb 3
 
-                """.trimIndent()),
+                """.trimIndent() + listOf("ca" to "CERTIFICATE", "cert" to "CERTIFICATE", "key" to "PRIVATE KEY").joinToString("") { (tag, label) ->
+                    // (the shape of the server's, so that the app takes it; the bytes say only that they are the sample's)
+                    val text = Base64.getEncoder().encodeToString("VPN Sync sample, not a real one: $tag of $device on $server.".padEnd(240, '.').toByteArray(Charsets.UTF_8))
+                    "<$tag>\n-----BEGIN $label-----\n${text.chunked(64).joinToString("\n")}\n-----END $label-----\n</$tag>\n"
+                } + "<tls-crypt>\n-----BEGIN OpenVPN Static key V1-----\n" + (0 until 16).joinToString("") { "%02x".format(it).repeat(16) + "\n" } +
+                    "-----END OpenVPN Static key V1-----\n</tls-crypt>\n"),
         )
     }
 }

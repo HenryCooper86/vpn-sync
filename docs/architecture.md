@@ -24,16 +24,17 @@ your own servers. There are three kinds of machines:
   the VPNs and a small set of VPN Sync tools that count, limit and report.
 - **The devices that connect** (phones, laptops, TVs), which use ordinary VPN apps: WireGuard, OpenVPN Connect,
   AmneziaWG, Hiddify, Shadowrocket and others. They don't need VPN Sync at all. An Android phone that has VPN Sync
-  can also connect with it, with WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks: the app fetches its own
-  profiles over SSH and brings the tunnel up with a VPN service and library of its own
-  ([androidtunnel/](../androidtunnel/README.md)), as the TV app does. The library has three cores: WireGuard's code,
+  can also connect with it, with WireGuard, AmneziaWG, Reality, Hysteria2, Shadowsocks or OpenVPN: the app fetches its
+  own profiles over SSH and brings the tunnel up with a VPN service and libraries of its own, as the TV app does
+  ([two libraries in one service](#two-libraries-in-one-vpn-service-on-android)). The first library
+  ([androidtunnel/](../androidtunnel/README.md)) has three cores: WireGuard's code,
   AmneziaWG's, and the parts of Xray that Reality, Hysteria2 and Shadowsocks need (kind 3). For kind 3 the settings
   are JSON, which the library reads strictly and builds Xray's configuration from. The app makes that JSON from the
   server's link ([`link/ShareLink.kt` and `link/XrayConfig.kt`](../multiplatform/shared/src/jvmShared/kotlin/local/vpnsync/link/)).
   The golden files in `androidtunnel/testdata/xray/` hold links and the settings they become; the Kotlin tests, the Go
-  tests and the server tests all use them. It keeps a WireGuard profile as the secret `this.<server>`, another as `this/<type>/<server>`, and the
-  choice in the setting `this.types` ([more](multiplatform-app.md#connecting-this-phone)). TUIC and OpenVPN still
-  need their own apps. A Linux computer that has the app can too, with the kernel's WireGuard
+  tests and the server tests all use them. The app keeps a WireGuard profile as the secret `this.<server>`, another as `this/<type>/<server>`, and the
+  choice in the setting `this.types` ([more](multiplatform-app.md#connecting-this-phone)). TUIC still
+  needs its own app. A Linux computer that has the app can too, with the kernel's WireGuard
   ([below](#what-runs-as-root-on-a-linux-computer)), and a Windows computer, with WireGuard's driver
   ([below](#what-runs-as-system-on-a-windows-computer)). The Mac and iPhone apps don't yet: what would connect them
   (WireGuardKit in a Network Extension, `apple/`) is built only with `VPNSYNC_TUNNEL`, is in no download, and has
@@ -79,6 +80,7 @@ iPhone app and the Android/desktop app can all do the same things and agree on w
 | `apple/` | What would connect the Mac and the iPhone, compiled only with `VPNSYNC_TUNNEL` and never run: WireGuard's Apple library (`WireGuardKit/`), the tunnel extension (`Tunnel/`, `Mac/`, `Phone/`), what the app tells the system (`Engine/`) and what app and extension share (`Link/`) | Swift, C, Go |
 | `multiplatform/` | The Android, Windows and Linux app and the Android TV app, one codebase (`shared/`, `androidApp/`, `desktopApp/`, `tvApp/`), with its own SSH client (sshj) | Kotlin, Compose Multiplatform |
 | `androidtunnel/` | The library that connects the Android phone's and TV's apps, with WireGuard's code, AmneziaWG's and parts of Xray | Go, C |
+| `androidopenvpn/` | The second library of those apps: OpenVPN's client core (openvpn3) with OpenSSL, and the way in from Java | C++, bash |
 | `wintunnel/` | The Windows service that connects the Windows app's computer, on WireGuard's own tunnel code and signed driver | Go |
 | `homegate/` | The program that lets this Mac be the one at home for Reach Home | Go |
 | `server/` | Everything that goes onto a server: `install.sh`, the tools in `bin/`, their libraries in `lib/`, add-ons in `addons/`, systemd units in `systemd/` | bash, Python |
@@ -106,6 +108,77 @@ own `~/.config/vpn-sync/known_hosts` with `StrictHostKeyChecking=yes`, and one s
 minutes (`ControlMaster`). To find a server it tries, in order, its private IP through another server when it is set
 up behind one (`JUMP`, an SSH `-W` hop), the last IP it saw, the configured address, the cloud provider's idea
 of the address, and the VPN tunnel addresses; at each address the usual SSH port first, then the second one.
+
+### Two libraries in one VPN service on Android
+
+The Android phone's and TV's apps have one `VpnService`, `TunnelService`, and two native libraries behind it: the Go one
+([androidtunnel/](../androidtunnel/README.md)) for every type but OpenVPN, and the C++ one
+([androidopenvpn/](../androidopenvpn/README.md)) for OpenVPN. The C++ one brings no runtime of its own, so both can be
+in one process. `AndroidTunnel.kt` holds at most one tunnel and puts up and takes down under one lock, so neither
+library gets a tunnel while there is one in the other. A tun is up before anything connects. For the Go library's types
+it is the final one. For OpenVPN the server says what it should be like, so first there is a holding tun that takes all
+of IPv4 and that nobody reads (`TunSpec.meanwhile`; it has nothing of IPv6, which Android therefore refuses; a server with IPv6 gives its own later). The real
+one is made while the holding one is still there. When the server gives another address later, as over its TCP port,
+Android puts the new tun in the place of the old one, and for a few milliseconds packets can go outside: 1 to 8 of
+one a millisecond when tried, which only Android's own block prevents. The app keeps a second number (`dup`) of every
+tun that it hands to openvpn3. So when a connection that was up ends for good and openvpn3 closes its own, the tun stays, nobody
+reads from it and nothing gets out, until Disconnect or until another tunnel is in its place. `LinkStats.over` says that to the model, which shows
+**No Answer** with the reason. A first connection that fails for good is just over. What ends the held state: a connection that
+succeeds; another type's tunnel, once it's up; Disconnect; Get Its Profile Again or new keys, after a warning; Stop Using, or removing the server or this device from it; a trusted
+Wi-Fi, when that setting is on and Android's Always-on VPN isn't (`Away.kt`); and another VPN app. A profile that was fetched again, and whatever connects after the
+state has ended, is a first connection.
+
+The setting `this.reached` (`tv.reached`) says that a connection was up. When Android ends the app and starts it again, or
+the device restarts and is to connect then, the empty tun goes up first with OpenVPN (`LinkEngine.shutAgain`): before the profile is
+read and before the server's name is looked up. A profile that can't be read leaves it held, with that as the reason. The other types come back
+without it: a server given by its address lets nothing out from the moment its tunnel is up, which is at once, and one given by a name is
+outside until the name is found, as it's looked up in the usual way first. When another type was chosen in the held state, its server's name wasn't
+found and the app is then ended, it doesn't come back held. With OpenVPN one thing comes before it: on a
+device whose clock is behind the last time the server answered, the clock is waited for, up to 2 minutes and with everything outside, since Android's
+network time doesn't come in while a tun leads nowhere (tried on the emulator). Whatever leaves the app Off clears the setting.
+
+Nothing the app does from there opens it (`LinkEngine.shut`, `OneTunnel.shut`), whichever server, type or choice of apps comes next. The
+library is stopped and the tun stays. That goes as far as the next tunnel. OpenVPN's is held until it's connected. The Go library's types have no held
+state: once the tunnel of one is up, answered or not, it's that type's connection. It lets nothing out while it's up, but what is chosen after it is an
+ordinary change, as between any two types: the name is asked for through the tunnel, which is taken down when it isn't found, so things can get out for a few
+seconds, and Get Its Profile Again doesn't warn first.
+
+The server's
+name can't be asked for through a tun that leads nowhere, so it's asked for on the networks under the VPN
+(`Network.getAllByName`). Android lets the app that is the VPN do that for itself, and no other app's packets get out with it. When that finds
+nothing within 5 seconds on each network, the addresses that the name led to last are used, for as long as the app runs (`Names` in `TunSpec.kt`); without
+any, and with a name server that says nothing, the app says that the name wasn't found after about 50 seconds, several tries together. From the held state a name may lead where it may
+lead otherwise with that type: on a TV a WireGuard or AmneziaWG server may be on the home network, one of the other types may not.
+
+While it's held and tried again, the app looks once a second, and before each try, at whether its tun is still the VPN (`LinkModel.up`). Asking
+Android for the VPN takes it from any other app, so once another VPN app has it, it isn't asked: the state is over, the app says that another
+app took over, and nothing is tried until Connect or, with Connect away from Wi-Fi you trust on, until the next network that isn't trusted, if no
+other VPN is up then. The same look says whether Always-on VPN is on, so that a trusted Wi-Fi doesn't end
+the state and the notification doesn't offer Disconnect then.
+
+A lookup can't be stopped, so it has a thread of its own that is left to itself. Disconnect, or anything else that is asked for meanwhile, calls the
+connection off (`LinkEngine.callOff`): the tun goes at once (0.05 to 0.4 seconds after the press when tried), and an answer that comes later starts nothing. openvpn3
+then begins with the tun that is there, if it takes all the apps that are to use the VPN, so Android changes over
+once, to the server's own tun. Every failure on the way leaves the tun where it is. What got out in the trial on the
+emulator, with a packet each millisecond:
+
+| | Packets |
+|---|---|
+| Held, and Connect that fails: another certificate, no such name, name server gone | 0 |
+| Connect that works, to OpenVPN or WireGuard | 3 to 10, as Android changes over |
+| The same with fewer apps in the VPN than before | 89; 0 when it fails |
+| With more apps in the VPN than before | 80, also when it fails: they are taken in at once |
+| The app's process killed, until Android has started it again | 1,658; between half a second and two seconds |
+| From then on with OpenVPN, held, with a name that isn't found | 0 |
+| Get Its Profile Again, which says so first, with a server that answers in half a second | 1,028 |
+
+With other apps Android can't change its VPN over in one step, so it takes about a tenth of a second there. Only its own block closes these gaps.
+
+When openvpn3 can't be stopped because a call to Android is stuck,
+nothing of any type is put up until it has let go, since the tun of that call would take its place (`OneTunnel.kt`). openvpn3 never gives up by itself, so
+the app keeps the time (`OpenVpnLink.kt`): 15 seconds for the first answer, 27 or 39 when the profile has two or three
+addresses, and as long again when a connection that was up is being made anew. Then it says **No Answer**, and the
+library goes on trying until Disconnect.
 
 ### What runs as root on a Linux computer
 
@@ -421,7 +494,7 @@ and `real` run again on their own:
 | `linux` | Ubuntu | The command (`tests/test_cli.py`, with stand-ins for ssh, the cloud and the Keychain) and the Linux install |
 | `mac` | macOS | The command again, the shared Swift, the iPhone app's logic, the Mac app built for Apple silicon and Intel, the iPhone app built for the simulator, a build with the oldest supported Xcode, the Go helper for Reach Home, and the release signing script |
 | `mac-controls (1)`–`(4)` | macOS | The Mac app's own buttons, pressed one by one on made-up servers (`tests/app-buttons.txt`): each must run exactly the command its line names, and the menus must have the same |
-| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app; the Go tests of the Android apps' VPN (`androidtunnel/`) and its library; no APK has a native library that isn't on the list, or another VPN service than the app's |
+| `multiplatform` | Ubuntu | The Kotlin tests, the Android app, the TV app and the desktop app; the Go tests of the Android apps' VPN (`androidtunnel/`) and its library; the OpenVPN library (`androidopenvpn/`) and its checks; no APK has a native library that isn't on the list, or another VPN service than the app's |
 | `desktop` | Ubuntu, Windows | The desktop app packaged, installed and started (`.msi`, `.deb`, `.rpm`, `.tar.gz`); the `.msi` carries the part that connects, byte for byte as built |
 | `wintunnel` | Windows | What connects the Windows app's computer, for pull requests that change it and with its box ticked: built, installed for a standard account, connected to a server on the same machine, the block, a second account, removed, the app deleted; each defence is taken out of a copy, and a test has to fail; then the app's side drives the same program |
 | `real` | Ubuntu | Weekly or on request: real installs on Debian, Ubuntu, AlmaLinux, Rocky, Fedora and CentOS Stream, real Reality, AmneziaWG, AdGuard and certificates |

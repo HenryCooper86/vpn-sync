@@ -226,7 +226,7 @@ sealed class ShareLink {
         private val IPV4 = Regex("""((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])""")
         private val IPV6_CHARACTERS = Regex("[0-9A-Fa-f:.]{2,45}")
         /** The server's HOST_RE (lib/common.sh): a dot, and a last part that starts with a letter. */
-        private val NAME = Regex("""(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])""")
+        internal val NAME = Regex("""(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])""")
         /** What vpn-reality takes for the site it looks like, except one that begins with "." or "-": the core refuses that. */
         private val SNI = Regex("""[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}""")
         private val PORT = Regex("[1-9][0-9]{0,4}")

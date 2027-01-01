@@ -287,6 +287,22 @@ class ThisDeviceTest : StoreTest() {
         check("nothing", listOf(engine.log, log, engine.blocked()), listOf(emptyList<String>(), emptyList<String>(), true))
     }
 
+    /** Android's OpenVPN after it was over: fetching goes outside, which is said before; what comes then is a connection like any other. */
+    @Test fun fromWhereNothingGetsOutItIsSaidThatTheVpnGoesOff() = storeTest {
+        // (the only profile here is WireGuard's, which stands for OpenVPN's)
+        val (s, t) = connected(); engine.keepsShut = true; engine.holds = LinkType.WireGuard; advanceTimeBy(1_100)
+        check("connected: nothing to say", t.blockLifts(s, "Tokyo"), null)
+        val over = LinkFailed(LinkFailed.Why.Profile, sentence = "Not any more."); engine.over = over; advanceTimeBy(1_100)
+        check("said before", listOf(t.blockLifts(s, "Tokyo")?.startsWith("VPN Sync turns the VPN off to fetch the new profile."), t.blockLifts(s, "Tokyo", listOf("pixel")) != null, t.blockLifts(s, "Tokyo", listOf("tv")), t.blockLifts(s, "Paris")), listOf(true, true, null, null))
+        // not to be had: back to where nothing gets out, though the old profile fails again
+        fails = { if ("--device" in it) SSHError.Timeout else null }; engine.log.clear()
+        check("not", t.getAgain(s, "Tokyo"), false); check("shut again before anything else", engine.log.take(3), listOf("down $TOKYO", "shut", "up $TOKYO")); check("as one that was up", engine.options!!.hold, true)
+        engine.over = over; advanceTimeBy(1_100); check("held", t.link to t.detail, LinkState.NoAnswer to "Not any more.")
+        // got: a first connection again, which holds from when it was up
+        fails = { null }; engine.answers = false; check("got", t.getAgain(s, "Tokyo"), true); check("a new one", listOf(engine.options!!.hold, platform.prefs.string("this.reached"), t.detail), listOf(false, null, null))
+        engine.answers = true; advanceTimeBy(1_100); check("connected", t.link to platform.prefs.string("this.reached"), LinkState.Connected to "true")
+    }
+
     @Test fun removingThisDeviceOrItsServerKeepsTheBlock() = storeTest {
         val (s, t) = blocked()
         check("said before", (t.blockStays(s, "Tokyo", listOf("pixel")) != null) to t.blockStays(s, "Tokyo", listOf("tv")), true to null)
@@ -602,7 +618,7 @@ class ThisDeviceTest : StoreTest() {
 
     /** [engine] as Android's, with every type it has a core for. */
     private class Every(private val inner: FakeEngine) : LinkEngine by inner {
-        override val types = LinkType.entries.toSet() - LinkType.OpenVPN
+        override val types = LinkType.entries.toSet()
         override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text, options)
     }
 
@@ -670,5 +686,39 @@ class ThisDeviceTest : StoreTest() {
         // the server has nothing more: asking again fetches, and changes nothing
         val all = t.has(tokyoEntry)
         t.lookForTypes(s, "Tokyo", again = true); check("as it was", t.has(tokyoEntry) to fetched, all to 3)
+    }
+
+    @Test fun openVpnIsATypeLikeTheOthers() = storeTest {
+        val now = { start.toEpochMilli() + testScheduler.currentTime }
+        engine = FakeEngine(now)
+        servers()
+        val t = ThisDevice(platform.prefs, platform.secrets, Every(engine), backgroundScope, now)
+        val s = store(); s.thisDevice = t
+        s.importExported(listOf(exported("Tokyo", TOKYO), exported("Paris", PARIS)))
+        val real = connector.respondOn
+        fun gives(vararg files: Pair<String, String>) { connector.respondOn = { c, x -> if ("--device" in x) ok(tars(files.toList())) else real(c, x) } }
+        val open = ovpnProfile("remote $TOKYO 1194\n")
+        val wireGuard = "WireGuard/pixel.conf" to tokyo.profile("pixel")
+
+        // the server got it later: Look for Other Types finds it, and nothing changes for what is up
+        gives(wireGuard); t.setUp(s, "Tokyo", "pixel"); t.connect(); advanceTimeBy(3_000); engine.log.clear()
+        gives(wireGuard, "OpenVPN/pixel.ovpn" to open); t.lookForTypes(s, "Tokyo", again = true)
+        check("found", listOf(t.has(tokyoEntry), t.use(tokyoEntry), engine.log), listOf(setOf(LinkType.WireGuard, LinkType.OpenVPN), LinkType.WireGuard, mutableListOf<String>()))
+        check("kept as it came", platform.secrets.get("this/openvpn/Tokyo"), open)
+        t.useType(tokyoEntry, LinkType.OpenVPN); advanceTimeBy(3_000)
+        check("connected with it", listOf(t.link, engine.up, t.endpoint), listOf(LinkState.Connected, open, "$TOKYO:1194"))
+
+        // gone from the server: it stays the one that is chosen, and nothing else is used unasked
+        gives(wireGuard); t.getAgain(s, "Tokyo"); advanceTimeBy(3_000)
+        check("gone", listOf(t.note, t.use(tokyoEntry), engine.up, platform.secrets.get("this/openvpn/Tokyo")), listOf(LinkNote.TypeGone, LinkType.OpenVPN, null, null))
+
+        // one that the app doesn't take is left out beside another, and alone it's said
+        gives("WireGuard/pixel.conf" to paris.profile("pixel"), "OpenVPN/pixel.ovpn" to open + "script-security 2\n")
+        t.setUp(s, "Paris", "pixel"); check("left out", t.has(LinkEntry("Paris", "pixel")), setOf(LinkType.WireGuard))
+        t.forget("Paris")
+        gives("OpenVPN/pixel.ovpn" to open + "script-security 2\n")
+        check("said", assertFailsWith<StoreError.Failed> { t.setUp(s, "Paris", "pixel") }.message, "pixel's profile on Paris can't be used here.")
+        gives("OpenVPN/pixel.ovpn" to open); t.setUp(s, "Paris", "pixel")
+        check("OpenVPN alone", t.has(LinkEntry("Paris", "pixel")) to t.use(LinkEntry("Paris", "pixel")), setOf(LinkType.OpenVPN) to LinkType.OpenVPN)
     }
 }

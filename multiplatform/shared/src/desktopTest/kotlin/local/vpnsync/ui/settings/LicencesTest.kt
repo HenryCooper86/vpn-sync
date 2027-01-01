@@ -14,11 +14,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -59,7 +61,7 @@ import local.vpnsync.ui.SheetHost
 import local.vpnsync.ui.Sheets
 import local.vpnsync.ui.tv.TvApp
 
-/** Settings → Licences: the text of androidtunnel/LICENSES.txt, on Android only. */
+/** Settings → Licences: the text of the two VPN libraries' LICENSES.txt, on Android only. */
 @OptIn(ExperimentalTestApi::class)
 class LicencesTest {
     init { runBlocking { Strings.load() }; Strings.language = Strings.Language.English }
@@ -68,28 +70,32 @@ class LicencesTest {
     @AfterTest fun reset() { stores.forEach { it.end() }; scope.cancel(); Strings.language = Strings.Language.System }
 
     private val repo = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "shared/Localizable.xcstrings").exists() }
-    private val source = File(repo, "androidtunnel/LICENSES.txt")
-    private val firstLine = source.readLines().first()
-    private val lastLine = source.readLines().last { it.isNotBlank() }.trim()
+    private val sources = listOf("androidtunnel", "androidopenvpn").map { File(repo, "$it/LICENSES.txt").readText() }
+    private val source = sources.joinToString("\n")
+    private val firstLine = source.lines().first()
+    private val parts = licenceParagraphs(source)
+    /** The last paragraph. (Several licences end with the same one: it's the last of those.) */
+    private fun ComposeUiTest.last() = onAllNodes(hasText(parts.last())).onLast()
 
     private fun store(os: String, tv: Boolean = false) = Store(
         demo = false, platform = MemoryPlatform(os = os).apply { this.tv = tv; prefs.setBool("lockEnabled", false) },
         connector = FakeConnector(), io = Dispatchers.Unconfined, main = Dispatchers.Unconfined,
     ).also { stores += it }
 
-    /** The app carries the file as it is now, not an older copy. */
+    /** The app carries both files as they are now, not an older copy. */
     @Test fun theTextInTheAppIsTheRepositorys() {
         val inApp = runBlocking { licencesText() }
         assertTrue(inApp.isNotBlank())
-        assertEquals(source.readText(), inApp)
+        assertEquals(source, inApp)
+        for (part in listOf("github.com/xtls/xray-core", "OpenVPN 3 Core", "OpenSSL", "Mozilla Public License")) assertTrue(part in inApp, part)
     }
 
     /** Lines wrapped by hand are joined for the screen: no word goes or moves, and the list of parts stays a list. */
     @Test fun joiningLinesKeepsEveryWord() {
         fun words(s: String) = s.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val shown = licenceParagraphs(source.readText())
-        assertEquals(words(source.readText()), words(shown.joinToString("\n\n")))
-        val parts = source.readLines().filter { Regex("^  \\S.* \\(.+\\)$").matches(it) }
+        val shown = licenceParagraphs(source)
+        assertEquals(words(source), words(shown.joinToString("\n\n")))
+        val parts = source.lines().filter { Regex("^  \\S.* \\(.+\\)$").matches(it) }
         assertTrue(parts.size > 3)
         for (part in parts) assertTrue(shown.any { part in it.lines() }, part)
     }
@@ -101,8 +107,8 @@ class LicencesTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(firstLine, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("These are the open-source parts", substring = true).assertIsDisplayed()
         // (straight to the last paragraph: going there screen by screen draws them all, which takes minutes on GitHub)
-        onNode(hasScrollToIndexAction()).performScrollToIndex(licenceParagraphs(source.readText()).size)        // (what it is comes before the first)
-        onNodeWithText(lastLine, substring = true).assertIsDisplayed()
+        onNode(hasScrollToIndexAction()).performScrollToIndex(parts.size)          // (what it is comes before the first)
+        last().assertIsDisplayed()
     }
 
     @Test fun theDesktopHasNoSuchRow() {
@@ -141,29 +147,33 @@ class LicencesTest {
     /**
      * Read with the arrows, then Back leaves. The arrows are pressed where it matters: away from the start, at the end and
      * away from it, and at the start again. The long way between is the page's own scrolling at once. All the way with
-     * the arrows is 185 presses down and as many up, each drawn frame by frame: minutes for each test where there is
-     * no graphics chip, and more with every licence that is added.
+     * the arrows is some hundreds of presses down and as many up, each drawn frame by frame: minutes for each test
+     * where there is no graphics chip, and more with every licence that is added.
      */
     private fun ComposeUiTest.readAndLeave() {
-        fun shown(line: String) = runCatching { onNodeWithText(line, substring = true).assertIsDisplayed() }.isSuccess
-        fun until(key: Key, gone: String): Int { var n = 0; while (n < 20 && shown(gone)) { press(key); n++ }; return n }
+        fun first() = onNodeWithText(firstLine, substring = true)
+        fun until(key: Key, gone: () -> SemanticsNodeInteraction): Int {
+            var n = 0
+            while (n < 20 && runCatching { gone().assertIsDisplayed() }.isSuccess) { press(key); n++ }
+            return n
+        }
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(firstLine, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithText(firstLine, substring = true).assertIsDisplayed()
-        onNodeWithText(lastLine, substring = true).assertIsNotDisplayed()
+        first().assertIsDisplayed()
+        last().assertIsNotDisplayed()
         mainClock.advanceTimeBy(1_000); waitForIdle()
         // down: a step at a time, and the start is out of sight
-        val down = until(Key.DirectionDown, gone = firstLine)
+        val down = until(Key.DirectionDown) { first() }
         assertTrue(down in 1..19, "the first line went after $down presses")
-        // the end is the last line, the arrows stay there, and come away from it a step at a time
-        onNodeWithText(lastLine, substring = true).performScrollTo(); waitForIdle()
+        // the end is the last paragraph, the arrows stay there, and come away from it a step at a time
+        last().performScrollTo(); waitForIdle()
         repeat(3) { press(Key.DirectionDown) }
-        onNodeWithText(lastLine, substring = true).assertIsDisplayed()
-        val up = until(Key.DirectionUp, gone = lastLine)
-        assertTrue(up in 1..19, "the last line went after $up presses")
+        last().assertIsDisplayed()
+        val up = until(Key.DirectionUp) { last() }
+        assertTrue(up in 1..19, "the last paragraph went after $up presses")
         // and the start, where they stay as well
-        onNodeWithText(firstLine, substring = true).performScrollTo(); waitForIdle()
+        first().performScrollTo(); waitForIdle()
         repeat(3) { press(Key.DirectionUp) }
-        onNodeWithText(firstLine, substring = true).assertIsDisplayed()
+        first().assertIsDisplayed()
         runOnIdle { back.backStarted(NavigationEvent()); back.backCompleted() }; waitForIdle()
     }
 

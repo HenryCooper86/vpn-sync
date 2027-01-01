@@ -17,7 +17,7 @@ VPN Sync 没有自己的服务：没有账号，没有云，没有遥测。一�
 
 - **你的 Mac、iPhone、Android 手机或 PC**，VPN Sync 在这里运行，通过 SSH 管理服务器。把服务器发送给 Android TV 之后，电视也能管理它们。
 - **你的服务器**（任何能用 SSH 登录的 Linux 机器：Lightsail、Hetzner、DigitalOcean、Vultr、腾讯云、阿里云、华为云，或家里的一台机器）。它们运行各种 VPN，以及一小组负责统计、限制和报告的 VPN Sync 工具。
-- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接，用 WireGuard、AmneziaWG、Reality、Hysteria2 或 Shadowsocks：应用通过 SSH 获取自己的配置，并像电视应用一样用自己的 VPN 服务和库建立隧道（[androidtunnel/](../androidtunnel/README.md)）。这个库有三个内核：WireGuard 的代码、AmneziaWG 的代码，以及 Reality、Hysteria2 和 Shadowsocks 所需的那部分 Xray（kind 3）。kind 3 的设置是 JSON，库会严格读取它，再据此构造 Xray 的配置。应用根据服务器的链接生成这份 JSON（[`link/ShareLink.kt` 和 `link/XrayConfig.kt`](../multiplatform/shared/src/jvmShared/kotlin/local/vpnsync/link/)）。`androidtunnel/testdata/xray/` 里的标准样例文件保存着链接及其转换出的设置，Kotlin 测试、Go 测试和服务器测试都用它们。WireGuard 配置保存为机密项 `this.<server>`，其他方式的保存为 `this/<type>/<server>`，所选方式记在设置 `this.types` 里（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。TUIC 和 OpenVPN 仍需要各自的应用。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）；Windows 电脑也可以，用的是 WireGuard 的驱动（[见下](#windows-电脑上以-system-运行的部分)）。Mac 和 iPhone 应用现在还不行：让它们连接的部分（`apple/`，放在 Network Extension 里的 WireGuardKit）只在定义了 `VPNSYNC_TUNNEL` 时才编译，任何下载版本里都没有，只编译过、从来没有运行过，因为给它签名需要付费的 Apple 账号（[到时候的步骤](apple-release.zh-CN.md#有了账号的那一天这台-mac-和-iphone-上的-vpn)）。
+- **连接的设备**（手机、笔记本、电视），使用普通的 VPN 应用：WireGuard、OpenVPN Connect、AmneziaWG、Hiddify、Shadowrocket 等。它们完全不需要 VPN Sync。装了 VPN Sync 的 Android 手机也可以直接用它连接，用 WireGuard、AmneziaWG、Reality、Hysteria2、Shadowsocks 或 OpenVPN：应用通过 SSH 获取自己的配置，并像电视应用一样用自己的 VPN 服务和库建立隧道（[两个库共用一个服务](#android-上一个-vpn-服务里的两个库)）。第一个库（[androidtunnel/](../androidtunnel/README.md)）有三个内核：WireGuard 的代码、AmneziaWG 的代码，以及 Reality、Hysteria2 和 Shadowsocks 所需的那部分 Xray（kind 3）。kind 3 的设置是 JSON，库会严格读取它，再据此构造 Xray 的配置。应用根据服务器的链接生成这份 JSON（[`link/ShareLink.kt` 和 `link/XrayConfig.kt`](../multiplatform/shared/src/jvmShared/kotlin/local/vpnsync/link/)）。`androidtunnel/testdata/xray/` 里的标准样例文件保存着链接及其转换出的设置，Kotlin 测试、Go 测试和服务器测试都用它们。WireGuard 配置保存为机密项 `this.<server>`，其他方式的保存为 `this/<type>/<server>`，所选方式记在设置 `this.types` 里（[详情（英文）](multiplatform-app.md#connecting-this-phone)）。TUIC 仍需要它自己的应用。装了应用的 Linux 电脑也可以，用的是内核自带的 WireGuard（[见下](#linux-电脑上以-root-运行的部分)）；Windows 电脑也可以，用的是 WireGuard 的驱动（[见下](#windows-电脑上以-system-运行的部分)）。Mac 和 iPhone 应用现在还不行：让它们连接的部分（`apple/`，放在 Network Extension 里的 WireGuardKit）只在定义了 `VPNSYNC_TUNNEL` 时才编译，任何下载版本里都没有，只编译过、从来没有运行过，因为给它签名需要付费的 Apple 账号（[到时候的步骤](apple-release.zh-CN.md#有了账号的那一天这台-mac-和-iphone-上的-vpn)）。
 
 ```mermaid
 flowchart LR
@@ -56,6 +56,7 @@ flowchart LR
 | `apple/` | 让 Mac 和 iPhone 自己连接的部分，只在定义了 `VPNSYNC_TUNNEL` 时编译，从来没有运行过：WireGuard 的 Apple 库（`WireGuardKit/`）、隧道扩展（`Tunnel/`、`Mac/`、`Phone/`）、应用向系统下达指令的部分（`Engine/`）和应用与扩展共用的部分（`Link/`） | Swift, C, Go |
 | `multiplatform/` | Android、Windows 和 Linux 应用以及 Android TV 应用，同一套代码（`shared/`、`androidApp/`、`desktopApp/`、`tvApp/`），自带 SSH 客户端（sshj） | Kotlin, Compose Multiplatform |
 | `androidtunnel/` | 让 Android 手机和电视应用连接 VPN 的库，包含 WireGuard 和 AmneziaWG 的代码以及 Xray 的部分代码 | Go, C |
+| `androidopenvpn/` | 这两个应用的第二个库：OpenVPN 的客户端内核（openvpn3）和 OpenSSL，以及从 Java 调用它的入口 | C++, bash |
 | `wintunnel/` | 让 Windows 应用所在电脑连接 VPN 的 Windows 服务，基于 WireGuard 自己的隧道代码和签名驱动 | Go |
 | `homegate/` | 让这台 Mac 充当“访问家里”中家里那一端的程序 | Go |
 | `server/` | 所有要放到服务器上的东西：`install.sh`、`bin/` 里的工具、`lib/` 里的库、`addons/` 里的附加组件、`systemd/` 里的 systemd 单元 | bash, Python |
@@ -74,6 +75,34 @@ flowchart LR
 **手机和桌面应用自己使用 SSH。** iPhone 应用（swift-nio-ssh）和 Android/Windows/Linux 应用（sshj）登录服务器，以 `sudo -n /usr/local/sbin/<tool>` 直接运行工具（以 root 登录时不加 sudo）。服务器设置好之后不再需要 Mac；Mac 通过一个加密文件把它的服务器交给 iPhone（`vpn-sync iphone`）。
 
 **命令**用 OpenSSH 登录：只用密钥（`BatchMode`、`IdentitiesOnly`），服务器的主机密钥固定在它自己的 `~/.config/vpn-sync/known_hosts` 里，并设置 `StrictHostKeyChecking=yes`，每台服务器共用一个连接，保持两分钟（`ControlMaster`）。找服务器时，它依次尝试：服务器设在另一台后面时，经由那台连接它的内网 IP（`JUMP`，一个 SSH `-W` 跳转）；上次看到的 IP；配置的地址；云服务商给出的地址；VPN 隧道地址。每个地址都先试常用的 SSH 端口，再试第二个。
+
+### Android 上一个 VPN 服务里的两个库
+
+Android 手机和电视应用只有一个 `VpnService`，即 `TunnelService`，背后有两个原生库：Go 写的那个（[androidtunnel/](../androidtunnel/README.md)）负责 OpenVPN 以外的所有方式，C++ 写的那个（[androidopenvpn/](../androidopenvpn/README.md)）负责 OpenVPN。C++ 库不带自己的运行时，所以两个库可以在同一个进程里。`AndroidTunnel.kt` 同一时间最多保有一条隧道，建立和拆除都在同一把锁下进行，所以一个库里还有隧道时，另一个库不会拿到新的。任何连接开始之前，tun 就已经建好。Go 库的几种方式用的就是最终的 tun。OpenVPN 的 tun 应该是什么样要由服务器说了算，所以先建一个占位的 tun：它接走全部 IPv4，但没有人读它（`TunSpec.meanwhile`；它完全不含 IPv6，所以 Android 会直接拒绝 IPv6；带 IPv6 的服务器随后会给出自己的）。真正的 tun 在占位的还在时建好。之后服务器给出另一个地址时（例如改走 TCP 端口），Android 会用新的 tun 替换旧的，在几毫秒里可能有数据包漏到外面：每毫秒发一个包的测试中漏出 1 到 8 个，只有 Android 自带的阻止功能能挡住。应用对交给 openvpn3 的每个 tun 都另留一个编号（`dup`）。所以已经连上的连接彻底结束、openvpn3 关闭自己的编号时，tun 仍然在，没有人读它，也没有流量漏出去，直到断开，或有另一条隧道接替它。`LinkStats.over` 把这一点告诉模型，模型显示**没有应答**和原因。第一次连接就彻底失败时，连接直接结束。能结束这种保持状态的有：连接成功；另一种方式的隧道已经建好；断开；**重新获取配置**或更换密钥（会先提醒）；停止使用，或移除服务器，或从服务器上移除这台设备；打开了相应设置、又没有打开 Android 的始终开启的 VPN 时，连上受信任的 Wi-Fi（`Away.kt`）；以及另一个 VPN 应用。重新获取的配置，以及这种状态结束之后的任何连接，都算第一次连接。
+
+设置 `this.reached`（`tv.reached`）表示连接曾经连上。Android 结束应用并重新启动它时，或设备重启后应当连接时，OpenVPN 会先建空的 tun（`LinkEngine.shutAgain`），然后才读取配置、查服务器的域名。配置无法读取时，仍保持这种状态，并以此为原因。其他方式没有这一步：服务器写的是地址时，隧道一建好就没有流量能出去，而隧道马上就会建好；写的是域名时，先照常查域名，查到之前所有流量都不经过 VPN。如果在这种状态下换了另一种方式，找不到它的服务器的域名，随后应用被结束，那么应用回来后不再处于这种状态。对 OpenVPN 来说，只有一件事在空的 tun 之前：设备的时钟早于服务器上次应答的时间时，先等时钟校准，最多 2 分钟，这期间所有流量都不经过 VPN，因为 tun 不通向任何地方时，Android 的网络时间也进不来（在模拟器上试过）。凡是让应用处于关闭状态的操作，都会清除这个设置。
+
+从这种状态出发，无论接下来是哪台服务器、哪种方式、选了哪些应用，应用自己做的任何事都不会放开它（`LinkEngine.shut`、`OneTunnel.shut`）。库停下，tun 留着。这一直管到下一条隧道为止。OpenVPN 的隧道在连上之前都保持这种状态。Go 库的几种方式没有这种状态：其中一种的隧道一建好，不管有没有应答，就是那种方式的连接。隧道还在时没有流量漏出去，但在那之后的选择就是普通的切换，和任意两种方式之间一样：域名通过这条隧道去查，查不到就拆除隧道，所以可能有几秒钟流量漏出去，**重新获取配置**也不会先提醒。
+
+服务器的域名没法通过一个不通向任何地方的 tun 去查，所以改在 VPN 下面的网络上查（`Network.getAllByName`）。Android 允许作为 VPN 的应用自己这样做，其他应用的数据包不会因此出去。每个网络上 5 秒内查不到时，用这个域名上次解析到的地址，在应用运行期间有效（`TunSpec.kt` 里的 `Names`）；没有这样的地址、域名服务器又一直不回应时，应用连试几次，约 50 秒后显示找不到域名。在这种状态下，域名可以指向哪里，与该方式平时的规定相同：在电视上，WireGuard 或 AmneziaWG 的服务器可以在家庭网络里，其他方式的不可以。
+
+处于这种状态并反复尝试时，应用每秒一次、并在每次尝试之前，查看自己的 tun 是否仍是当前的 VPN（`LinkModel.up`）。向 Android 请求 VPN 会把它从别的应用手里夺过来，所以一旦另一个 VPN 应用接管，就不再请求：这种状态随之结束，应用会说明另一个应用已接管，在你点按连接之前不再尝试；打开了**离开受信任的 Wi-Fi 时自动连接**时，到了下一个未受信任的网络，如果那时没有其他 VPN 在连接，也会连接。这一查看也会得知始终开启的 VPN 是否打开，因此那时受信任的 Wi-Fi 不会结束这种状态，通知也不提供断开。
+
+查询无法中止，所以它有自己的线程，不再需要时就由它去。断开，或期间要求的任何别的操作，都会取消这次连接（`LinkEngine.callOff`）：tun 立即拆除（测试中为按下后 0.05 到 0.4 秒），之后才到的结果不会启动任何东西。如果现有的 tun 已经接走所有应当使用 VPN 的应用，openvpn3 就从它开始，这样 Android 只替换一次，换成服务器自己的 tun。中途出任何错，tun 都留在原处。在模拟器上每毫秒发一个包时，漏出去的有：
+
+| | 数据包 |
+|---|---|
+| 保持这种状态，以及没有成功的**连接**：证书不对、域名不存在、域名服务器停了 | 0 |
+| 成功的**连接**，用 OpenVPN 或 WireGuard | 3 到 10 个，Android 替换时 |
+| 同上，但使用 VPN 的应用比之前少 | 89 个；没有成功时为 0 |
+| 使用 VPN 的应用比之前多 | 80 个，没有成功时也一样：这些应用立即被接入 |
+| 应用的进程被结束，到 Android 重新启动它为止 | 1,658 个；半秒到两秒 |
+| 从那时起，使用 OpenVPN，保持这种状态，且找不到域名 | 0 |
+| **重新获取配置**（会先说明），服务器在半秒内回应 | 1,028 个 |
+
+应用不同时，Android 无法一步完成替换，所以需要约十分之一秒。只有 Android 自带的阻止功能能堵上这些空隙。
+
+如果因为对 Android 的某个调用卡住而无法停止 openvpn3，在它放手之前，任何方式的隧道都不会建立，因为那个调用建出的 tun 会取代新的（`OneTunnel.kt`）。openvpn3 自己从不放弃，所以由应用计时（`OpenVpnLink.kt`）：第一次应答等 15 秒，配置里有两个或三个地址时等 27 或 39 秒；已经连上的连接重新建立时，也等这么久。之后应用显示**没有应答**，库继续尝试，直到断开。
 
 ### Linux 电脑上以 root 运行的部分
 
@@ -269,7 +298,7 @@ flowchart LR
 | `linux` | Ubuntu | 命令（`tests/test_cli.py`，用替身代替 ssh、云和钥匙串）以及 Linux 安装 |
 | `mac` | macOS | 再测一遍命令、共享的 Swift、iPhone 应用的逻辑、为 Apple 芯片和 Intel 构建的 Mac 应用、为模拟器构建的 iPhone 应用、用最旧的受支持 Xcode 构建、“访问家里”的 Go 辅助程序，以及发布签名脚本 |
 | `mac-controls (1)`–`(4)` | macOS | 在虚构的服务器上逐个按下 Mac 应用自己的按钮（`tests/app-buttons.txt`）：每个按钮必须恰好运行它那一行写明的命令，菜单也必须一样 |
-| `multiplatform` | Ubuntu | Kotlin 测试、Android 应用、电视应用和桌面应用；安卓应用里 VPN（`androidtunnel/`）的 Go 测试和它的库；每个 APK 里没有清单以外的原生库，也没有应用自己以外的 VPN 服务 |
+| `multiplatform` | Ubuntu | Kotlin 测试、Android 应用、电视应用和桌面应用；安卓应用里 VPN（`androidtunnel/`）的 Go 测试和它的库；OpenVPN 库（`androidopenvpn/`）和它的检查；每个 APK 里没有清单以外的原生库，也没有应用自己以外的 VPN 服务 |
 | `desktop` | Ubuntu, Windows | 打包、安装并启动桌面应用（`.msi`、`.deb`、`.rpm`、`.tar.gz`）；`.msi` 带有负责连接的组件，与构建出来的逐字节一致 |
 | `wintunnel` | Windows | 让 Windows 应用所在电脑连接 VPN 的部分，在改动它的拉取请求上以及勾选了它时运行：构建、为普通账户安装、连接同一台机器上的服务器、阻止、第二个账户、移除、删掉应用；把每一道防护从一份副本里拿掉，必须有测试因此失败；然后由应用这一侧驱动同一个程序 |
 | `real` | Ubuntu | 每周或按需运行：在 Debian、Ubuntu、AlmaLinux、Rocky、Fedora 和 CentOS Stream 上真实安装，真实的 Reality、AmneziaWG、AdGuard 和证书 |

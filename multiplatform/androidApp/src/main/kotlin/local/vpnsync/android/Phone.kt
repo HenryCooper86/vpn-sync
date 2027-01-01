@@ -106,11 +106,17 @@ object Phone {
 
     /** Connects again if it was connected, and says whether the phone itself has started since then. */
     fun resume(context: Context) {
-        val d = device(context)
-        d.connectAgain(started = startedSince(platform(context).prefs, BOOT, Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)))
+        device(context).connectAgain(startedNow(context))
         if (away(context).enabled) { LinkService.keep(context.applicationContext, true); lookAgain(context) }
     }
     private const val BOOT = "this.boot"
+
+    /** Whether the phone has started since this was asked last. */
+    private fun startedNow(context: Context) =
+        startedSince(platform(context).prefs, BOOT, Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1))
+
+    /** Android's Always-on VPN wants it up. */
+    fun systemAsks(context: Context) = device(context).systemAsks(startedNow(context))
 
     /** The words are there. Nothing is drawn or said before (a few milliseconds, once for the process). */
     var worded = false; private set

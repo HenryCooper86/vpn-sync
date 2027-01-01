@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # What an APK of the phone's or the TV's app may bring along, and an error for anything else:
-#   - its native libraries are only those named below, for arm64-v8a, armeabi-v7a and x86_64, and our VPN
-#     (libvpnsync-tunnel.so, androidtunnel/) is there for each of the three. WireGuard's library for Android would bring
-#     its command-line tools, which are GPL (libwg.so is wg, libwg-quick.so is wg-quick), and its own tunnel
-#     (libwg-go.so), which can't be in one process with ours: the build files leave all three out;
+#   - its native libraries are only those named below, for arm64-v8a, armeabi-v7a and x86_64, and our VPN's two
+#     (libvpnsync-tunnel.so, androidtunnel/; libvpnsync-openvpn.so, androidopenvpn/) are there for each of the three.
+#     WireGuard's library for Android would bring its command-line tools, which are GPL (libwg.so is wg, libwg-quick.so
+#     is wg-quick), and its own tunnel (libwg-go.so), which can't be in one process with ours: the build files leave
+#     all three out;
 #   - its manifest has one VPN service, ours. Android starts an Always-on VPN by the service's action, and
 #     WireGuard's library brings a service with that action too.
 # CI's multiplatform job runs this, and the release's before the APKs go up. Needs unzip, and aapt2 from the Android
@@ -13,8 +14,8 @@ set -euo pipefail
 [ $# -gt 0 ] || { echo "apk-libs: no APK given" >&2; exit 1; }
 
 abis="arm64-v8a armeabi-v7a x86_64"
-ours=libvpnsync-tunnel.so
-allowed="$ours libandroidx.graphics.path.so"          # (the second is Compose's)
+ours="libvpnsync-tunnel.so libvpnsync-openvpn.so"
+allowed="$ours libandroidx.graphics.path.so"          # (the last is Compose's)
 service=local.vpnsync.link.TunnelService
 
 aapt2=${AAPT2:-}
@@ -70,7 +71,9 @@ for apk in "$@"; do
 		esac
 	done <<< "$libs"
 	for abi in $abis; do
-		grep -qxF "lib/$abi/$ours" <<< "$names" || wrong "has no lib/$abi/$ours: the app would never connect there"
+		for lib in $ours; do
+			grep -qxF "lib/$abi/$lib" <<< "$names" || wrong "has no lib/$abi/$lib: the app would never connect there"
+		done
 	done
 
 	tree=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")

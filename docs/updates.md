@@ -5,7 +5,7 @@ The Mac, Android, Android TV, Windows and Linux apps install a newer VPN Sync by
 nothing changes until you press it. The iPhone and iPad app can't do this (Apple allows it only through TestFlight and the App
 Store, see [apple-release.md](apple-release.md)).
 
-The apps are native programs, so an update is the whole new app (Mac about 22 MB, Android and the TV about 43 MB each, Windows and Linux 75 to 90 MB),
+The apps are native programs, so an update is the whole new app (Mac about 22 MB, Android and the TV about 48 MB each, Windows and Linux 75 to 90 MB),
 not a small patch.
 
 The first version with the button has to be installed the old way. From then on the button does it.

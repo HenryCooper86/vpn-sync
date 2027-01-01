@@ -17,6 +17,7 @@ import local.vpnsync.link.STRONGER
 import local.vpnsync.link.awgProfile
 import local.vpnsync.model.BackupSeal
 import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.ovpnProfile
 import local.vpnsync.link.realityLink
 import local.vpnsync.link.shadowsocksLink
 
@@ -175,6 +176,7 @@ class TvHandOverTest {
 
     private val linked = listOf(
         LinkType.Reality to realityLink(), LinkType.Hysteria2 to hysteriaLink(hop = "20000-20199"), LinkType.Shadowsocks to shadowsocksLink(),
+        LinkType.OpenVPN to ovpnProfile("remote 203.0.113.9 1194\n# vpn-sync: second port\nremote 203.0.113.9 443 tcp\nserver-poll-timeout 10\n"),
     )
 
     @Test fun aLinkIsTakenByATvThatCanUseIt() {
@@ -189,7 +191,7 @@ class TvHandOverTest {
     @Test fun aLinkIsRefusedByATvThatCannotUseIt() {
         for ((type, link) in linked) {
             // every other type, but not this one
-            val t = Tv(home, types = LinkType.entries.toSet() - type - LinkType.OpenVPN)
+            val t = Tv(home, types = LinkType.entries.toSet() - type)
             val p = profile.copy(conf = link)
             assertEquals(TvSender.Result.TooOld, TvSender.send(t.at, p, type = type))
             assertTrue(t.got.isEmpty()); assertTrue(t.end.isEmpty())
@@ -202,6 +204,8 @@ class TvHandOverTest {
         for (c in listOf(
             realityLink("192.168.1.1"), hysteriaLink("127.0.0.1"), shadowsocksLink("[fe80::1]"), realityLink("router.localhost"),
             hysteriaLink(pin = ""), realityLink().replace("#phone", "&x=1#phone"), realityLink().replace("type=tcp", "type=xhttp"),
+            ovpnProfile("remote 192.168.1.1 1194\n"), ovpnProfile("remote 203.0.113.9 1194\nremote 10.0.0.1 443 tcp\nserver-poll-timeout 10\n"), ovpnProfile() + "up /bin/sh\n",
+            ovpnProfile() + "http-proxy 203.0.113.1 3128\n", ovpnProfile() + "# OVPN_ACCESS_SERVER_AUTOLOGIN=1\n", ovpnProfile().dropLast(40),
             realityLink() + "\n" + realityLink(), "ss://x@203.0.113.7:8388", "tuic://a@203.0.113.7:443",
         )) assertEquals(TvSender.Result.NotTaken, TvSender.send(t.at, profile.copy(conf = c)), c)
         assertTrue(t.got.isEmpty()); assertTrue(t.end.isEmpty())

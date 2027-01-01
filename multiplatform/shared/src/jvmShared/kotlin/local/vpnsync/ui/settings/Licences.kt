@@ -1,7 +1,7 @@
 package local.vpnsync.ui.settings
 
-// Settings → Licences, on Android: the open-source code inside the apps' VPN library (androidtunnel/), with each
-// licence. The desktop apps don't ship that library.
+// Settings → Licences, on Android: the open-source code inside the apps' VPN libraries (androidtunnel/ and androidopenvpn/),
+// with each licence. The desktop apps don't ship those.
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +27,7 @@ import local.vpnsync.ui.LocalRemote
 import local.vpnsync.ui.Selectable
 import local.vpnsync.ui.Sheets
 
-/** The licences' text, as the build copied it from androidtunnel/LICENSES.txt. */
+/** The licences' text, as the build put it together from the two LICENSES.txt. */
 internal suspend fun licencesText(): String = Res.readBytes("files/licences.txt").decodeToString()
 
 /** The text's paragraphs, each drawn by itself: it is long. */

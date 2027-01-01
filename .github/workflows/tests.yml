@@ -39,7 +39,7 @@ jobs:
       - name: ShellCheck
         run: |
           # what runs on a Mac or a server: warnings count too. The tests: errors
-          shellcheck -S warning .github/msi-tunnel.sh .github/apk-libs.sh androidtunnel/build.sh vpn-sync install-mac.sh install-linux.sh app/build.sh app/build-tunnel.sh app/notarize.sh apple/WireGuardKit/build-go.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link wintunnel/*.sh wintunnel/trial/*.sh
+          shellcheck -S warning .github/msi-tunnel.sh .github/apk-libs.sh androidtunnel/build.sh androidopenvpn/build.sh androidopenvpn/fetch.sh androidopenvpn/check/*.sh vpn-sync install-mac.sh install-linux.sh app/build.sh app/build-tunnel.sh app/notarize.sh apple/WireGuardKit/build-go.sh server/install.sh $(grep -lE '^#!.*bash' server/bin/*) server/addons/*.sh server/lib/*.sh packaging/homebrew/*.sh packaging/sign-release.sh multiplatform/desktopApp/linux/link/vpn-sync-link wintunnel/*.sh wintunnel/trial/*.sh
           shellcheck -S error demo/*.sh tests/*.sh tests/server/*.sh
       - name: Report, alerts, subscriptions, the add-ons' data counter, version, docs
         run: for t in version docs vpn_report vpn_notify subserve sbcount webpanel; do python3 tests/test_$t.py; done
@@ -55,7 +55,7 @@ jobs:
 
   # The Android, Windows and Linux app (multiplatform/): its tests on the desktop JVM, the Android app built, and
   # the desktop app's folder with its own Java runtime (what the packages hold). The packages are made by the release.
-  # And the Android apps' VPN (androidtunnel/): its tests, and the library the APKs are built with.
+  # And the Android apps' VPN (androidtunnel/, androidopenvpn/): tests, and the two libraries the APKs are built with.
   multiplatform:
     if: ${{ !inputs.wintunnel }}
     runs-on: ubuntu-24.04
@@ -94,6 +94,29 @@ jobs:
       - name: The VPN library
         if: steps.tunnel.outputs.cache-hit != 'true'
         run: androidtunnel/build.sh
+      - name: CMake, for the OpenVPN library (the NDK above and the versions androidopenvpn/build.sh names)
+        id: ovpn-tools
+        run: |
+          ndk=$(sed -n 's/^NDK=//p' androidopenvpn/build.sh)
+          cmake=$(sed -n 's/^CMAKE=//p' androidopenvpn/build.sh)
+          echo "ndk=$ndk" >> "$GITHUB_OUTPUT"
+          echo "cmake=$cmake" >> "$GITHUB_OUTPUT"
+          grep -qsx "Pkg.Revision = $ndk" "$ANDROID_HOME/ndk/$ndk/source.properties" \
+            || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+          [ -x "$ANDROID_HOME/cmake/$cmake/bin/cmake" ] \
+            || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;$cmake" > /dev/null
+      # (the key also has what only the notices' check and the one of the events' names read: both need what a build leaves behind, so they run with one)
+      - uses: actions/cache@v4
+        id: openvpn
+        with:
+          path: androidopenvpn/out
+          key: androidopenvpn-${{ runner.os }}-ndk${{ steps.ovpn-tools.outputs.ndk }}-cmake${{ steps.ovpn-tools.outputs.cmake }}-${{ hashFiles('androidopenvpn/CMakeLists.txt', 'androidopenvpn/build.sh', 'androidopenvpn/fetch.sh', 'androidopenvpn/jni/**', 'androidopenvpn/patches/**', 'androidopenvpn/LICENSES.txt', 'androidopenvpn/check/notices.py', 'androidopenvpn/check/codes.sh') }}
+      - name: The OpenVPN library, and its licences against what was compiled in
+        if: steps.openvpn.outputs.cache-hit != 'true'
+        run: androidopenvpn/build.sh && androidopenvpn/check/notices.py
+      # (check/emulator.sh needs a device and a server: not run here)
+      - name: The OpenVPN library's checks
+        run: androidopenvpn/check/library.sh && androidopenvpn/check/tun.sh
       # (the release build too, without its key: what it downloads is then in the cache that release.yml's job uses)
       # (the shared tests a second time as Android builds them: there a test's leftover work fails the next test, which the desktop's lets pass)
       - name: Tests, the Android app, the desktop app

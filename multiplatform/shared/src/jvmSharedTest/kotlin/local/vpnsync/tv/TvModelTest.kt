@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import local.vpnsync.link.LinkEngine
+import local.vpnsync.link.LinkFailed
 import local.vpnsync.link.LinkOptions
 import local.vpnsync.link.LinkType
 import local.vpnsync.link.PRIVATE
@@ -23,6 +24,7 @@ import local.vpnsync.platform.MemoryPrefs
 import local.vpnsync.platform.MemorySecrets
 import local.vpnsync.link.LinkState
 import local.vpnsync.link.hysteriaLink
+import local.vpnsync.link.ovpnProfile
 import local.vpnsync.link.realityLink
 import local.vpnsync.link.shadowsocksLink
 
@@ -35,6 +37,7 @@ class TvModelTest {
         var answers = true; var up: String? = null; var slow = 0L
         val log = mutableListOf<String>(); val fail = ArrayDeque<TvTunnelFailed.Why>()
         private var answered = 0L
+        var over: LinkFailed? = null
         override fun allowed() = may
         override suspend fun ask(): Boolean { asked++; may = says; return says }
         override suspend fun up(conf: String) {
@@ -43,7 +46,7 @@ class TvModelTest {
             up = conf; answered = 0; log += "up"
         }
         override suspend fun down() { up = null; log += "down" }
-        override suspend fun stats(): TvStats? { if (up == null) return null; if (answers) answered = now(); return TvStats(1, 2, answered) }
+        override suspend fun stats(): TvStats? { if (up == null) return null; if (answers) answered = now(); return TvStats(1, 2, if (over != null) 0 else answered, over = over) }
     }
 
     /** A tunnel that can AmneziaWG too. */
@@ -54,7 +57,7 @@ class TvModelTest {
 
     /** A tunnel that takes all a TV can. */
     class AllTunnel(val inner: FakeTunnel) : LinkEngine by inner {
-        override val types = LinkType.entries.toSet() - LinkType.OpenVPN
+        override val types = LinkType.entries.toSet()
         override suspend fun up(profile: TypedProfile, options: LinkOptions) = inner.up(profile.text)
     }
 
@@ -71,16 +74,17 @@ class TvModelTest {
         f.m.connect(); runCurrent(); assertEquals(shadowsocksLink(), f.tunnel.up); assertEquals("203.0.113.7:8388", f.m.endpoint)
         f.tunnel.log.clear()
         // every other type is kept beside it, and none takes over
-        for (text in listOf(CONF, awgProfile(), realityLink(), hysteriaLink())) assertTrue(f.m.keep(sent(text)))
+        for (text in listOf(CONF, awgProfile(), realityLink(), hysteriaLink(), ovpnProfile())) assertTrue(f.m.keep(sent(text)))
         runCurrent()
-        assertEquals(LinkType.entries.toSet() - LinkType.OpenVPN, f.m.has(e)); assertEquals(LinkType.Shadowsocks, f.m.use(e))
+        assertEquals(LinkType.entries.toSet(), f.m.has(e)); assertEquals(LinkType.Shadowsocks, f.m.use(e))
         assertEquals(shadowsocksLink(), f.tunnel.up); assertTrue(f.tunnel.log.isEmpty(), "nothing to reconnect for")
         assertEquals(hysteriaLink(), f.secrets.values["tv/hysteria2/Tokyo/tv"]); assertTrue(f.prefs.values.none { "://" in it.value })
+        assertEquals(ovpnProfile(), f.secrets.values["tv/openvpn/Tokyo/tv"]); assertTrue(f.prefs.values.none { "BEGIN" in it.value })
         // the link in use, sent again, takes its place and is put up
         val again = shadowsocksLink(host = "203.0.113.8")
         assertTrue(f.m.keep(sent(again))); runCurrent()
         assertEquals(again, f.tunnel.up); assertEquals("203.0.113.8:8388", f.m.endpoint); assertEquals(again, f.secrets.values["tv/shadowsocks/Tokyo/tv"])
-        for ((type, text) in listOf(LinkType.Reality to realityLink(), LinkType.Hysteria2 to hysteriaLink())) {
+        for ((type, text) in listOf(LinkType.Reality to realityLink(), LinkType.Hysteria2 to hysteriaLink(), LinkType.OpenVPN to ovpnProfile())) {
             f.m.useType(e, type); runCurrent(); assertEquals(text, f.tunnel.up)
         }
     }

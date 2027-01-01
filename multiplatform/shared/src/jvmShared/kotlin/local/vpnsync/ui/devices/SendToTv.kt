@@ -1,4 +1,4 @@
-// Send to TV: one of a device's profiles (WireGuard, AmneziaWG or a link) to the VPN Sync app on a TV that shows its address and
+// Send to TV: one of a device's profiles (a file of WireGuard's, AmneziaWG's or OpenVPN's, or a link) to the VPN Sync app on a TV that shows its address and
 // code (docs/tv-app.md).
 // From a device's page or menu, or from the TV's QR code, which opens the app with both filled in.
 package local.vpnsync.ui.devices
@@ -52,9 +52,6 @@ import local.vpnsync.ui.link.TypeChoice
 import local.vpnsync.ui.mainButtonColors
 import local.vpnsync.ui.palette
 
-/** The types a TV is sent. */
-private val SENDABLE = setOf(LinkType.WireGuard, LinkType.AmneziaWG, LinkType.Reality, LinkType.Hysteria2, LinkType.Shadowsocks)
-
 /** [TvSender.send], told the type of the profile that goes: what an old TV answers then means it's old. */
 internal fun sendToTv(a: TvAddress, p: TvHandOver): TvSender.Result =
     TvSender.send(a, p, type = (p as? TvProfile)?.let { ProfileCheck.typeOf(it.conf) } ?: LinkType.WireGuard)
@@ -106,7 +103,7 @@ internal class SendToTvModel(
     private fun usual(of: Set<LinkType>): LinkType = if (LinkType.WireGuard in of) LinkType.WireGuard else of.minOrNull() ?: LinkType.WireGuard
     /** (One that a TV would refuse isn't one to choose. WireGuard's goes as it is, as it always did.) */
     private suspend fun profiles(server: String, device: String) = store.deviceProfiles(server, device).filter { (type, text) ->
-        type == LinkType.WireGuard || type in SENDABLE && ProfileCheck.problemFromOutside(TypedProfile(type, text)) == null
+        type == LinkType.WireGuard || ProfileCheck.problemFromOutside(TypedProfile(type, text)) == null
     }
 
     /** Which types the device has, for the choice. What goes wrong is said by Send, which asks again. */

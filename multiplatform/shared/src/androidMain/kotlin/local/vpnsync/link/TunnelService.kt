@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
+import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -24,13 +25,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Copyright © 2017-2025 WireGuard LLC. All Rights Reserved. SPDX-License-Identifier: Apache-2.0 (the licence's text:
  * androidtunnel/LICENSES.txt).
  */
-class TunnelService : VpnService() {
+internal class TunnelService : VpnService(), Place {
     /**
      * How often the VPN was taken from this service, by another VPN app or in Android's settings, or the service ended. A
      * tunnel made at another number than now is over. (Counted, and not a yes or no: Android can start the same service again
-     * after it.) Written on the main thread only.
+     * after it. Android may say both at once, on two threads: that they count as one then does no harm.)
      */
-    @Volatile var ends = 0; private set
+    @Volatile override var ends = 0; private set
 
     override fun onCreate() { super.onCreate(); here.value = Here(this, 0) }
 
@@ -57,24 +58,37 @@ class TunnelService : VpnService() {
         super.onDestroy()
     }
 
-    /** (on the main thread, so the taking down is left to others) */
+    /** (it may be on the main thread, so the taking down is left to others) */
     private fun over() { ends++; AndroidTunnel.over() }
 
-    /** The tun, or null when this app isn't let. */
-    internal fun tun(spec: TunSpec): ParcelFileDescriptor? = Builder().run {
-        setSession("vpnsync")
-        spec.apps.except.forEach { addDisallowedApplication(it) }
-        spec.apps.only.forEach { addAllowedApplication(it) }
-        spec.addresses.forEach { addAddress(it.address, it.prefix) }
-        spec.dns.forEach { addDnsServer(it) }
-        spec.search.forEach { addSearchDomain(it) }
-        spec.routes.forEach { addRoute(it.address, it.prefix) }
-        if (spec.besides) { allowFamily(OsConstants.AF_INET); allowFamily(OsConstants.AF_INET6) }
-        setMtu(spec.mtu)
-        if (Build.VERSION.SDK_INT >= 29) setMetered(false)
-        setUnderlyingNetworks(null)
-        setBlocking(true)
-        establish()
+    override val keptOn: Boolean get() = says { isAlwaysOn }
+    override val blocks: Boolean get() = says { isLockdownEnabled }
+    /** (Before Android 10 there's nothing to ask: it throws, and that's a no.) */
+    private fun says(what: () -> Boolean): Boolean = try { what() } catch (_: Throwable) { false }
+
+    override fun tun(spec: TunSpec, still: () -> Boolean): OwnTun? = makeTun(spec, still, Android())
+
+    /** What [makeTun] says, to Android. */
+    private inner class Android : TunBuilder {
+        private val b = Builder().setSession("vpnsync")
+        override fun leaveOut(app: String) { b.addDisallowedApplication(app) }
+        override fun letIn(app: String) { b.addAllowedApplication(app) }
+        override fun address(it: TunSpec.Net) { b.addAddress(it.address, it.prefix) }
+        override fun route(it: TunSpec.Net) { b.addRoute(it.address, it.prefix) }
+        override fun dns(it: InetAddress) { b.addDnsServer(it) }
+        override fun search(it: String) { b.addSearchDomain(it) }
+        override fun bothBesides() { b.allowFamily(OsConstants.AF_INET); b.allowFamily(OsConstants.AF_INET6) }
+        override fun mtu(it: Int) { b.setMtu(it) }
+        override fun unmetered() { if (Build.VERSION.SDK_INT >= 29) b.setMetered(false) }
+        override fun overAnyNetwork() { b.setUnderlyingNetworks(null) }
+        override fun blocking() { b.setBlocking(true) }
+        override fun establish(): OwnTun? = b.establish()?.let(::Mine)
+    }
+
+    private class Mine(private val it: ParcelFileDescriptor) : OwnTun {
+        override fun detach() = it.detachFd()
+        override fun again() = Mine(it.dup())
+        override fun close() = it.close()
     }
 
     private class Here(val service: TunnelService, val number: Long)

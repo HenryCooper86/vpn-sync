@@ -146,18 +146,18 @@ val serverTools = tasks.register<Tar>("serverTools") {
     archiveFileName.set(serverToolsFile.name)
 }
 
-// The licences of what is built into the Android apps' VPN library (androidtunnel/LICENSES.txt), as files/licences.txt
-// among the app's resources, for Settings → Licences (made at build time, not kept in git).
-val licencesSource = rootProject.file("../androidtunnel/LICENSES.txt")
+// The licences of what is built into the Android apps' two VPN libraries (LICENSES.txt in androidtunnel/ and in androidopenvpn/),
+// one after the other, as files/licences.txt among the app's resources, for Settings → Licences (made at build time, not kept in git).
+val licencesSources = listOf("androidtunnel", "androidopenvpn").map { rootProject.file("../$it/LICENSES.txt") }
 val licencesFile = file("src/commonMain/composeResources/files/licences.txt")
 val licencesText = tasks.register("licencesText") {
-    val src = licencesSource
+    val src = licencesSources
     val out = licencesFile
-    inputs.file(src)
+    inputs.files(src)
     outputs.file(out)
     doLast {
         out.parentFile.mkdirs()
-        src.copyTo(out, overwrite = true)
+        out.writeText(src.joinToString("\n") { it.readText() })
     }
 }
 
@@ -167,3 +167,10 @@ tasks.configureEach { if (name != "zhStrings" && name != "serverTools" && name !
 // The TV's tests press key after key through whole pages. Linux draws each step without a graphics chip there, and the
 // longest take more than the minute a test has otherwise (runComposeUiTest's own testTimeout can't make it longer).
 tasks.withType<Test>().configureEach { systemProperty("kotlinx.coroutines.test.default_timeout", "10m") }
+
+// WireGuard's library asks Java itself where a name leads. In these tests that is what this file says, and no name server is asked.
+val hosts = file("src/androidHostTest/hosts")
+tasks.withType<Test>().matching { it.name == "testAndroidHostTest" }.configureEach {
+    inputs.file(hosts).withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("jdk.net.hosts.file", hosts.path)
+}

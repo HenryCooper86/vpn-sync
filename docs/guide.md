@@ -291,8 +291,8 @@ it opens; the second sees the sites and only the first server's address. Sites s
 ### Send to TV
 
 VPN Sync for Android TV and Google TV ([how to install it](../README.md#install)) connects the TV itself, with
-WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks. A device's profile gets there without typing a key with the
-remote:
+WireGuard, AmneziaWG, Reality, Hysteria2, Shadowsocks or OpenVPN. A device's profile gets there without typing a key
+with the remote:
 
 1. On the TV, open VPN Sync and choose **Add from Phone or Computer**. It shows an address, a code and a QR code.
 2. On an iPhone or an Android phone that has VPN Sync, scan the QR code with the camera, choose the device and press
@@ -305,10 +305,10 @@ remote:
   from arriving otherwise. An iPhone asks once whether VPN Sync may use the local network.
 - The profile goes straight to the TV, encrypted with the code. A code works once, for 10 minutes.
 - **Other types:** the Android, Windows and Linux app can also send AmneziaWG (with the standard or the stronger
-  disguise), Reality, Hysteria2 and Shadowsocks ([which to choose](#the-vpn-on-your-android-phone)). When the device
-  has more than one type, choose under **Connect with** before you send. The Mac app, the command and the iPhone send
-  WireGuard for now. A TV with an older VPN Sync answers that it is too old: update it there first. TUIC and OpenVPN
-  still need their own apps.
+  disguise), Reality, Hysteria2, Shadowsocks and OpenVPN ([which to choose](#the-vpn-on-your-android-phone)). When the
+  device has more than one type, choose under **Connect with** before you send. The Mac app, the command and the iPhone
+  send WireGuard for now. A TV with an older VPN Sync answers that it is too old: update it there first. TUIC still
+  needs its own app.
 - A TV that was sent more than one type for a server has a **Connect with** row to choose between them, and shows the
   server "as" the device, "with AmneziaWG" for example, when the type isn't WireGuard.
 - The TV connects with the type of the first profile it gets for a server. After that you switch it on the TV: sending a
@@ -318,8 +318,9 @@ remote:
 - While the TV is set to another type than WireGuard for a server, a profile for another device of that server is added
   to the list but isn't switched to: choose it under **Connect through**.
 - The TV takes only profiles written the way the servers write them. One you edited by hand to add settings is
-  refused. So is a Reality, Hysteria2 or Shadowsocks link whose server is on a home network: WireGuard or AmneziaWG
-  work for that.
+  refused. So is a Reality, Hysteria2 or Shadowsocks link, or an OpenVPN profile, whose server has an address on a
+  home network. One with a name that leads to such an address is taken, but doesn't connect: the TV says that the
+  server's name wasn't found. WireGuard and AmneziaWG work for a server at home, with an address or a name.
 - **Licences**, the open-source code inside the app's VPN, is on the TV's first screen, or in **Settings** under
   **Manage Servers** once it has servers.
 - For a TV that is sold or lost: **Replace Keys…** or **Remove Device…**, as for any device.
@@ -883,8 +884,8 @@ vpn-sync idle keep tokyo on            never stop this one (the app never stops 
 
 ## The VPN on your Android phone
 
-The Android app connects the phone it is on, with WireGuard, AmneziaWG, Reality, Hysteria2 or Shadowsocks, so it needs
-no other app for those. (The
+The Android app connects the phone it is on, with WireGuard, AmneziaWG, Reality, Hysteria2, Shadowsocks or OpenVPN, so
+it needs no other app for those. (The
 Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and so does the
 [Windows app](#the-vpn-on-your-windows-computer). On the iPhone and iPad and the Mac, devices still connect with
 [the apps made for it](https://vpnsync.bionicloud.net/apps/); [why](#the-vpn-on-your-mac-and-iphone).)
@@ -903,6 +904,7 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
   | **Reality** | Looks like a visit to an ordinary website. For strict networks. | VLESS + Reality |
   | **Hysteria2** | Fast on poor connections. Uses UDP, which some networks slow down. | The [Hysteria2 add-on](#add-ons) |
   | **Shadowsocks** | Simple and light. Encrypted, but not disguised. | The [Shadowsocks add-on](#add-ons) |
+  | **OpenVPN** | The oldest one. Slower, but works in many places. | OpenVPN |
 
   - The server has a type the phone doesn't show yet, because you added an add-on since, or the phone was set up by
     an older version of the app? The app looks once each time it is started, when you open **This Phone**, and
@@ -929,6 +931,41 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
       connected: the server's Reality doesn't pass traffic to private addresses. A TV doesn't take a link whose
       server is on a private address at all.
     - Reality over XHTTP can't be used here.
+  - With **OpenVPN**:
+    - The phone uses its own OpenVPN profile from the server, the `.ovpn`. Nothing else needs installing.
+    - A server with a UDP and a TCP port is tried over UDP first, and the phone goes over to TCP by itself.
+    - At first the app waits 15 seconds for an answer, or 27 or 39 when the profile has two or three addresses. Then it
+      says **No Answer** and goes on trying until you press **Disconnect**. Nothing gets out past the VPN meanwhile.
+    - From Wi-Fi to mobile data and back, it follows within a few seconds.
+    - A server that had a public IPv6 address when OpenVPN was set up carries IPv6 too. With any other, apps are told at
+      once that IPv6 isn't there and go on over IPv4. Either way it isn't let out past the VPN.
+    - When the connection ends for good, the app says why: the server's certificate isn't the profile's, the server no
+      longer takes this phone's profile, the server's OpenVPN is set up in a way VPN Sync can't use, or the server
+      ended the connection. If the phone was connected before, still nothing gets out: the card says **No Answer** with the
+      reason, and the phone has no internet. If it never got as far as connected, the VPN is off.
+    - What ends that: a connection that works; another type, once its tunnel is up; **Disconnect**, at once; **Get Its Profile Again** or **Replace Keys…**, after
+      the app has asked; **Stop Using the VPN on This Phone…**, or removing the server or this phone's device from it; a
+      Wi-Fi you trust, when **Connect away from Wi-Fi you trust** is on and Android's **Always-on VPN** isn't; and another
+      VPN app that you connect with.
+    - From there **Connect** or another OpenVPN server opens nothing on the way, also when it doesn't work: the card
+      then says what went wrong this time, such as that the server's name wasn't found, which takes up to about a
+      minute when nothing answers. Once you have connected with another VPN app, VPN Sync stops trying and says so, until
+      you press **Connect**. With **Connect away from Wi-Fi you trust** on, it also connects on the next network that isn't
+      trusted, if no other VPN is up then.
+    - Another type opens nothing on the way to it either, also when its server's name isn't found. Once its tunnel is up,
+      it's that type's connection, answered or not: nothing gets out past it while it's up, but what you choose after
+      that is an ordinary change, which can let things out for a few seconds, and **Get Its Profile Again** doesn't ask
+      first there.
+    - Where nothing gets out, **Get Its Profile Again** can only fetch the new profile outside the VPN. The app
+      says so and asks first; then everything on the phone uses the internet outside the VPN until it's connected
+      again, about a second with a server that answers quickly. A profile fetched again counts as a new connection:
+      if it never connects, the VPN ends up off, and everything stays outside.
+    - When the phone goes over from UDP to TCP while connected, or is connected again after a connection ended for good,
+      Android puts one tunnel in the place of another, and for a few thousandths of a second something can get out. With
+      another choice of apps it's about a tenth of a second. **Block the internet without the VPN** (below) closes these.
+    - Only a profile as VPN Sync's server writes it is taken: the server's addresses and ports, a few fixed settings,
+      and the certificates and keys. One with anything else in it, such as a line added by hand, a script, a proxy or
+      a route, can't be used, and neither can one that another server wrote differently. Use OpenVPN Connect for those.
   - **Hysteria2 isn't in the list though the server has it?** Its link may be from older server tools, without the
     server's certificate. Choose **Set Up This Server…** in the server's menu, which writes the links again, then
     **Look for Other Types**. When the device has nothing else to connect with, the app says so: "This Hysteria2 link has
@@ -941,14 +978,24 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
   the app is closed. **No Answer** means the server has gone quiet: what goes into the VPN stays there, so those
   apps have no internet until it answers or you disconnect. **Get Its Profile Again** helps when its keys were
   replaced.
-- **Connect when this phone starts:** it comes back after a restart, if it was connected.
+- **If Android ends the app itself** while it's connected, everything is outside until Android has started
+  it again, between half a second and two seconds when tried. With OpenVPN nothing gets out from then on until it's
+  connected again or you disconnect, also when the server's name isn't found. With the other types it depends on how
+  the profile gives the server: with an address, nothing gets out once the tunnel is up, which is at once; with a name,
+  everything is outside until the name is found.
+- **Connect when this phone starts:** it comes back after a restart, if it was connected. What the phone sends before the
+  app has started is outside; from then on it's as after Android ended the app (above). Only when the phone's
+  clock is behind after the restart, it first gets the time, outside the VPN and for up to two minutes, as no server lets
+  it in with a wrong one.
 - **Connect away from Wi-Fi you trust:** on mobile data and on every Wi-Fi you haven't trusted it connects, and on a
   trusted one it disconnects. Add the Wi-Fi you're on with **Trust “…”**. It acts once each time the network changes,
-  so a press of yours holds until then. Android calls a Wi-Fi's name a location: the app asks for the precise location
-  when you turn this on, uses it only to recognise your networks, and doesn't ask for it in the background. So a Wi-Fi
-  whose name it can't see counts as untrusted: that includes every network after a restart, until you open VPN Sync
-  once, and any time the phone's location switch is off. It leaves another VPN app's connection alone. A Wi-Fi is
-  known by its name alone, so don't trust a common one like "Free WiFi".
+  so a press of yours holds until then. It also disconnects there when a connection has ended for good and nothing
+  gets out; away from there again it begins anew, and if that connection ends for good before it was up, the VPN is
+  off. Android calls a Wi-Fi's name a location: the app asks for the precise location when you turn this on, uses it
+  only to recognise your networks, and doesn't ask for it in the background. So a Wi-Fi whose name it can't see
+  counts as untrusted: that includes every network after a restart, until you open VPN Sync once, and any time the
+  phone's location switch is off. It leaves another VPN app's connection alone. A Wi-Fi is known by its name alone,
+  so don't trust a common one like "Free WiFi".
 - **Apps That Use the VPN:** **All apps**, **Only these apps** or **All except these**, from the apps on your home
   screen. VPN Sync itself always uses the VPN. With nothing ticked under **Only these apps**, all apps use it. A change
   applies when you close the list, by connecting again.
@@ -961,7 +1008,7 @@ Linux app [does the same](#the-vpn-on-your-linux-computer) for its computer, and
 
 What it can't do:
 
-- **No TUIC or OpenVPN.** They stay with their own apps, as does Reality over XHTTP.
+- **No TUIC.** It stays with its own apps, as does Reality over XHTTP.
 - **One device, one place.** A profile used on two devices at once makes both drop. Give the phone a device of its
   own.
 - Android runs one VPN at a time: connecting here takes over from another VPN app.

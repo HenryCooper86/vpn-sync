@@ -2,8 +2,8 @@
 # Builds what connects the Android apps' device, libvpnsync-tunnel.so, for each kind of processor:
 #   androidtunnel/build.sh                 for all three: out/jniLibs/arm64-v8a, out/jniLibs/armeabi-v7a, out/jniLibs/x86_64
 #   androidtunnel/build.sh ABI...          only for these
-# The apps' build.gradle.kts take it from out/jniLibs. out/stamps/ABI says what each was made from, and the apps aren't
-# built with one that was made from something else (multiplatform/tunnel-built.gradle.kts). Needs Go, and Android's NDK in the version below:
+# The apps' build.gradle.kts take it from out/jniLibs. out/stamps/ABI says what each was made from, and which library that is, and
+# the apps aren't built with one that was made from something else or is another (multiplatform/tunnel-built.gradle.kts). Needs Go, and Android's NDK in the version below:
 #   sdkmanager "ndk;29.0.14206865"
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -98,6 +98,6 @@ for abi in "$@"; do
 	tunnel
 	rm -f "$here/out/stamps/$abi"          # (never beside a library that it doesn't belong to)
 	mv "$here/build/$abi.so" "$to/libvpnsync-tunnel.so"          # (never half a one; and without the header that comes with it)
-	echo "$stamp" > "$here/out/stamps/$abi"
+	printf '%s\n%s\n' "$stamp" "$(sha < "$to/libvpnsync-tunnel.so")" > "$here/out/stamps/$abi"
 	echo "built: $to/libvpnsync-tunnel.so ($(wc -c < "$to/libvpnsync-tunnel.so" | tr -d ' ') bytes)"
 done

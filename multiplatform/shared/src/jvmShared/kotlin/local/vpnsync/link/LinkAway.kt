@@ -5,6 +5,7 @@ package local.vpnsync.link
 import java.time.Instant
 import local.vpnsync.model.formatBytes
 import local.vpnsync.model.formatRate
+import local.vpnsync.model.sentences
 import local.vpnsync.model.shortTime
 import local.vpnsync.platform.Prefs
 import local.vpnsync.tr
@@ -59,10 +60,28 @@ fun ThisDevice.phoneNotice(figures: Boolean = true, clock: (Long) -> String = { 
         LinkState.Off -> null
         LinkState.Connecting -> LinkNotice(tr("Connecting…"), tr("Asking %@…", server))
         LinkState.Connected -> connectedNotice(server, figures, clock)
-        LinkState.NoAnswer -> LinkNotice(tr("No Answer"),
+        LinkState.NoAnswer -> LinkNotice(tr("No Answer"), overNotice() ?:
             if (keptOn) tr("%@ isn't answering. Until it does, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.", server)
             else tr("%@ isn't answering. Until it does, or you disconnect, this phone has no internet.", server))
     }
+}
+
+/**
+ * What a phone says of a connection that is over for good and lets nothing out ([LinkStats.over]): [why], or what went wrong
+ * since as it was to connect again, and what that means. null when it isn't one.
+ */
+fun ThisDevice.overNotice(why: String = detail ?: overWords()): String? {
+    if (stats?.over == null) return null
+    return sentences(why, if (keptOn) tr("Until it's connected again, this phone has no internet. To get out, turn off Always-on VPN in VPN settings.")
+        else tr("Until it's connected again, or you disconnect, this phone has no internet."))
+}
+
+/** The card's own words for [LinkModel.note], as far as it can be one of these then. */
+private fun ThisDevice.overWords(): String = when (note) {
+    LinkNote.NoName -> tr("The server's name wasn't found. Is this phone online?")
+    LinkNote.NotReadable -> tr("This profile can't be read any more. Get its profile again.")
+    LinkNote.TypeGone -> chosen?.let { e -> use(e)?.let { tr("%@ isn't set up for %@ on %@ any more. Choose another type to connect.", it.shown, e.device, e.server) } }.orEmpty()
+    else -> tr("The connection couldn't be started. Try again.")
 }
 
 private fun ThisDevice.connectedNotice(server: String, figures: Boolean, clock: (Long) -> String): LinkNotice {

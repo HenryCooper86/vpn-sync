@@ -1,0 +1,3 @@
+# Where names lead in the Android app's tests (shared/build.gradle.kts): only here, and no name server is asked.
+127.0.0.1 localhost
+198.51.100.9 found.example.org
